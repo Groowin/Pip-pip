@@ -1,0 +1,504 @@
+// SPDX-License-Identifier: MIT
+#include "gb_proto.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "rules.h"
+
+#define MAX_DEPTH 4
+
+/* ===================================== line framing ============================================ */
+void gb_rx_init(gb_rx_t *rx) { memset(rx, 0, sizeof(*rx)); }
+
+void gb_rx_feed(gb_rx_t *rx, const uint8_t *data, size_t len, void (*cb)(const char *line, void *u), void *u)
+{
+    for (size_t i = 0; i < len; i++) {
+        uint8_t c = data[i];
+        if (c == '\n') {
+            if (!rx->overflow) {
+                size_t n = rx->n;
+                while (n && rx->buf[n - 1] == '\r') n--;
+                rx->buf[n] = 0;
+                const char *s = rx->buf;
+                while (*s == 0x10) s++;   /* DLE: "clear the input line" for Espruino */
+                if (*s && cb) cb(s, u);
+            }
+            rx->n = 0;
+            rx->overflow = false;
+        } else if (rx->overflow) {
+            continue;
+        } else if (rx->n + 1 >= sizeof(rx->buf)) {
+            rx->overflow = true;   /* too long: drop the whole line, never a partial parse */
+            rx->n = 0;
+        } else {
+            rx->buf[rx->n++] = (char)c;
+        }
+    }
+}
+
+/* ===================================== text helpers ============================================ */
+void gb_utf8_cut(char *s, size_t max)
+{
+    size_t n = strlen(s);
+    if (n <= max) return;
+    n = max;
+    while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;   /* s[n] is a continuation byte */
+    s[n] = 0;
+}
+
+typedef struct {
+    char  *p;
+    size_t cap, n;
+    bool   full;
+} sbuf_t;
+
+static void put_cp(sbuf_t *b, uint32_t cp)
+{
+    if (!b || b->full || cp == 0) return;   /* NUL cannot live in a C string */
+    char u[4];
+    size_t k;
+    if (cp < 0x80) {
+        u[0] = (char)cp;
+        k = 1;
+    } else if (cp < 0x800) {
+        u[0] = (char)(0xC0 | (cp >> 6));
+        u[1] = (char)(0x80 | (cp & 0x3F));
+        k = 2;
+    } else if (cp < 0x10000) {
+        u[0] = (char)(0xE0 | (cp >> 12));
+        u[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        u[2] = (char)(0x80 | (cp & 0x3F));
+        k = 3;
+    } else if (cp < 0x110000) {
+        u[0] = (char)(0xF0 | (cp >> 18));
+        u[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        u[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        u[3] = (char)(0x80 | (cp & 0x3F));
+        k = 4;
+    } else {
+        return;
+    }
+    if (b->n + k >= b->cap) {   /* keep the NUL; never split a character */
+        b->full = true;
+        return;
+    }
+    memcpy(b->p + b->n, u, k);
+    b->n += k;
+    b->p[b->n] = 0;
+}
+
+/* ===================================== JS-ish value reader ===================================== */
+typedef struct {
+    const char *s;
+    bool bad;
+} rd_t;
+
+static void ws(rd_t *r)
+{
+    while (*r->s == ' ' || *r->s == '\t' || *r->s == '\r' || *r->s == '\n') r->s++;
+}
+
+static int hexv(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static bool hexn(const char *s, int n, uint32_t *out)
+{
+    uint32_t v = 0;
+    for (int i = 0; i < n; i++) {
+        int h = hexv(s[i]);
+        if (h < 0) return false;
+        v = v * 16 + (uint32_t)h;
+    }
+    *out = v;
+    return true;
+}
+
+/* "..." or '...' with JS escapes. Writes UTF-8 into b (may be NULL to skip). */
+static void read_quoted(rd_t *r, sbuf_t *b)
+{
+    char q = *r->s++;
+    uint32_t hi = 0;   /* pending high surrogate */
+    for (;;) {
+        unsigned char c = (unsigned char)*r->s;
+        if (!c) {
+            r->bad = true;   /* unterminated */
+            return;
+        }
+        r->s++;
+        if (c == (unsigned char)q) break;
+        uint32_t cp;
+        if (c != '\\') {
+            cp = c;   /* raw byte: the phone sends ISO-8859-1, so a byte is a code point */
+        } else {
+            char e = *r->s;
+            if (!e) {   /* line ends after the backslash: stay on the NUL */
+                r->bad = true;
+                return;
+            }
+            r->s++;
+            switch (e) {
+            case 'b': cp = '\b'; break;
+            case 't': cp = '\t'; break;
+            case 'n': cp = '\n'; break;
+            case 'v': cp = '\v'; break;
+            case 'f': cp = '\f'; break;
+            case 'r': cp = '\r'; break;
+            case 'x':
+                if (!hexn(r->s, 2, &cp)) { r->bad = true; return; }
+                r->s += 2;
+                break;
+            case 'u':
+                if (!hexn(r->s, 4, &cp)) { r->bad = true; return; }
+                r->s += 4;
+                break;
+            default:
+                if (e >= '0' && e <= '7') {   /* legacy octal, up to \377 */
+                    cp = (uint32_t)(e - '0');
+                    for (int i = 0; i < 2 && *r->s >= '0' && *r->s <= '7' && cp * 8 + (uint32_t)(*r->s - '0') <= 0377; i++)
+                        cp = cp * 8 + (uint32_t)(*r->s++ - '0');
+                } else {
+                    cp = (unsigned char)e;   /* \" \\ \' \/ and anything else: the character itself */
+                }
+                break;
+            }
+        }
+        if (cp >= 0xD800 && cp <= 0xDBFF) {
+            hi = cp;
+            continue;
+        }
+        if (cp >= 0xDC00 && cp <= 0xDFFF) {
+            if (hi) put_cp(b, 0x10000 + ((hi - 0xD800) << 10) + (cp - 0xDC00));
+            hi = 0;   /* a lone low surrogate is dropped */
+            continue;
+        }
+        hi = 0;
+        put_cp(b, cp);
+    }
+}
+
+static int b64v(char c)
+{
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+/* atob("...") : base64 of Latin-1 bytes */
+static void read_atob(rd_t *r, sbuf_t *b)
+{
+    r->s += 5;   /* atob( */
+    ws(r);
+    if (*r->s != '"' && *r->s != '\'') { r->bad = true; return; }
+    char q = *r->s++;
+    uint32_t acc = 0;
+    int bits = 0;
+    while (*r->s && *r->s != q) {
+        int v = b64v(*r->s++);
+        if (v < 0) continue;   /* '=' padding and stray characters */
+        acc = (acc << 6) | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            put_cp(b, (acc >> bits) & 0xFF);
+        }
+    }
+    if (*r->s != q) { r->bad = true; return; }
+    r->s++;
+    ws(r);
+    if (*r->s != ')') { r->bad = true; return; }
+    r->s++;
+}
+
+typedef enum { V_NONE, V_STR, V_NUM, V_BOOL, V_NULL, V_OBJ } vkind_t;
+
+static void skip_value(rd_t *r, int depth);
+
+static void skip_container(rd_t *r, int depth, char close)
+{
+    if (depth >= MAX_DEPTH) { r->bad = true; return; }
+    r->s++;
+    ws(r);
+    while (!r->bad && *r->s && *r->s != close) {
+        if (close == '}') {   /* key: quoted or identifier */
+            if (*r->s == '"' || *r->s == '\'') read_quoted(r, NULL);
+            else while (isalnum((unsigned char)*r->s) || *r->s == '_' || *r->s == '$') r->s++;
+            if (r->bad) return;
+            ws(r);
+            if (*r->s != ':') { r->bad = true; return; }
+            r->s++;
+        }
+        skip_value(r, depth + 1);
+        if (r->bad) return;
+        ws(r);
+        if (*r->s == ',') { r->s++; ws(r); }
+        else if (*r->s != close) { r->bad = true; return; }
+    }
+    if (*r->s != close) { r->bad = true; return; }
+    r->s++;
+}
+
+/* Reads one value: strings go into b, numbers into *num, booleans into *bl. */
+static vkind_t read_value(rd_t *r, sbuf_t *b, double *num, bool *bl, int depth)
+{
+    ws(r);
+    const char *s = r->s;
+    if (*s == '"' || *s == '\'') {
+        read_quoted(r, b);
+        return V_STR;
+    }
+    if (!strncmp(s, "atob(", 5)) {
+        read_atob(r, b);
+        return V_STR;
+    }
+    if (*s == '{' || *s == '[') {
+        skip_container(r, depth, *s == '{' ? '}' : ']');
+        return V_OBJ;
+    }
+    if (!strncmp(s, "true", 4)) { r->s += 4; *bl = true; *num = 1; return V_BOOL; }
+    if (!strncmp(s, "false", 5)) { r->s += 5; *bl = false; *num = 0; return V_BOOL; }
+    if (!strncmp(s, "null", 4)) { r->s += 4; return V_NULL; }
+    if (!strncmp(s, "undefined", 9)) { r->s += 9; return V_NULL; }
+    char *end;
+    double d = strtod(s, &end);
+    if (end == s) { r->bad = true; return V_NONE; }
+    r->s = end;
+    *num = d;
+    *bl = d != 0;
+    return V_NUM;
+}
+
+static void skip_value(rd_t *r, int depth)
+{
+    double d;
+    bool b;
+    read_value(r, NULL, &d, &b, depth);
+}
+
+/* ===================================== GB({...}) ================================================= */
+typedef struct {
+    char t[16], cmd[16], state[16];
+    char src[32], title[96], subject[96], sender[64], tel[64], name[96], number[64], track[96], artist[64];
+    char txt[64], loc[96], loc2[64];
+    char body[GB_TEXT_MAX];
+    double id, temp, hi, lo, hum, rain, code, dur, ts, cal_dur;
+    bool has_temp, has_hi, has_lo, n_bool, all_day;
+} fields_t;
+
+typedef struct { const char *key; size_t off, cap; } str_field_t;
+#define SF(k, f) { k, offsetof(fields_t, f), sizeof(((fields_t *)0)->f) }
+static const str_field_t STR_FIELDS[] = {
+    SF("t", t), SF("cmd", cmd), SF("state", state), SF("src", src), SF("title", title), SF("subject", subject),
+    SF("sender", sender), SF("tel", tel), SF("name", name), SF("number", number), SF("track", track),
+    SF("artist", artist), SF("txt", txt), SF("loc", loc), SF("location", loc2), SF("body", body),
+    SF("description", body),
+};
+
+static int32_t kelvin_to_c(double k) { return (int32_t)lround(k - 273.15); }
+
+static void copy_text(char *dst, size_t cap, const char *src)
+{
+    snprintf(dst, cap, "%s", src);
+    gb_utf8_cut(dst, cap - 1);
+}
+
+static bool parse_gb(const char *json, gb_event_t *out)
+{
+    static fields_t f;   /* ~1.5 KB: off the stack (the BLE host task is small) */
+    memset(&f, 0, sizeof(f));
+    rd_t r = { json, false };
+    ws(&r);
+    if (*r.s != '{') return false;
+    r.s++;
+    ws(&r);
+    while (!r.bad && *r.s && *r.s != '}') {
+        char key[24];
+        sbuf_t kb = { key, sizeof(key), 0, false };
+        key[0] = 0;
+        if (*r.s == '"' || *r.s == '\'') {
+            read_quoted(&r, &kb);
+        } else {
+            while (isalnum((unsigned char)*r.s) || *r.s == '_' || *r.s == '$') {
+                if (kb.n + 1 < kb.cap) key[kb.n++] = *r.s;
+                r.s++;   /* a long unknown key is read to its end (it matches no field) */
+            }
+            key[kb.n] = 0;
+        }
+        ws(&r);
+        if (r.bad || *r.s != ':') return false;
+        r.s++;
+        sbuf_t *vb = NULL;
+        sbuf_t tmp;
+        for (size_t i = 0; i < sizeof(STR_FIELDS) / sizeof(STR_FIELDS[0]); i++) {
+            if (!strcmp(key, STR_FIELDS[i].key)) {
+                tmp = (sbuf_t){ (char *)&f + STR_FIELDS[i].off, STR_FIELDS[i].cap, 0, false };
+                tmp.p[0] = 0;
+                vb = &tmp;
+                break;
+            }
+        }
+        double num = 0;
+        bool bl = false;
+        vkind_t k = read_value(&r, vb, &num, &bl, 1);
+        if (r.bad) return false;
+        if (k == V_NUM || k == V_BOOL) {
+            if (!strcmp(key, "id")) f.id = num;
+            else if (!strcmp(key, "temp")) { f.temp = num; f.has_temp = true; }
+            else if (!strcmp(key, "hi")) { f.hi = num; f.has_hi = true; }
+            else if (!strcmp(key, "lo")) { f.lo = num; f.has_lo = true; }
+            else if (!strcmp(key, "hum")) f.hum = num;
+            else if (!strcmp(key, "rain")) f.rain = num;
+            else if (!strcmp(key, "code")) f.code = num;
+            else if (!strcmp(key, "dur")) f.dur = num;
+            else if (!strcmp(key, "timestamp")) f.ts = num;
+            else if (!strcmp(key, "durationInSeconds")) f.cal_dur = num;
+            else if (!strcmp(key, "n")) f.n_bool = bl;
+            else if (!strcmp(key, "allDay")) f.all_day = bl;
+        }
+        ws(&r);
+        if (*r.s == ',') { r.s++; ws(&r); }
+        else if (*r.s != '}') return false;
+    }
+    if (r.bad || *r.s != '}') return false;
+
+    memset(out, 0, sizeof(*out));
+    out->id = (int64_t)f.id;
+    if (!strcmp(f.t, "notify")) {
+        out->type = GB_NOTIFY;
+        copy_text(out->src, sizeof(out->src), f.src);
+        copy_text(out->title, sizeof(out->title), f.title[0] ? f.title : f.subject);
+        copy_text(out->sender, sizeof(out->sender), f.sender[0] ? f.sender : f.tel);
+        copy_text(out->body, sizeof(out->body), f.body);
+    } else if (!strcmp(f.t, "notify-")) {
+        out->type = GB_NOTIFY_DEL;
+    } else if (!strcmp(f.t, "call")) {
+        out->type = GB_CALL;
+        const char *c = f.cmd;
+        out->call = !strcmp(c, "incoming") ? GB_CALL_INCOMING
+                  : !strcmp(c, "outgoing") ? GB_CALL_OUTGOING
+                  : (!strcmp(c, "start") || !strcmp(c, "accept")) ? GB_CALL_START
+                  : (!strcmp(c, "end") || !strcmp(c, "reject")) ? GB_CALL_END
+                  : GB_CALL_OTHER;
+        copy_text(out->title, sizeof(out->title), f.name);
+        copy_text(out->sender, sizeof(out->sender), f.number);
+    } else if (!strcmp(f.t, "musicinfo")) {
+        out->type = GB_MUSIC_INFO;
+        copy_text(out->title, sizeof(out->title), f.track);
+        copy_text(out->sender, sizeof(out->sender), f.artist);
+        out->dur_s = (int32_t)f.dur;
+    } else if (!strcmp(f.t, "musicstate")) {
+        out->type = GB_MUSIC_STATE;
+        out->playing = !strcmp(f.state, "play");
+    } else if (!strcmp(f.t, "weather")) {
+        out->type = GB_WEATHER;
+        out->temp_c = f.has_temp ? kelvin_to_c(f.temp) : 0;
+        out->hi_c = f.has_hi ? kelvin_to_c(f.hi) : out->temp_c;
+        out->lo_c = f.has_lo ? kelvin_to_c(f.lo) : out->temp_c;
+        out->hum = (int32_t)f.hum;
+        out->rain = (int32_t)f.rain;
+        out->code = (int32_t)f.code;
+        copy_text(out->title, sizeof(out->title), f.loc);
+        copy_text(out->body, sizeof(out->body), f.txt);
+    } else if (!strcmp(f.t, "find")) {
+        out->type = GB_FIND;
+        out->on = f.n_bool;
+    } else if (!strcmp(f.t, "calendar")) {
+        out->type = GB_CALENDAR;
+        out->ts = (int64_t)f.ts;
+        out->dur_s = (int32_t)f.cal_dur;
+        out->all_day = f.all_day;
+        copy_text(out->title, sizeof(out->title), f.title);
+        copy_text(out->body, sizeof(out->body), f.body);
+        copy_text(out->sender, sizeof(out->sender), f.loc2);
+    } else if (!strcmp(f.t, "calendar-")) {
+        out->type = GB_CALENDAR_DEL;
+    } else {
+        return false;   /* nav, alarm, vibrate, http, ... are not used */
+    }
+    return true;
+}
+
+/* setTime(<unix s>);E.setTimeZone(<hours>);... */
+static bool parse_time(const char *line, gb_event_t *out)
+{
+    const char *st = strstr(line, "setTime(");
+    if (!st) return false;
+    char *end;
+    double ts = strtod(st + 8, &end);
+    if (end == st + 8 || *end != ')') return false;
+    memset(out, 0, sizeof(*out));
+    out->type = GB_TIME;
+    out->ts = (int64_t)ts;
+    const char *tz = strstr(line, "E.setTimeZone(");
+    if (tz) {
+        double h = strtod(tz + 14, &end);
+        if (end != tz + 14 && h >= -14 && h <= 14) out->tz_min = (int32_t)lround(h * 60);
+    }
+    return true;
+}
+
+bool gb_parse_line(const char *line, gb_event_t *out)
+{
+    if (!line || !out) return false;
+    while (*line == 0x10 || *line == ' ') line++;
+    if (!strncmp(line, "GB(", 3)) return parse_gb(line + 3, out);
+    if (!strncmp(line, "setTime(", 8)) return parse_time(line, out);
+    return false;
+}
+
+/* ===================================== device -> phone ========================================= */
+static size_t fit(int n, size_t cap)
+{
+    if (n < 0 || cap == 0) return 0;
+    return (size_t)n < cap ? (size_t)n : cap - 1;
+}
+
+size_t gb_fmt_status(char *out, size_t n, int bat, bool chg)
+{
+    return fit(snprintf(out, n, "\r\n{\"t\":\"status\",\"bat\":%d,\"chg\":%d}\r\n", bat, chg ? 1 : 0), n);
+}
+
+static size_t fmt_cmd(char *out, size_t n, const char *t, const char *cmd)
+{
+    char c[24];
+    json_escape(c, sizeof(c), cmd);
+    return fit(snprintf(out, n, "\r\n{\"t\":\"%s\",\"n\":\"%s\"}\r\n", t, c), n);
+}
+
+size_t gb_fmt_music(char *out, size_t n, const char *cmd) { return fmt_cmd(out, n, "music", cmd); }
+size_t gb_fmt_call(char *out, size_t n, const char *cmd) { return fmt_cmd(out, n, "call", cmd); }
+
+size_t gb_fmt_notify(char *out, size_t n, const char *cmd, int64_t id)
+{
+    char c[24];
+    json_escape(c, sizeof(c), cmd);
+    return fit(snprintf(out, n, "\r\n{\"t\":\"notify\",\"n\":\"%s\",\"id\":%lld}\r\n", c, (long long)id), n);
+}
+
+size_t gb_fmt_find_phone(char *out, size_t n, bool on)
+{
+    return fit(snprintf(out, n, "\r\n{\"t\":\"findPhone\",\"n\":%s}\r\n", on ? "true" : "false"), n);
+}
+
+size_t gb_fmt_steps(char *out, size_t n, uint32_t steps)
+{
+    return fit(snprintf(out, n, "\r\n{\"t\":\"act\",\"stp\":%u,\"rt\":1}\r\n", (unsigned)steps), n);
+}
+
+size_t gb_fmt_version(char *out, size_t n, const char *fw)
+{
+    char v[32];
+    json_escape(v, sizeof(v), fw);
+    return fit(snprintf(out, n, "\r\n{\"t\":\"ver\",\"fw\":\"%s\",\"hw\":\"Joy\"}\r\n", v), n);
+}

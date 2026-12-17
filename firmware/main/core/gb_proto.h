@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+// Gadgetbridge "Bangle.js" protocol: the Android app sends JavaScript-ish lines (GB({...}), setTime(...))
+// over the Nordic UART service; the device answers with JSON lines. Pure C, host-tested.
+// Notification text is only ever parsed here and shown on the device: it is never sent anywhere.
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define GB_TEXT_MAX 512   /* UTF-8 bytes incl. NUL, cut on a code point boundary */
+
+typedef enum { GB_NONE = 0, GB_NOTIFY, GB_NOTIFY_DEL, GB_CALL, GB_MUSIC_INFO, GB_MUSIC_STATE,
+               GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME } gb_type_t;
+typedef enum { GB_CALL_INCOMING, GB_CALL_OUTGOING, GB_CALL_START, GB_CALL_END, GB_CALL_OTHER } gb_call_t;
+
+typedef struct {
+    gb_type_t type;
+    int64_t   id;                          /* notify / calendar id */
+    char      src[32], title[96], sender[64], body[GB_TEXT_MAX];
+    /* notify: title, sender, body; call: title = name, sender = number;
+     * musicinfo: title = track, sender = artist; weather: title = place, body = description;
+     * calendar: title, body = description, sender = location */
+    gb_call_t call;
+    bool      playing, on;                 /* musicstate play / find n */
+    int32_t   temp_c, hi_c, lo_c, hum, rain, code, dur_s;   /* weather (Kelvin - 273), music / event length */
+    int64_t   ts;                          /* calendar timestamp, time: unix s */
+    int32_t   tz_min;                      /* time: zone offset minutes */
+    bool      all_day;
+} gb_event_t;
+
+typedef struct { char buf[1536]; size_t n; bool overflow; } gb_rx_t;
+
+void   gb_rx_init(gb_rx_t *rx);
+/* Feed raw bytes; calls cb for every complete line (without \x10 and \r\n). A line longer than the
+ * buffer is dropped whole. */
+void   gb_rx_feed(gb_rx_t *rx, const uint8_t *data, size_t len, void (*cb)(const char *line, void *u), void *u);
+bool   gb_parse_line(const char *line, gb_event_t *out);      /* false: ignored or malformed */
+
+/* Shortens s in place to at most max bytes without splitting a UTF-8 character. */
+void   gb_utf8_cut(char *s, size_t max);
+
+/* Device -> phone lines ("\r\n{json}\r\n"). Return the length written (always NUL-terminated). */
+size_t gb_fmt_status(char *out, size_t n, int bat, bool chg);
+size_t gb_fmt_music(char *out, size_t n, const char *cmd);
+size_t gb_fmt_call(char *out, size_t n, const char *cmd);
+size_t gb_fmt_notify(char *out, size_t n, const char *cmd, int64_t id);
+size_t gb_fmt_find_phone(char *out, size_t n, bool on);
+size_t gb_fmt_steps(char *out, size_t n, uint32_t steps);
+size_t gb_fmt_version(char *out, size_t n, const char *fw);
+
+#ifdef __cplusplus
+}
+#endif

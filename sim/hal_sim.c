@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+// hal.h for the PC simulator: a controllable clock, an in-memory store and scripted AI replies.
+#include "hal_sim.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int64_t  s_now = 1765965600;   /* 2025-12-17 10:00 UTC */
+static uint32_t s_ms = 0;
+static int      s_utc_off_min = 5 * 60;
+static uint32_t s_rng = 12345;
+static int      s_battery = 76;
+static bool     s_charging = false;
+static hal_net_state_t s_net = HAL_NET_AI_READY;
+static hal_ai_msg_t s_pending;
+static bool     s_has_pending = false;
+static float    s_tilt_x, s_tilt_y;
+
+typedef struct {
+    char key[16];
+    unsigned char data[1024];
+    size_t len;
+} slot_t;
+static slot_t s_store[8];
+
+void sim_advance(uint32_t ms)
+{
+    s_ms += ms;
+    s_now += 0;   /* wall clock advances by sim_set_now / sim_advance_wall */
+}
+void sim_advance_wall(int64_t s) { s_now += s; }
+void sim_set_now(int64_t epoch) { s_now = epoch; }
+void sim_set_battery(int pct, bool charging) { s_battery = pct; s_charging = charging; }
+void sim_set_net(hal_net_state_t st) { s_net = st; }
+void sim_set_tilt(float x, float y) { s_tilt_x = x; s_tilt_y = y; }
+void sim_push_ai(const char *face, const char *text, const char *heard, const char *action)
+{
+    memset(&s_pending, 0, sizeof(s_pending));
+    s_pending.kind = HAL_AI_REPLY;
+    snprintf(s_pending.face, sizeof(s_pending.face), "%s", face);
+    snprintf(s_pending.text, sizeof(s_pending.text), "%s", text);
+    snprintf(s_pending.heard, sizeof(s_pending.heard), "%s", heard ? heard : "");
+    snprintf(s_pending.action, sizeof(s_pending.action), "%s", action ? action : "");
+    s_has_pending = true;
+}
+
+int64_t hal_now(void) { return s_now; }
+uint32_t hal_millis(void) { return s_ms; }
+bool hal_time_valid(void) { return true; }
+void hal_local_time(struct tm *out)
+{
+    time_t t = (time_t)(s_now + s_utc_off_min * 60);
+    gmtime_r(&t, out);
+}
+void hal_set_utc_offset_min(int minutes) { s_utc_off_min = minutes; }
+
+void hal_sfx(sfx_id_t id) { (void)id; }
+void hal_set_volume(int percent) { (void)percent; }
+bool hal_audio_busy(void) { return false; }
+
+void hal_set_brightness(int percent) { (void)percent; }
+int hal_battery_percent(void) { return s_battery; }
+bool hal_charging(void) { return s_charging; }
+bool hal_usb_power(void) { return s_charging; }
+
+void hal_tilt(float *x, float *y)
+{
+    *x = s_tilt_x;
+    *y = s_tilt_y;
+}
+
+bool hal_store_load(const char *key, void *buf, size_t len)
+{
+    for (int i = 0; i < 8; i++) {
+        if (strcmp(s_store[i].key, key) == 0 && s_store[i].len == len) {
+            memcpy(buf, s_store[i].data, len);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool hal_store_save(const char *key, const void *buf, size_t len)
+{
+    if (len > sizeof(s_store[0].data)) return false;
+    for (int i = 0; i < 8; i++) {
+        if (s_store[i].key[0] == 0 || strcmp(s_store[i].key, key) == 0) {
+            snprintf(s_store[i].key, sizeof(s_store[i].key), "%s", key);
+            memcpy(s_store[i].data, buf, len);
+            s_store[i].len = len;
+            return true;
+        }
+    }
+    return false;
+}
+
+void hal_store_erase(const char *key)
+{
+    for (int i = 0; i < 8; i++) {
+        if (strcmp(s_store[i].key, key) == 0) memset(&s_store[i], 0, sizeof(s_store[i]));
+    }
+}
+
+hal_net_state_t hal_net_state(void) { return s_net; }
+const char *hal_net_ip(void) { return "192.168.1.42"; }
+bool hal_ai_listen_start(void) { return s_net == HAL_NET_AI_READY; }
+void hal_ai_listen_stop(const char *state_json) { (void)state_json; }
+float hal_mic_level(void) { return 0.5f; }
+bool hal_ai_event(const char *event, const char *state_json)
+{
+    (void)event;
+    (void)state_json;
+    return s_net == HAL_NET_AI_READY;
+}
+
+bool hal_ai_poll(hal_ai_msg_t *msg)
+{
+    if (!s_has_pending) return false;
+    *msg = s_pending;
+    s_has_pending = false;
+    return true;
+}
+
+uint32_t hal_random(void)
+{
+    s_rng ^= s_rng << 13;
+    s_rng ^= s_rng >> 17;
+    s_rng ^= s_rng << 5;
+    return s_rng;
+}
+
+void hal_restart(void) { printf("[sim] restart requested\n"); }
+const char *hal_version(void) { return "1.0.0-sim"; }

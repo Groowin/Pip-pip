@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+// Screens, theme and shared widgets. Everything runs in the LVGL task.
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "face.h"
+#include "lvgl.h"
+#include "sfx.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+LV_FONT_DECLARE(font_bota_18)
+LV_FONT_DECLARE(font_bota_24)
+LV_FONT_DECLARE(font_bota_32)
+LV_FONT_DECLARE(font_bota_72)
+
+#define UI_W 466
+#define UI_H 466
+
+/* Palette */
+#define COL_BG        lv_color_hex(0x000000)
+#define COL_PANEL     lv_color_hex(0x17141F)
+#define COL_PANEL2    lv_color_hex(0x221D2E)
+#define COL_TEXT      lv_color_hex(0xF4EFFA)
+#define COL_MUTED     lv_color_hex(0x9A90AE)
+#define COL_ACCENT    lv_color_hex(0xFFB65C)
+#define COL_FOOD      lv_color_hex(0xFF9F43)
+#define COL_FUN       lv_color_hex(0xFECA57)
+#define COL_ENERGY    lv_color_hex(0x54A0FF)
+#define COL_CLEAN     lv_color_hex(0x1DD1A1)
+#define COL_HEALTH    lv_color_hex(0xFF6B81)
+#define COL_LOVE      lv_color_hex(0xFF7EB6)
+#define COL_COIN      lv_color_hex(0xFFD54A)
+#define COL_GOOD      lv_color_hex(0x2ED573)
+#define COL_BAD       lv_color_hex(0xFF4757)
+#define COL_AI        lv_color_hex(0x8C7CFF)
+
+typedef enum { PAGE_STATS = 0, PAGE_HOME, PAGE_CARE, PAGE_PLAY, PAGE_HELPER, PAGE_COUNT } ui_page_t;
+
+void ui_init(void);
+void ui_refresh(void);                           /* pet/settings changed: update all visible values */
+void ui_tick_1s(void);                           /* clock, timers */
+
+/* Bota speaks: subtitle bubble on the home page for ms (0 = default by length). */
+void ui_say(const char *text, uint32_t ms);
+void ui_react(pet_face_t face, uint32_t ms, sfx_id_t sfx);
+void ui_burst(face_fx_t fx, int count);
+void ui_sfx(sfx_id_t sfx);                       /* respects mute and quiet hours */
+
+void ui_wake_screen(void);
+void ui_activity(void);                          /* resets the screen-off countdown */
+bool ui_screen_on(void);
+void ui_go_page(ui_page_t page, bool anim);
+void ui_go_home(void);
+
+void ui_alarm_overlay(bool show, const char *title, const char *subtitle);
+void ui_set_listening(bool on);
+void ui_set_thinking(bool on);
+void ui_set_talking(bool on);
+lv_obj_t *ui_face(void);
+
+/* Shared widget helpers for the pages. */
+lv_obj_t *ui_page_root(lv_obj_t *parent);                       /* full round page container */
+lv_obj_t *ui_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t color, const char *text);
+lv_obj_t *ui_round_btn(lv_obj_t *parent, int32_t size, lv_color_t color, const char *icon,
+                       const char *caption, lv_event_cb_t cb, void *user);
+lv_obj_t *ui_pill_btn(lv_obj_t *parent, int32_t w, int32_t h, lv_color_t color, const char *text,
+                      lv_event_cb_t cb, void *user);
+lv_obj_t *ui_sub_screen(const char *title, lv_color_t accent); /* new screen with back button */
+void      ui_close_sub_screen(void);
+void      ui_toast(const char *text);
+
+/* Pages (ui_pages.c / ui_helper.c / games). */
+void page_stats_create(lv_obj_t *tile);
+void page_stats_refresh(void);
+void page_home_create(lv_obj_t *tile);
+void page_home_refresh(void);
+void page_home_tick(void);
+void page_care_create(lv_obj_t *tile);
+void page_care_refresh(void);
+void page_play_create(lv_obj_t *tile);
+void page_play_refresh(void);
+void page_helper_create(lv_obj_t *tile);
+void page_helper_tick(void);
+
+void helper_open_timer(void);
+void helper_open_pomodoro(void);
+void helper_open_alarm(void);
+void helper_open_reminders(void);
+void helper_open_breath(void);
+void helper_open_magic(void);
+void helper_open_settings(void);
+
+void game_catch_open(void);
+void game_simon_open(void);
+void game_reflex_open(void);
+
+#ifdef __cplusplus
+}
+#endif

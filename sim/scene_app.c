@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: MIT
+// Drives the real app through its screens and saves a screenshot of each.
+#include <stdio.h>
+#include <string.h>
+
+#include "app.h"
+#include "hal_sim.h"
+#include "ui.h"
+
+void sim_run(uint32_t ms);
+void sim_touch(int32_t x, int32_t y, uint32_t hold_ms);
+void sim_swipe(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+void sim_shot(const char *name);
+
+static void wall(int64_t s)
+{
+    /* advance the wall clock in 30 s steps so the app's 1 s timer sees a sane progression */
+    while (s > 0) {
+        int64_t d = s > 30 ? 30 : s;
+        sim_advance_wall(d);
+        sim_run(1000);
+        s -= d;
+    }
+}
+
+void scene_app(void)
+{
+    sim_set_now(1765929600 + 4 * 3600 + 40 * 60);   /* 2025-12-17 09:40 local (UTC+5) */
+    app_init();
+    sim_run(800);
+    sim_shot("app_01_egg");
+    wall(120);
+    sim_run(1500);
+    sim_shot("app_02_hatched");
+
+    /* grow it up a bit for nicer screens */
+    app()->pet.born_at -= 4 * 86400;
+    app()->pet.bond = 820;
+    app()->pet.fun = 860;
+    app()->pet.coins = 47;
+    app()->pet.xp = 140;
+    app()->pet.weight_g10 = 210;
+    app()->today.steps = 4230;
+    app()->pet.games_won = 6;
+    sim_advance_wall(60);
+    sim_run(5200);
+    ui_refresh();
+    sim_run(4000);
+    sim_shot("app_03_home");
+
+    app_cuddle();
+    sim_run(600);
+    sim_shot("app_04_cuddle");
+    sim_run(3000);
+
+    app()->pet.fullness = 200;
+    app()->pet.poop = 2;
+    ui_refresh();
+    sim_run(2000);
+    sim_shot("app_05_hungry_dirty");
+
+    ui_go_page(PAGE_CARE, false);
+    sim_run(400);
+    sim_shot("app_06_care");
+    app_feed(PET_FOOD_MEAL);
+    ui_go_page(PAGE_HOME, false);
+    sim_run(900);
+    sim_shot("app_07_eating");
+    app_clean();
+    sim_run(3000);
+
+    ui_go_page(PAGE_STATS, false);
+    sim_run(400);
+    sim_shot("app_08_stats");
+    ui_go_page(PAGE_PLAY, false);
+    sim_run(400);
+    sim_shot("app_09_play");
+    ui_go_page(PAGE_HELPER, false);
+    sim_run(400);
+    sim_shot("app_10_helper");
+
+    helper_open_timer();
+    sim_run(400);
+    sim_shot("app_11_timer_pick");
+    app_timer_start(300);
+    sim_advance_wall(75);
+    sim_run(1200);
+    sim_shot("app_12_timer_run");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    helper_open_pomodoro();
+    app_pomo_start();
+    sim_advance_wall(9 * 60 + 12);
+    sim_run(1200);
+    sim_shot("app_13_pomodoro");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    helper_open_alarm();
+    sim_run(400);
+    sim_shot("app_14_alarm");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    helper_open_reminders();
+    sim_run(400);
+    sim_shot("app_15_reminders");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    helper_open_breath();
+    sim_run(400);
+    sim_touch(233, 410, 60);
+    sim_run(3500);
+    sim_shot("app_16_breath");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    helper_open_magic();
+    sim_run(400);
+    sim_touch(233, 410, 60);
+    sim_run(1700);
+    sim_shot("app_17_magic");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    helper_open_settings();
+    sim_run(400);
+    sim_shot("app_18_settings");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    /* games */
+    game_catch_open();
+    sim_set_tilt(0.3f, 0);
+    sim_run(4000);
+    sim_shot("app_19_game_catch");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    game_simon_open();
+    sim_run(1300);
+    sim_shot("app_20_game_simon");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    game_reflex_open();
+    sim_run(2600);
+    sim_shot("app_21_game_reflex");
+    ui_close_sub_screen();
+    sim_run(400);
+
+    /* AI conversation */
+    ui_go_home();
+    app_listen_start();
+    sim_run(600);
+    sim_shot("app_22_listening");
+    app_listen_stop();
+    sim_run(300);
+    sim_shot("app_23_thinking");
+    sim_push_ai("happy", "Бүгін Алматыда +3°, күн ашық! Таймерді 10 минутқа қойдым.", "ауа райы қандай",
+                "timer:600");
+    sim_run(700);
+    sim_shot("app_24_ai_reply");
+    sim_run(8000);
+
+    /* alarm */
+    app()->set.alarm_on = true;
+    app()->set.alarm_days = 0x7F;
+    struct tm tm;
+    hal_local_time(&tm);
+    app()->set.alarm_h = (uint8_t)tm.tm_hour;
+    app()->set.alarm_m = (uint8_t)((tm.tm_min + 1) % 60);
+    if (tm.tm_min == 59) app()->set.alarm_h = (uint8_t)((tm.tm_hour + 1) % 24);
+    wall(70);
+    sim_run(500);
+    sim_shot("app_25_alarm_ring");
+    app_motion(MOTION_SHAKE);
+    sim_run(800);
+
+    /* night */
+    app_toggle_sleep();
+    sim_run(2500);
+    sim_shot("app_26_sleeping");
+
+    /* evolution forms */
+    app_toggle_sleep();
+    app()->pet.form = PET_FORM_STAR;
+    app()->pet.stage = PET_STAGE_ADULT;
+    app()->last_stage = PET_STAGE_ADULT;
+    app()->pet.fun = 900;
+    app()->pet.bond = 900;
+    ui_refresh();
+    sim_run(1500);
+    sim_shot("app_27_star_form");
+}

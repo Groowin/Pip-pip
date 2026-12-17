@@ -1,0 +1,728 @@
+// SPDX-License-Identifier: MIT
+#include "app.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "hal.h"
+#include "lines.h"
+#include "ui.h"
+
+#define SAVE_EVERY_S   30
+#define AI_EVENT_GAP_S 20
+
+static app_t s_app;
+static uint32_t s_poke_count;
+static uint32_t s_poke_window_ms;
+static int64_t  s_last_ai_event;
+static int64_t  s_last_steps_at;
+static bool     s_ai_talking;
+
+app_t *app(void) { return &s_app; }
+
+/* ---- time --------------------------------------------------------------------------------------- */
+int32_t app_local_day(void) { return (int32_t)((hal_now() + s_app.set.utc_offset_min * 60) / 86400); }
+
+int app_local_minutes(void)
+{
+    struct tm tm;
+    hal_local_time(&tm);
+    return tm.tm_hour * 60 + tm.tm_min;
+}
+
+static int local_hour(void)
+{
+    if (!hal_time_valid()) return -1;
+    return app_local_minutes() / 60;
+}
+
+static void say(line_id_t id) { ui_say(line_pick(id, hal_random()), 0); }
+
+/* ---- persistence --------------------------------------------------------------------------------- */
+static void settings_default(settings_t *s)
+{
+    memset(s, 0, sizeof(*s));
+    s->version = SETTINGS_VERSION;
+    s->volume = 70;
+    s->brightness = 80;
+    s->screen_off_s = 30;
+    s->sound = true;
+    s->utc_offset_min = 5 * 60;
+    s->alarm_h = 7;
+    s->alarm_m = 0;
+    s->alarm_days = 0x1F;          /* Mon-Fri */
+    s->water_min = 90;
+    s->stand_min = 60;
+    s->bedtime_on = true;
+    s->bed_h = 22;
+    s->bed_m = 30;
+    s->quiet_night = true;
+    s->ai_on = true;
+    s->step_goal = 6000;
+}
+
+void app_save_now(void)
+{
+    hal_store_save("pet", &s_app.pet, sizeof(s_app.pet));
+    hal_store_save("set", &s_app.set, sizeof(s_app.set));
+    hal_store_save("day", &s_app.today, sizeof(s_app.today));
+    s_app.dirty = false;
+    s_app.last_save = hal_now();
+}
+
+void app_mark_dirty(void) { s_app.dirty = true; }
+
+void app_settings_changed(void)
+{
+    hal_set_utc_offset_min(s_app.set.utc_offset_min);
+    hal_set_volume(s_app.set.sound ? s_app.set.volume : 0);
+    if (ui_screen_on()) hal_set_brightness(s_app.set.brightness);
+    int64_t now = hal_now();
+    s_app.next_water = s_app.set.water_min ? now + s_app.set.water_min * 60 : 0;
+    s_app.next_stand = s_app.set.stand_min ? now + s_app.set.stand_min * 60 : 0;
+    s_app.dirty = true;
+    ui_refresh();
+}
+
+/* ---- reactions ----------------------------------------------------------------------------------- */
+static void alert_need(uint32_t fresh)
+{
+    /* At night with the pet asleep we stay quiet: needs wait for the morning. */
+    if (s_app.pet.asleep) return;
+    line_id_t l;
+    if (fresh & PET_NEED_MEDICINE) l = L_NEED_MED;
+    else if (fresh & PET_NEED_FOOD) l = L_NEED_FOOD;
+    else if (fresh & PET_NEED_CLEAN) l = L_NEED_CLEAN;
+    else if (fresh & PET_NEED_SLEEP) l = L_NEED_SLEEP;
+    else if (fresh & PET_NEED_FUN) l = L_NEED_FUN;
+    else if (fresh & PET_NEED_LOVE) l = L_NEED_LOVE;
+    else return;
+    ui_wake_screen();
+    ui_go_home();
+    ui_sfx(SFX_ALERT);
+    say(l);
+}
+
+static void celebrate(line_id_t l, sfx_id_t sfx, const char *ai_event)
+{
+    ui_wake_screen();
+    ui_go_home();
+    ui_react(PET_FACE_HAPPY, 3000, sfx);
+    ui_burst(FX_SPARKLE, 10);
+    say(l);
+    app_ai_event(ai_event);
+    s_app.dirty = true;
+}
+
+/* ---- actions --------------------------------------------------------------------------------------- */
+pet_result_t app_feed(pet_food_t food)
+{
+    pet_result_t r = pet_feed(&s_app.pet, food, hal_now());
+    switch (r) {
+    case PET_OK:
+        ui_react(PET_FACE_EATING, 2400, SFX_EAT);
+        ui_burst(FX_CRUMB, 6);
+        say(food == PET_FOOD_MEAL ? L_FEED_OK : food == PET_FOOD_SNACK ? L_SNACK_OK : L_FRUIT_OK);
+        break;
+    case PET_REFUSED_FULL:
+        ui_react(PET_FACE_ANGRY, 1200, SFX_ANGRY);
+        say(L_FULL);
+        break;
+    case PET_REFUSED_ASLEEP: say(L_ASLEEP); break;
+    case PET_NO_COINS:
+        ui_sfx(SFX_ERROR);
+        say(L_NO_COINS);
+        break;
+    case PET_REFUSED_EGG: say(L_EGG); break;
+    default: break;
+    }
+    s_app.dirty = true;
+    ui_refresh();
+    return r;
+}
+
+pet_result_t app_clean(void)
+{
+    pet_result_t r = pet_clean(&s_app.pet, hal_now());
+    if (r == PET_OK) {
+        ui_react(PET_FACE_HAPPY, 2200, SFX_CLEAN);
+        ui_burst(FX_BUBBLE, 10);
+        say(L_CLEAN_OK);
+    } else if (r == PET_NOTHING_TO_DO) {
+        say(L_ALREADY_CLEAN);
+    } else if (r == PET_REFUSED_EGG) {
+        say(L_EGG);
+    }
+    s_app.dirty = true;
+    ui_refresh();
+    return r;
+}
+
+pet_result_t app_medicine(void)
+{
+    pet_result_t r = pet_medicine(&s_app.pet, hal_now());
+    if (r == PET_OK) {
+        ui_react(PET_FACE_HAPPY, 2000, SFX_MEDICINE);
+        ui_burst(FX_SPARKLE, 6);
+        say(L_MED_OK);
+    } else if (r == PET_REFUSED_NOT_SICK) {
+        say(L_NOT_SICK);
+    } else if (r == PET_REFUSED_EGG) {
+        say(L_EGG);
+    }
+    s_app.dirty = true;
+    ui_refresh();
+    return r;
+}
+
+pet_result_t app_toggle_sleep(void)
+{
+    pet_result_t r;
+    if (s_app.pet.asleep) {
+        r = pet_wake(&s_app.pet, hal_now());
+        if (r == PET_OK) {
+            ui_react(PET_FACE_SURPRISED, 1200, SFX_WAKE);
+            say(L_WAKE_OK);
+        }
+    } else {
+        r = pet_sleep(&s_app.pet, hal_now());
+        if (r == PET_OK) {
+            ui_sfx(SFX_SLEEP);
+            say(L_SLEEP_OK);
+        } else if (r == PET_REFUSED_EGG) {
+            say(L_EGG);
+        }
+    }
+    s_app.dirty = true;
+    ui_refresh();
+    return r;
+}
+
+void app_cuddle(void)
+{
+    if (pet_is_egg(&s_app.pet)) {
+        ui_sfx(SFX_POKE);
+        face_wobble(ui_face(), 600);
+        say(L_EGG);
+        return;
+    }
+    if (s_app.pet.asleep) {
+        ui_burst(FX_HEART, 2);
+        return;
+    }
+    pet_result_t r = pet_cuddle(&s_app.pet, hal_now());
+    ui_burst(FX_HEART, r == PET_OK ? 6 : 2);
+    if (r == PET_OK) {
+        ui_react(PET_FACE_LOVE, 2600, SFX_LOVE);
+        say(L_CUDDLE);
+        s_app.dirty = true;
+        ui_refresh();
+    }
+}
+
+void app_poke(int32_t x, int32_t y)
+{
+    face_poke(ui_face(), x, y);
+    if (pet_is_egg(&s_app.pet)) {
+        face_wobble(ui_face(), 500);
+        ui_sfx(SFX_POKE);
+        say(L_EGG);
+        return;
+    }
+    if (s_app.pet.asleep) {
+        ui_sfx(SFX_TAP);
+        say(L_ASLEEP);
+        return;
+    }
+    uint32_t ms = hal_millis();
+    if (ms - s_poke_window_ms > 8000) {
+        s_poke_window_ms = ms;
+        s_poke_count = 0;
+    }
+    s_poke_count++;
+    if (s_poke_count >= 6) {
+        ui_react(PET_FACE_ANGRY, 1800, SFX_ANGRY);
+        ui_say("Жетер енді! Қытығым келеді!", 2200);
+        s_poke_count = 0;
+        s_poke_window_ms = ms;
+        return;
+    }
+    bool giggle = (hal_random() % 3) == 0;
+    ui_react(giggle ? PET_FACE_HAPPY : PET_FACE_SURPRISED, 900, giggle ? SFX_GIGGLE : SFX_POKE);
+    if (s_poke_count == 1 || giggle) say(L_POKE);
+}
+
+void app_game_over(int score, bool won)
+{
+    pet_result_t r = pet_play_result(&s_app.pet, hal_now(), score, won);
+    if (r == PET_OK) s_app.today.games++;
+    s_app.dirty = true;
+    ui_refresh();
+    say(won ? L_WIN : L_LOSE);
+    ui_react(won ? PET_FACE_HAPPY : PET_FACE_SAD, 2500, SFX_NONE);
+}
+
+/* ---- motion ---------------------------------------------------------------------------------------- */
+void app_motion(motion_event_t ev)
+{
+    if (ev == MOTION_NONE) return;
+    if (s_app.alarm_ringing && (ev == MOTION_SHAKE || ev == MOTION_TAP || ev == MOTION_PICKUP)) {
+        app_alarm_dismiss();
+        return;
+    }
+    bool egg = pet_is_egg(&s_app.pet);
+    switch (ev) {
+    case MOTION_SHAKE:
+        ui_wake_screen();
+        if (egg) {
+            face_wobble(ui_face(), 1200);
+            say(L_EGG);
+            break;
+        }
+        pet_rough_handling(&s_app.pet, hal_now());
+        face_wobble(ui_face(), 1500);
+        ui_react(PET_FACE_DIZZY, 2800, SFX_DIZZY);
+        ui_burst(FX_STAR, 6);
+        say(L_SHAKE);
+        app_ai_event("shake");
+        s_app.dirty = true;
+        break;
+    case MOTION_PICKUP:
+        ui_wake_screen();
+        if (egg || s_app.pet.asleep) break;
+        ui_react(PET_FACE_SURPRISED, 1500, SFX_SURPRISE);
+        say(L_PICKUP);
+        break;
+    case MOTION_PUTDOWN:
+        if (egg || s_app.pet.asleep) break;
+        ui_react(PET_FACE_HAPPY, 1200, SFX_NONE);
+        if (hal_random() % 2) say(L_PUTDOWN);
+        break;
+    case MOTION_FLIP:
+        ui_wake_screen();
+        if (egg) break;
+        ui_react(PET_FACE_SURPRISED, 3000, SFX_SURPRISE);
+        say(L_FLIP);
+        break;
+    case MOTION_UNFLIP:
+        if (!egg && !s_app.pet.asleep) ui_react(PET_FACE_HAPPY, 1000, SFX_NONE);
+        break;
+    case MOTION_TAP:
+        /* knock on the case wakes the screen */
+        if (!ui_screen_on()) {
+            ui_wake_screen();
+        } else if (!egg && !s_app.pet.asleep) {
+            ui_react(PET_FACE_SURPRISED, 900, SFX_POKE);
+            say(L_TAP);
+        }
+        break;
+    default: break;
+    }
+    ui_refresh();
+}
+
+void app_steps(uint32_t steps)
+{
+    if (!steps) return;
+    uint32_t before = s_app.today.steps;
+    s_app.today.steps += steps;
+    s_last_steps_at = hal_now();
+    pet_add_steps(&s_app.pet, steps);
+    uint32_t goal = s_app.set.step_goal ? s_app.set.step_goal : 6000;
+    if (before < goal && s_app.today.steps >= goal) {
+        s_app.pet.coins += 10;
+        celebrate(L_STEPS, SFX_WIN, "steps_goal");
+    } else if (before / 1000 != s_app.today.steps / 1000 && ui_screen_on()) {
+        say(L_STEPS);
+    }
+    s_app.dirty = true;
+}
+
+void app_power_key(void)
+{
+    if (s_app.alarm_ringing) {
+        app_alarm_dismiss();
+        return;
+    }
+    if (ui_screen_on()) {
+        /* short press with the screen on: back home and screen off */
+        ui_go_home();
+        hal_set_brightness(0);
+        face_set_paused(ui_face(), true);
+    } else {
+        ui_wake_screen();
+    }
+}
+
+/* ---- helper tools -------------------------------------------------------------------------------- */
+void app_timer_start(uint32_t seconds)
+{
+    if (seconds == 0) return;
+    s_app.timer_total_s = seconds;
+    s_app.timer_end = hal_now() + seconds;
+    s_app.timer_paused_left = 0;
+}
+
+void app_timer_pause(void)
+{
+    if (s_app.timer_paused_left) {
+        s_app.timer_end = hal_now() + s_app.timer_paused_left;
+        s_app.timer_paused_left = 0;
+    } else if (s_app.timer_end) {
+        int64_t left = s_app.timer_end - hal_now();
+        s_app.timer_paused_left = left > 0 ? (uint32_t)left : 1;
+        s_app.timer_end = 0;
+    }
+}
+
+void app_timer_stop(void)
+{
+    s_app.timer_end = 0;
+    s_app.timer_paused_left = 0;
+    s_app.timer_total_s = 0;
+}
+
+int app_timer_left(void)
+{
+    if (s_app.timer_paused_left) return (int)s_app.timer_paused_left;
+    if (!s_app.timer_end) return -1;
+    int64_t left = s_app.timer_end - hal_now();
+    return left > 0 ? (int)left : 0;
+}
+
+#define POMO_WORK_S  (25 * 60)
+#define POMO_BREAK_S (5 * 60)
+
+void app_pomo_start(void)
+{
+    s_app.pomo = POMO_WORK;
+    s_app.pomo_end = hal_now() + POMO_WORK_S;
+}
+
+void app_pomo_stop(void)
+{
+    s_app.pomo = POMO_IDLE;
+    s_app.pomo_end = 0;
+}
+
+int app_pomo_left(void)
+{
+    if (s_app.pomo == POMO_IDLE) return -1;
+    int64_t left = s_app.pomo_end - hal_now();
+    return left > 0 ? (int)left : 0;
+}
+
+void app_alarm_dismiss(void)
+{
+    if (!s_app.alarm_ringing) return;
+    s_app.alarm_ringing = false;
+    ui_alarm_overlay(false, NULL, NULL);
+    ui_react(PET_FACE_HAPPY, 2000, SFX_WAKE);
+    say(L_MORNING);
+}
+
+/* ---- AI ------------------------------------------------------------------------------------------- */
+static bool ai_ready(void) { return s_app.set.ai_on && hal_net_state() == HAL_NET_AI_READY; }
+
+size_t app_state_json(char *buf, size_t len)
+{
+    const pet_t *p = &s_app.pet;
+    struct tm tm;
+    hal_local_time(&tm);
+    uint32_t needs = pet_needs(p);
+    int n = snprintf(buf, len,
+                     "{\"name\":\"%s\",\"owner\":\"%s\",\"stage\":\"%s\",\"form\":\"%s\",\"age_days\":%u,"
+                     "\"level\":%u,\"fullness\":%d,\"fun\":%d,\"energy\":%d,\"hygiene\":%d,\"health\":%d,"
+                     "\"bond\":%d,\"asleep\":%s,\"sick\":%s,\"poop\":%u,\"coins\":%u,\"steps_today\":%u,"
+                     "\"needs\":%u,\"face\":\"%s\",\"time\":\"%02d:%02d\",\"weekday\":%d,"
+                     "\"timer_left\":%d,\"alarm\":\"%s%02d:%02d\",\"lang\":\"kk\"}",
+                     p->name, s_app.set.owner, pet_stage_name_kk(pet_stage(p)), pet_form_name_kk((pet_form_t)p->form),
+                     (unsigned)pet_age_days(p, hal_now()), (unsigned)pet_level(p), pet_percent(p->fullness),
+                     pet_percent(p->fun), pet_percent(p->energy), pet_percent(p->hygiene), pet_percent(p->health),
+                     pet_percent(p->bond), p->asleep ? "true" : "false", p->sick ? "true" : "false", p->poop,
+                     (unsigned)p->coins, (unsigned)s_app.today.steps, (unsigned)needs, pet_face_name(pet_face(p)),
+                     tm.tm_hour, tm.tm_min, tm.tm_wday, app_timer_left(), s_app.set.alarm_on ? "" : "off ",
+                     s_app.set.alarm_h, s_app.set.alarm_m);
+    return n < 0 ? 0 : (size_t)n;
+}
+
+void app_listen_start(void)
+{
+    if (s_app.listening) return;
+    ui_wake_screen();
+    if (!ai_ready()) {
+        ui_sfx(SFX_ERROR);
+        say(L_OFFLINE);
+        return;
+    }
+    if (!hal_ai_listen_start()) {
+        ui_sfx(SFX_ERROR);
+        say(L_AI_ERROR);
+        return;
+    }
+    s_app.listening = true;
+    ui_set_listening(true);
+    ui_sfx(SFX_LISTEN_START);
+    say(L_LISTENING);
+}
+
+void app_listen_stop(void)
+{
+    if (!s_app.listening) return;
+    s_app.listening = false;
+    ui_set_listening(false);
+    ui_sfx(SFX_LISTEN_STOP);
+    char json[640];
+    app_state_json(json, sizeof(json));
+    hal_ai_listen_stop(json);
+    s_app.thinking = true;
+    ui_set_thinking(true);
+    say(L_THINKING);
+}
+
+void app_ai_event(const char *event)
+{
+    if (!ai_ready() || s_app.listening || s_app.thinking) return;
+    int64_t now = hal_now();
+    if (now - s_last_ai_event < AI_EVENT_GAP_S && strcmp(event, "hatch") != 0 && strcmp(event, "evolve") != 0)
+        return;
+    s_last_ai_event = now;
+    char json[640];
+    app_state_json(json, sizeof(json));
+    hal_ai_event(event, json);
+}
+
+static void apply_action(const char *a)
+{
+    if (!a || !a[0]) return;
+    int v1 = 0, v2 = 0;
+    if (sscanf(a, "timer:%d", &v1) == 1 && v1 > 0) {
+        app_timer_start((uint32_t)v1);
+    } else if (sscanf(a, "alarm:%d:%d", &v1, &v2) == 2 && v1 >= 0 && v1 < 24 && v2 >= 0 && v2 < 60) {
+        s_app.set.alarm_on = true;
+        s_app.set.alarm_h = (uint8_t)v1;
+        s_app.set.alarm_m = (uint8_t)v2;
+        s_app.set.alarm_days = 0x7F;
+        app_settings_changed();
+    } else if (sscanf(a, "remind:water:%d", &v1) == 1 && v1 >= 0 && v1 <= 240) {
+        s_app.set.water_min = (uint8_t)v1;
+        app_settings_changed();
+    } else if (sscanf(a, "remind:stand:%d", &v1) == 1 && v1 >= 0 && v1 <= 240) {
+        s_app.set.stand_min = (uint8_t)v1;
+        app_settings_changed();
+    } else if (strcmp(a, "pomodoro") == 0) {
+        app_pomo_start();
+    } else if (strcmp(a, "feed") == 0) {
+        pet_feed(&s_app.pet, PET_FOOD_MEAL, hal_now());
+    } else if (strcmp(a, "clean") == 0) {
+        pet_clean(&s_app.pet, hal_now());
+    } else if (strcmp(a, "sleep") == 0) {
+        pet_sleep(&s_app.pet, hal_now());
+    } else if (strcmp(a, "medicine") == 0) {
+        pet_medicine(&s_app.pet, hal_now());
+    }
+    s_app.dirty = true;
+    ui_refresh();
+}
+
+static void handle_ai(const hal_ai_msg_t *m)
+{
+    switch (m->kind) {
+    case HAL_AI_THINKING:
+        s_app.thinking = true;
+        ui_set_thinking(true);
+        break;
+    case HAL_AI_REPLY: {
+        s_app.thinking = false;
+        ui_set_thinking(false);
+        ui_wake_screen();
+        pet_face_t f = PET_FACE_HAPPY;
+        pet_face_from_name(m->face, &f);
+        size_t len = strlen(m->text);
+        uint32_t ms = (uint32_t)(2500 + len * 45);
+        if (ms > 12000) ms = 12000;
+        ui_react(f, ms, SFX_NONE);
+        if (len) ui_say(m->text, ms);
+        s_ai_talking = true;
+        apply_action(m->action);
+        break;
+    }
+    case HAL_AI_ERROR:
+        s_app.thinking = false;
+        ui_set_thinking(false);
+        ui_sfx(SFX_ERROR);
+        say(L_AI_ERROR);
+        break;
+    default: break;
+    }
+}
+
+/* ---- timers ---------------------------------------------------------------------------------------- */
+static void check_helpers(int64_t now)
+{
+    if (s_app.timer_end && now >= s_app.timer_end) {
+        s_app.timer_end = 0;
+        s_app.timer_total_s = 0;
+        ui_wake_screen();
+        ui_go_home();
+        ui_react(PET_FACE_SURPRISED, 2500, SFX_TIMER_DONE);
+        ui_burst(FX_NOTE, 6);
+        say(L_TIMER_DONE);
+    }
+    if (s_app.pomo != POMO_IDLE && now >= s_app.pomo_end) {
+        ui_wake_screen();
+        if (s_app.pomo == POMO_WORK) {
+            s_app.today.pomodoros++;
+            s_app.pet.coins += 2;
+            s_app.pet.xp += 3;
+            s_app.pomo = POMO_BREAK;
+            s_app.pomo_end = now + POMO_BREAK_S;
+            ui_react(PET_FACE_HAPPY, 3000, SFX_WIN);
+            ui_burst(FX_STAR, 8);
+            say(L_POMO_WORK_DONE);
+        } else {
+            s_app.pomo = POMO_IDLE;
+            s_app.pomo_end = 0;
+            ui_react(PET_FACE_HAPPY, 2000, SFX_REMINDER);
+            say(L_POMO_BREAK_DONE);
+        }
+        s_app.dirty = true;
+    }
+}
+
+static void check_clock_events(int64_t now)
+{
+    struct tm tm;
+    hal_local_time(&tm);
+    const int mins = tm.tm_hour * 60 + tm.tm_min;
+    const int32_t day = app_local_day();
+    const int32_t epoch_min = (int32_t)(now / 60);
+
+    /* alarm */
+    if (s_app.set.alarm_on && hal_time_valid() && mins == s_app.set.alarm_h * 60 + s_app.set.alarm_m &&
+        s_app.alarm_fired_minute != epoch_min) {
+        int wd = (tm.tm_wday + 6) % 7;   /* Monday = 0 */
+        if (s_app.set.alarm_days & (1u << wd)) {
+            s_app.alarm_fired_minute = epoch_min;
+            s_app.alarm_ringing = true;
+            ui_wake_screen();
+            ui_alarm_overlay(true, "Оятқыш", line_pick(L_ALARM, hal_random()));
+            hal_sfx(SFX_ALARM);
+        }
+    }
+
+    bool daytime = tm.tm_hour >= 8 && tm.tm_hour < 21;
+    if (s_app.set.water_min && s_app.next_water && now >= s_app.next_water) {
+        s_app.next_water = now + s_app.set.water_min * 60;
+        if (daytime) {
+            ui_wake_screen();
+            ui_go_home();
+            ui_react(PET_FACE_HAPPY, 2000, SFX_REMINDER);
+            ui_burst(FX_BUBBLE, 6);
+            say(L_WATER);
+            s_app.today.water++;
+        }
+    }
+    if (s_app.set.stand_min && s_app.next_stand && now >= s_app.next_stand) {
+        s_app.next_stand = now + s_app.set.stand_min * 60;
+        bool walked_recently = now - s_last_steps_at < 10 * 60;
+        if (daytime && tm.tm_hour < 20 && !walked_recently) {
+            ui_wake_screen();
+            ui_go_home();
+            ui_react(PET_FACE_SURPRISED, 1500, SFX_REMINDER);
+            say(L_STAND);
+        }
+    }
+    if (s_app.set.bedtime_on && mins == s_app.set.bed_h * 60 + s_app.set.bed_m && s_app.bedtime_said_day != day) {
+        s_app.bedtime_said_day = day;
+        ui_wake_screen();
+        ui_go_home();
+        ui_react(PET_FACE_SLEEPY, 3000, SFX_SLEEP);
+        say(L_BEDTIME);
+    }
+    if (s_app.greeted_day != day && tm.tm_hour >= 6 && tm.tm_hour < 11 && ui_screen_on() &&
+        !pet_is_egg(&s_app.pet) && !s_app.pet.asleep) {
+        s_app.greeted_day = day;
+        ui_react(PET_FACE_HAPPY, 2000, SFX_HAPPY);
+        say(L_MORNING);
+        app_ai_event("morning");
+    }
+    if (s_app.today.day != day) {
+        memset(&s_app.today, 0, sizeof(s_app.today));
+        s_app.today.day = day;
+        s_app.dirty = true;
+    }
+}
+
+static void tick_1s(lv_timer_t *t)
+{
+    (void)t;
+    const int64_t now = hal_now();
+    uint32_t fresh = pet_tick(&s_app.pet, now, local_hour());
+
+    uint8_t stage = s_app.pet.stage;
+    if (stage != s_app.last_stage) {
+        if (s_app.last_stage == PET_STAGE_EGG) celebrate(L_HATCH, SFX_HATCH, "hatch");
+        else if (stage > s_app.last_stage) celebrate(L_EVOLVE, SFX_EVOLVE, "evolve");
+        s_app.last_stage = stage;
+        app_save_now();
+    }
+    if (fresh) alert_need(fresh);
+
+    check_helpers(now);
+    check_clock_events(now);
+
+    if ((s_app.dirty && now - s_app.last_save >= SAVE_EVERY_S) || now - s_app.last_save >= 300) app_save_now();
+    ui_tick_1s();
+}
+
+static void tick_fast(lv_timer_t *t)
+{
+    (void)t;
+    hal_ai_msg_t m;
+    while (hal_ai_poll(&m)) handle_ai(&m);
+    bool busy = hal_audio_busy();
+    if (s_ai_talking && !busy) s_ai_talking = false;
+    ui_set_talking(s_ai_talking && busy);
+    if (s_app.listening) face_set_mic_level(ui_face(), hal_mic_level());
+    if (s_app.alarm_ringing && !busy) hal_sfx(SFX_ALARM);
+}
+
+/* ---- init ----------------------------------------------------------------------------------------- */
+void app_init(void)
+{
+    memset(&s_app, 0, sizeof(s_app));
+    const int64_t now = hal_now();
+    if (!hal_store_load("set", &s_app.set, sizeof(s_app.set)) || s_app.set.version != SETTINGS_VERSION)
+        settings_default(&s_app.set);
+    s_app.set.owner[sizeof(s_app.set.owner) - 1] = 0;
+    if (!hal_store_load("pet", &s_app.pet, sizeof(s_app.pet)) || !pet_validate(&s_app.pet))
+        pet_init(&s_app.pet, now, hal_random());
+    if (!hal_store_load("day", &s_app.today, sizeof(s_app.today))) memset(&s_app.today, 0, sizeof(s_app.today));
+
+    /* Catch up on the time the device was off before the UI shows anything. */
+    pet_tick(&s_app.pet, now, local_hour());
+    s_app.last_stage = s_app.pet.stage;
+    s_app.last_save = now;
+    s_last_steps_at = now;
+
+    hal_set_utc_offset_min(s_app.set.utc_offset_min);
+    hal_set_volume(s_app.set.sound ? s_app.set.volume : 0);
+    hal_set_brightness(s_app.set.brightness);
+    s_app.next_water = s_app.set.water_min ? now + s_app.set.water_min * 60 : 0;
+    s_app.next_stand = s_app.set.stand_min ? now + s_app.set.stand_min * 60 : 0;
+    s_app.bedtime_said_day = -1;
+    s_app.greeted_day = app_local_day();      /* the hello below is enough for today's first boot */
+
+    ui_init();
+    lv_timer_create(tick_1s, 1000, NULL);
+    lv_timer_create(tick_fast, 100, NULL);
+
+    if (pet_is_egg(&s_app.pet)) say(L_EGG);
+    else {
+        ui_react(PET_FACE_HAPPY, 1800, SFX_HAPPY);
+        say(L_HELLO);
+    }
+    ui_refresh();
+}

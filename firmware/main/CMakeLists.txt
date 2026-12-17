@@ -1,0 +1,14 @@
+file(GLOB BOTA_SRCS
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/app/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fonts/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/hw/*.c")
+
+idf_component_register(
+    SRCS ${BOTA_SRCS}
+    INCLUDE_DIRS "." "core" "app" "fonts" "hw"
+    REQUIRES nvs_flash esp_wifi esp_netif esp_event esp_http_client esp_timer esp_driver_gpio
+             esp_driver_i2c esp_app_format mbedtls lwip)
+
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)

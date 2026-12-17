@@ -131,3 +131,4 @@ uint32_t hal_random(void)
 
 void hal_restart(void) { printf("[sim] restart requested\n"); }
 const char *hal_version(void) { return "1.0.0-sim"; }
+int64_t hal_take_time_jump(void) { return 0; }

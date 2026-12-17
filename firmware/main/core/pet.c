@@ -490,3 +490,12 @@ bool pet_validate(pet_t *p)
     if (p->poop > PET_MAX_POOP) p->poop = PET_MAX_POOP;
     return true;
 }
+
+void pet_time_shift(pet_t *p, int64_t delta)
+{
+    if (p->born_at) p->born_at += delta;
+    if (p->created_at) p->created_at += delta;
+    if (p->last_tick) p->last_tick += delta;
+    if (p->last_petted) p->last_petted += delta;
+    if (p->asleep_since) p->asleep_since += delta;
+}

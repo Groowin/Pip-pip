@@ -159,6 +159,10 @@ const char *pet_form_name_kk(pet_form_t f);
 /* Save blob helpers: validate after loading from flash. */
 bool pet_validate(pet_t *p);
 
+/* The wall clock was corrected by `delta` seconds (first SNTP sync after a boot without RTC time):
+ * move every stored timestamp so the correction does not count as time that passed. */
+void pet_time_shift(pet_t *p, int64_t delta);
+
 #ifdef __cplusplus
 }
 #endif

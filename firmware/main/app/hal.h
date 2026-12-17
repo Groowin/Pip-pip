@@ -21,6 +21,8 @@ uint32_t hal_millis(void);                    /* monotonic ms */
 bool     hal_time_valid(void);                /* RTC or SNTP has a real date */
 void     hal_local_time(struct tm *out);      /* owner's local time (timezone from settings) */
 void     hal_set_utc_offset_min(int minutes); /* from settings */
+/* Seconds the clock was stepped by since the last call (SNTP correcting a guessed time), else 0. */
+int64_t  hal_take_time_jump(void);
 
 /* ---- sound ---- */
 void hal_sfx(sfx_id_t id);                    /* fire and forget, mixes over nothing (one at a time) */

@@ -260,7 +260,8 @@ static lv_obj_t *stat_cell(lv_obj_t *parent, const char *icon, lv_color_t col, c
     lv_obj_align(S.val[idx], LV_ALIGN_BOTTOM_LEFT, 48, -5);
     if (bar) {
         S.bar[idx] = lv_bar_create(c);
-        lv_obj_set_size(S.bar[idx], 54, 8);
+        /* short bar on the right so it never runs into "100%" or a 5-digit step count */
+        lv_obj_set_size(S.bar[idx], 34, 8);
         lv_obj_align(S.bar[idx], LV_ALIGN_BOTTOM_RIGHT, -10, -12);
         lv_obj_set_style_bg_color(S.bar[idx], COL_PANEL2, LV_PART_MAIN);
         lv_obj_set_style_bg_color(S.bar[idx], col, LV_PART_INDICATOR);
@@ -332,7 +333,7 @@ void page_stats_refresh(void)
     uint32_t days = pet_age_days(p, hal_now());
     lv_label_set_text_fmt(S.val[2], "%u күн", (unsigned)days);
     lv_label_set_text_fmt(S.val[5], "%u.%u кг", (unsigned)(p->weight_g10 / 100), (unsigned)((p->weight_g10 / 10) % 10));
-    lv_label_set_text_fmt(S.val[3], "%u  %s%u", (unsigned)p->coins, ICON_TROPHY, (unsigned)p->games_won);
+    lv_label_set_text_fmt(S.val[3], "%u  %s %u", (unsigned)p->coins, ICON_TROPHY, (unsigned)p->games_won);
     uint32_t goal = app()->set.step_goal ? app()->set.step_goal : 6000;
     lv_label_set_text_fmt(S.val[4], "%u", (unsigned)app()->today.steps);
     lv_bar_set_value(S.bar[4], (int32_t)(app()->today.steps * 100 / goal > 100 ? 100 : app()->today.steps * 100 / goal), LV_ANIM_OFF);

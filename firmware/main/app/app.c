@@ -677,9 +677,23 @@ static void tick_1s(lv_timer_t *t)
     ui_tick_1s();
 }
 
+/* Clock stepped (first network time after booting with a guessed clock): shift every deadline so
+ * the pet does not think hours passed and timers keep their remaining time. */
+static void apply_time_jump(int64_t d)
+{
+    pet_time_shift(&s_app.pet, d);
+    int64_t *ts[] = {&s_app.timer_end, &s_app.pomo_end, &s_app.next_water, &s_app.next_stand,
+                     &s_app.last_save, &s_last_ai_event, &s_last_steps_at};
+    for (size_t i = 0; i < sizeof(ts) / sizeof(ts[0]); i++)
+        if (*ts[i]) *ts[i] += d;
+    s_app.dirty = true;
+}
+
 static void tick_fast(lv_timer_t *t)
 {
     (void)t;
+    int64_t jump = hal_take_time_jump();
+    if (jump) apply_time_jump(jump);
     hal_ai_msg_t m;
     while (hal_ai_poll(&m)) handle_ai(&m);
     bool busy = hal_audio_busy();

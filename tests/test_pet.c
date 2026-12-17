@@ -246,6 +246,23 @@ static void test_levels(void)
     CHECK(pet_level(&p) == 3);
 }
 
+static void test_time_shift(void)
+{
+    pet_t p;
+    const int64_t t0 = 1000;
+    pet_init(&p, t0, 7);
+    pet_tick(&p, t0 + 200, 12); /* hatched */
+    CHECK(p.stage == PET_STAGE_BABY);
+    const uint16_t full = p.fullness;
+    /* clock corrected by +30 days: after the shift a tick at the new "now" must not age the pet */
+    const int64_t d = 30LL * 86400;
+    pet_time_shift(&p, d);
+    pet_tick(&p, t0 + 200 + d, 12);
+    CHECK(p.fullness == full);
+    CHECK(pet_age_days(&p, t0 + 200 + d) == 0);
+    CHECK(p.asleep_since == 0);
+}
+
 int main(void)
 {
     test_egg_hatches();
@@ -265,6 +282,7 @@ int main(void)
     test_face_names_roundtrip();
     test_validate();
     test_levels();
+    test_time_shift();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

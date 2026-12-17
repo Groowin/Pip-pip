@@ -271,7 +271,7 @@ static void simon_next_round(void)
     G.showing = true;
     G.play_until = G.t + 700;
     lv_label_set_text_fmt(G.score_lbl, "%s %d", ICON_BRAIN, G.seq_len);
-    lv_label_set_text(G.info, "Қара...");
+    lv_label_set_text(G.info, "Мұқият қара...");
 }
 
 static void simon_tick(lv_timer_t *t)

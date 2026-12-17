@@ -1,0 +1,11 @@
+# Bota bridge - everything here is free and open source
+fastapi>=0.115
+uvicorn>=0.30
+httpx>=0.27
+numpy>=1.26
+# speech to text on this computer (skip if you use STT_BACKEND=groq)
+faster-whisper>=1.1
+# free online voices (Kazakh: kk-KZ-AigulNeural / kk-KZ-DauletNeural) + MP3 decoding
+edge-tts>=7.0
+miniaudio>=1.61
+# optional offline voice: pip install piper-tts, then download a kk_KZ model (see README)

@@ -16,3 +16,4 @@ bridge/turns.jsonl
 __pycache__/
 *.pyc
 bridge/data/
+dist/

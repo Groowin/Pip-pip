@@ -76,6 +76,12 @@ idf.py -p PORT flash monitor
 `PORT` орнына платаның портын жазыңыз: Windows-та `COM5`, Linux-та `/dev/ttyACM0`, macOS-та `/dev/cu.usbmodem…`.
 Тәуелділіктерді (Waveshare BSP, LVGL) ESP-IDF өзі жүктейді.
 
+**ESP-IDF орнатпай жүктеу.** Біріктірілген бинарь керек: оны `idf.py merge-bin` командасы жасайды, немесе дайын `bota-…-merged.bin` файлын қолданыңыз.
+
+1. Chrome немесе Edge браузерінде [ESP Tool](https://espressif.github.io/esptool-js/) бетін ашыңыз.
+2. **Connect** батырмасын басып, платаның портын таңдаңыз.
+3. Файлды `0x0` адресіне қойып, **Program** басыңыз.
+
 Порт көрінбесе:
 
 1. **BOOT** батырмасын басып тұрыңыз.

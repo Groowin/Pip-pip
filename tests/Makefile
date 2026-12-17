@@ -31,5 +31,5 @@ test_rules: test_rules.c $(CORE)/rules.c $(CORE)/rules.h
 test_eyes: test_eyes.c $(CORE)/eyes.c $(CORE)/eyes.h $(CORE)/pet.h
 	$(CC) $(CFLAGS) -o $@ test_eyes.c $(CORE)/eyes.c -lm
 
-test_gb: test_gb.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/rules.c
-	$(CC) $(CFLAGS) -o $@ test_gb.c $(CORE)/gb_proto.c $(CORE)/rules.c -lm
+test_gb: test_gb.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/rules.c $(CORE)/notif.c $(CORE)/notif.h
+	$(CC) $(CFLAGS) -o $@ test_gb.c $(CORE)/gb_proto.c $(CORE)/rules.c $(CORE)/notif.c -lm

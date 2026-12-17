@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "gb_proto.h"
+#include "notif.h"
 
 static int failures, checks;
 #define CHECK(c)                                                       \
@@ -239,8 +240,76 @@ static void test_garbage(void)
     CHECK(1);
 }
 
+static gb_event_t note(int64_t id, const char *src, const char *title, const char *sender, const char *body)
+{
+    gb_event_t e;
+    memset(&e, 0, sizeof(e));
+    e.type = GB_NOTIFY;
+    e.id = id;
+    snprintf(e.src, sizeof(e.src), "%s", src);
+    snprintf(e.title, sizeof(e.title), "%s", title);
+    snprintf(e.sender, sizeof(e.sender), "%s", sender);
+    snprintf(e.body, sizeof(e.body), "%s", body);
+    return e;
+}
+
+static void test_store(void)
+{
+    static notif_store_t st;
+    notif_init(&st);
+    CHECK(st.count == 0 && notif_get(&st, 0) == NULL && notif_unread(&st) == 0);
+    char b[16];
+    for (int i = 1; i <= 21; i++) {
+        snprintf(b, sizeof(b), "msg %d", i);
+        gb_event_t e = note(i, "SMS", "", "", b);
+        CHECK(notif_add(&st, &e, 1000 + i) != NULL);
+    }
+    CHECK(st.count == NOTIF_MAX);
+    CHECK(notif_get(&st, 0)->id == 21 && !strcmp(notif_get(&st, 0)->body, "msg 21"));
+    CHECK(notif_get(&st, NOTIF_MAX - 1)->id == 2);          /* id 1 dropped: oldest goes first */
+    CHECK(notif_get(&st, NOTIF_MAX) == NULL && notif_get(&st, -1) == NULL);
+    CHECK(notif_unread(&st) == 20);
+
+    gb_event_t e = note(5, "SMS", "", "", "edited");
+    const notif_t *n = notif_add(&st, &e, 2000);
+    CHECK(st.count == NOTIF_MAX && n->id == 5 && !strcmp(n->body, "edited"));
+    int found = 0;
+    for (int i = 0; i < st.count; i++) found += notif_get(&st, i)->id == 5;
+    CHECK(found == 1);
+
+    CHECK(!notif_remove(&st, 999) && st.count == NOTIF_MAX);
+    CHECK(notif_remove(&st, 10) && st.count == NOTIF_MAX - 1);
+    for (int i = 0; i < st.count; i++) CHECK(notif_get(&st, i)->id != 10);
+    /* order is kept: newest first */
+    for (int i = 1; i < st.count; i++) CHECK(notif_get(&st, i - 1)->id > notif_get(&st, i)->id);
+    CHECK(notif_get(&st, 0)->id == 21);
+
+    notif_mark_read(&st, 21);
+    notif_mark_read(&st, 21);
+    notif_mark_read(&st, 777);
+    CHECK(notif_unread(&st) == st.count - 1);
+    /* adding after a removal still drops the oldest only when full */
+    e = note(30, "SMS", "", "", "new");
+    notif_add(&st, &e, 3000);
+    CHECK(st.count == NOTIF_MAX && notif_get(&st, 0)->id == 30 && notif_get(&st, NOTIF_MAX - 1)->id == 2);
+
+    /* title: sender, else title, else src */
+    e = note(40, "WhatsApp", "Group", "Алмас", "x");
+    CHECK(!strcmp(notif_add(&st, &e, 1)->title, "Алмас"));
+    e = note(41, "WhatsApp", "Group", "", "x");
+    CHECK(!strcmp(notif_add(&st, &e, 1)->title, "Group"));
+    e = note(42, "WhatsApp", "", "", "x");
+    const notif_t *w = notif_add(&st, &e, 1);
+    CHECK(!strcmp(w->title, "WhatsApp") && !strcmp(w->src, "WhatsApp") && w->at == 1 && w->unread);
+
+    notif_clear(&st);
+    CHECK(st.count == 0 && notif_unread(&st) == 0 && notif_get(&st, 0) == NULL);
+    CHECK(!notif_remove(&st, 42));
+}
+
 int main(void)
 {
+    test_store();
     test_garbage();
     test_notify_text();
     test_long_body_cut();

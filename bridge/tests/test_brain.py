@@ -7,8 +7,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from brain import Brain, Memory, offline_reply, parse_reply, valid_action, words_to_numbers  # noqa: E402
-from voice import RATE, fade, float_to_pcm, pcm_to_float, resample  # noqa: E402
+from brain import (Brain, Memory, offline_reply, parse_reply, persona, species_of, valid_action,  # noqa: E402
+                   words_to_numbers)
+from voice import RATE, fade, float_to_pcm, pcm_to_float, resample, shifted_pitch  # noqa: E402
 from weather import format_weather  # noqa: E402
 
 
@@ -104,3 +105,34 @@ def test_weather_text():
                       "precipitation_probability_max": [60]}}
     s = format_weather("Алматы", data)
     assert "-7°C" in s and "аздап қар" in s and "60%" in s
+
+
+def test_species_persona():
+    assert species_of({}) == "camel" and species_of({"species": "dragon"}) == "camel"
+    p = persona({"name": "Түлкішек", "species": "fox"})
+    assert "Түлкішек" in p and "fox" in p and "legendary" not in p
+    p = persona({"name": "Қыран", "species": "eagle", "legend": True})
+    assert "Самұрық" in p
+
+
+def test_species_events_offline():
+    r = offline_reply(None, "hatch", {"name": "Құлыншақ", "species": "foal"}, None)
+    assert "Құлыншақ" in r.line
+    r = offline_reply(None, "legend", {"name": "Барысжан", "species": "snow_leopard", "legend": True}, None)
+    assert "Ақ барыс" in r.line and r.face == "love"
+
+
+def test_shifted_pitch():
+    assert shifted_pitch("+25Hz", 15) == "+40Hz"
+    assert shifted_pitch("+25Hz", -40) == "-15Hz"
+    assert shifted_pitch("+25Hz", 0) == "+25Hz"
+    assert shifted_pitch("+5%", 10) == "+5%"
+    assert shifted_pitch("+95Hz", 15) == "+100Hz"
+
+
+def test_prompt_uses_species(tmp_path):
+    msgs = Brain("http://x", "", "m", Memory(tmp_path / "m.json")).build_messages(
+        None, "legend", {"name": "Қыран", "species": "eagle", "legend": True}, None)
+    sys_msg = msgs[0]["content"]
+    assert sys_msg.startswith("You are Қыран, a golden eagle chick") and "Самұрық" in sys_msg
+    assert "JSON" in sys_msg and msgs[-1]["content"].startswith("[event: legend]")

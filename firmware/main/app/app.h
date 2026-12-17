@@ -73,6 +73,7 @@ typedef struct {
     bool       dirty;
     int64_t    last_save;
     uint8_t    last_stage;
+    bool       last_legend;
 } app_t;
 
 app_t *app(void);

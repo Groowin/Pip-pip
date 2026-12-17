@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import re
 import wave
 
 import httpx
@@ -104,16 +105,25 @@ class NoSTT:
 # ---------------------------------------------------------------------------------------------------
 # text to speech
 
+def shifted_pitch(base: str, shift_hz: int) -> str:
+    """'+25Hz' shifted by 15 -> '+40Hz'. Anything that is not a plain Hz value is left as configured."""
+    m = re.fullmatch(r"([+-]?\d+)Hz", base.strip())
+    if not m or not shift_hz:
+        return base
+    hz = max(-100, min(100, int(m[1]) + shift_hz))
+    return f"{hz:+d}Hz"
+
+
 class EdgeTTS:
     def __init__(self, voice: str, pitch: str, rate: str):
         self.voice, self.pitch, self.rate = voice, pitch, rate
 
-    async def speak(self, text: str) -> bytes:
+    async def speak(self, text: str, shift_hz: int = 0) -> bytes:
         import edge_tts
         import miniaudio
 
         mp3 = bytearray()
-        com = edge_tts.Communicate(text, self.voice, pitch=self.pitch, rate=self.rate)
+        com = edge_tts.Communicate(text, self.voice, pitch=shifted_pitch(self.pitch, shift_hz), rate=self.rate)
         async for chunk in com.stream():
             if chunk["type"] == "audio":
                 mp3 += chunk["data"]
@@ -143,12 +153,12 @@ class PiperTTS:
             x = pcm_to_float(r.readframes(r.getnframes()))
         return float_to_pcm(fade(resample(x, rate)))
 
-    async def speak(self, text: str) -> bytes:
+    async def speak(self, text: str, shift_hz: int = 0) -> bytes:
         return await asyncio.to_thread(self._run, text)
 
 
 class NoTTS:
-    async def speak(self, text: str) -> bytes:
+    async def speak(self, text: str, shift_hz: int = 0) -> bytes:
         return b""
 
 
@@ -158,14 +168,14 @@ class FallbackTTS:
     def __init__(self, primary, backup):
         self.primary, self.backup = primary, backup
 
-    async def speak(self, text: str) -> bytes:
+    async def speak(self, text: str, shift_hz: int = 0) -> bytes:
         try:
-            pcm = await self.primary.speak(text)
+            pcm = await self.primary.speak(text, shift_hz)
             if pcm:
                 return pcm
         except Exception as e:  # noqa: BLE001 - any network/codec failure -> backup voice
             print(f"[tts] primary failed: {e!r}")
-        return await self.backup.speak(text) if self.backup else b""
+        return await self.backup.speak(text, shift_hz) if self.backup else b""
 
 
 def make_stt(cfg):

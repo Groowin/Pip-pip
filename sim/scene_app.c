@@ -194,4 +194,19 @@ void scene_app(void)
     ui_refresh();
     sim_run(1500);
     sim_shot("app_27_star_form");
+
+    /* other steppe friends on the home screen */
+    app()->pet.asleep = false;
+    app()->pet.lights_off = false;
+    app()->pet.species = PET_SP_FOX;
+    app()->pet.legend = false;
+    ui_go_home();
+    ui_refresh();
+    sim_run(1200);
+    sim_shot("app_28_fox_home");
+    app()->pet.species = PET_SP_FOAL;
+    app()->pet.legend = true;
+    ui_refresh();
+    sim_run(1200);
+    sim_shot("app_29_tulpar_home");
 }

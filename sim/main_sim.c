@@ -91,6 +91,7 @@ void sim_shot(const char *name)
 }
 
 void scene_faces(void);
+void scene_species(void);
 void scene_app(void);
 
 int main(int argc, char **argv)
@@ -109,6 +110,7 @@ int main(int argc, char **argv)
     lv_indev_set_read_cb(s_indev, read_cb);
 
     if (!strcmp(scene, "faces") || !strcmp(scene, "all")) scene_faces();
+    if (!strcmp(scene, "species") || !strcmp(scene, "all")) scene_species();
     if (!strcmp(scene, "app") || !strcmp(scene, "all")) scene_app();
     return 0;
 }
@@ -152,6 +154,44 @@ void scene_faces(void)
     face_set_look(face, &look);
     sim_run(600);
     sim_shot("stage_egg");
+    lv_obj_delete(scr);
+}
+
+/* Every species: baby, everyday adult, star, rascal, legendary, and the egg that leans to it. */
+void scene_species(void)
+{
+    static const char *const ID[PET_SP_COUNT] = { "camel", "foal", "leopard", "eagle", "fox" };
+    lv_obj_t *scr = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    lv_screen_load(scr);
+    lv_obj_t *face = face_create(scr, 340);
+    lv_obj_center(face);
+    for (int sp = 0; sp < PET_SP_COUNT; sp++) {
+        struct { pet_stage_t st; pet_form_t fm; pet_face_t ex; bool legend; const char *tag; } v[] = {
+            { PET_STAGE_EGG, PET_FORM_NONE, PET_FACE_IDLE, false, "0egg" },
+            { PET_STAGE_BABY, PET_FORM_NONE, PET_FACE_HAPPY, false, "1baby" },
+            { PET_STAGE_ADULT, PET_FORM_CLASSIC, PET_FACE_IDLE, false, "2classic" },
+            { PET_STAGE_ADULT, PET_FORM_STAR, PET_FACE_LOVE, false, "3star" },
+            { PET_STAGE_ADULT, PET_FORM_RASCAL, PET_FACE_ANGRY, false, "4rascal" },
+            { PET_STAGE_ADULT, PET_FORM_STAR, PET_FACE_HAPPY, true, "5legend" },
+        };
+        for (size_t i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
+            face_look_t look;
+            memset(&look, 0, sizeof(look));
+            look.stage = v[i].st;
+            look.form = v[i].fm;
+            look.rest = v[i].ex;
+            look.legend = v[i].legend;
+            look.species = (pet_species_t)sp;
+            look.egg_lean = (pet_species_t)sp;
+            look.hatch = 0.5f;
+            face_set_look(face, &look);
+            sim_run(900);
+            char name[64];
+            snprintf(name, sizeof(name), "sp_%d%s_%s", sp, ID[sp], v[i].tag);
+            sim_shot(name);
+        }
+    }
     lv_obj_delete(scr);
 }
 

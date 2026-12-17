@@ -45,7 +45,7 @@ class Config:
     # text to speech: "edge" (free Microsoft voices, online), "piper" (offline), "none"
     tts_backend: str = "edge"
     edge_voice: str = "kk-KZ-AigulNeural"
-    edge_pitch: str = "+25Hz"          # a little higher: Bota is a baby camel
+    edge_pitch: str = "+25Hz"          # a little higher: a baby voice; each species shifts it
     edge_rate: str = "+5%"
     piper_model: str = ""
 

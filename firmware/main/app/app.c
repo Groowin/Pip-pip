@@ -115,6 +115,25 @@ static void celebrate(line_id_t l, sfx_id_t sfx, const char *ai_event)
     s_app.dirty = true;
 }
 
+/* Something happened to the egg: it leaves a clue about who will hatch (see pet_egg_leaning). */
+static void egg_mark(pet_mark_t m)
+{
+    static const line_id_t CLUE[PET_MARK_COUNT] = { L_EGG_ROCK, L_EGG_DARK, L_EGG_TAP, L_EGG_SHAKE };
+    const pet_species_t before = pet_egg_leaning(&s_app.pet);
+    pet_egg_mark(&s_app.pet, m);
+    const pet_species_t now = pet_egg_leaning(&s_app.pet);
+    face_wobble(ui_face(), 500);
+    ui_sfx(SFX_POKE);
+    if (now != before) {
+        ui_burst(FX_SPARKLE, 6);   /* the spots on the shell just changed colour */
+        say(CLUE[m]);
+    } else if (hal_random() % 3 == 0) {
+        say(CLUE[m]);
+    }
+    s_app.dirty = true;
+    ui_refresh();
+}
+
 /* ---- actions --------------------------------------------------------------------------------------- */
 pet_result_t app_feed(pet_food_t food)
 {
@@ -204,7 +223,7 @@ void app_cuddle(void)
     if (pet_is_egg(&s_app.pet)) {
         ui_sfx(SFX_POKE);
         face_wobble(ui_face(), 600);
-        say(L_EGG);
+        say(L_EGG_INTRO);
         return;
     }
     if (s_app.pet.asleep) {
@@ -225,9 +244,7 @@ void app_poke(int32_t x, int32_t y)
 {
     face_poke(ui_face(), x, y);
     if (pet_is_egg(&s_app.pet)) {
-        face_wobble(ui_face(), 500);
-        ui_sfx(SFX_POKE);
-        say(L_EGG);
+        egg_mark(PET_MARK_TAP);
         return;
     }
     if (s_app.pet.asleep) {
@@ -276,8 +293,7 @@ void app_motion(motion_event_t ev)
     case MOTION_SHAKE:
         ui_wake_screen();
         if (egg) {
-            face_wobble(ui_face(), 1200);
-            say(L_EGG);
+            egg_mark(PET_MARK_SHAKE);
             break;
         }
         pet_rough_handling(&s_app.pet, hal_now());
@@ -290,6 +306,7 @@ void app_motion(motion_event_t ev)
         break;
     case MOTION_PICKUP:
         ui_wake_screen();
+        if (egg) egg_mark(PET_MARK_ROCK);
         if (egg || s_app.pet.asleep) break;
         ui_react(PET_FACE_SURPRISED, 1500, SFX_SURPRISE);
         say(L_PICKUP);
@@ -301,6 +318,7 @@ void app_motion(motion_event_t ev)
         break;
     case MOTION_FLIP:
         ui_wake_screen();
+        if (egg) egg_mark(PET_MARK_DARK);
         if (egg) break;
         ui_react(PET_FACE_SURPRISED, 3000, SFX_SURPRISE);
         say(L_FLIP);
@@ -312,7 +330,9 @@ void app_motion(motion_event_t ev)
         /* knock on the case wakes the screen */
         if (!ui_screen_on()) {
             ui_wake_screen();
-        } else if (!egg && !s_app.pet.asleep) {
+        } else if (egg) {
+            egg_mark(PET_MARK_TAP);
+        } else if (!s_app.pet.asleep) {
             ui_react(PET_FACE_SURPRISED, 900, SFX_POKE);
             say(L_TAP);
         }
@@ -432,12 +452,13 @@ size_t app_state_json(char *buf, size_t len)
     hal_local_time(&tm);
     uint32_t needs = pet_needs(p);
     int n = snprintf(buf, len,
-                     "{\"name\":\"%s\",\"owner\":\"%s\",\"stage\":\"%s\",\"form\":\"%s\",\"age_days\":%u,"
+                     "{\"name\":\"%s\",\"owner\":\"%s\",\"species\":\"%s\",\"legend\":%s,\"stage\":\"%s\",\"form\":\"%s\",\"age_days\":%u,"
                      "\"level\":%u,\"fullness\":%d,\"fun\":%d,\"energy\":%d,\"hygiene\":%d,\"health\":%d,"
                      "\"bond\":%d,\"asleep\":%s,\"sick\":%s,\"poop\":%u,\"coins\":%u,\"steps_today\":%u,"
                      "\"needs\":%u,\"face\":\"%s\",\"time\":\"%02d:%02d\",\"weekday\":%d,"
                      "\"timer_left\":%d,\"alarm\":\"%s%02d:%02d\",\"lang\":\"kk\"}",
-                     p->name, s_app.set.owner, pet_stage_name_kk(pet_stage(p)), pet_form_name_kk((pet_form_t)p->form),
+                     p->name, s_app.set.owner, pet_species_id((pet_species_t)p->species), p->legend ? "true" : "false",
+                     pet_title_kk(p), pet_form_name_kk((pet_form_t)p->form),
                      (unsigned)pet_age_days(p, hal_now()), (unsigned)pet_level(p), pet_percent(p->fullness),
                      pet_percent(p->fun), pet_percent(p->energy), pet_percent(p->hygiene), pet_percent(p->health),
                      pet_percent(p->bond), p->asleep ? "true" : "false", p->sick ? "true" : "false", p->poop,
@@ -485,7 +506,8 @@ void app_ai_event(const char *event)
 {
     if (!ai_ready() || s_app.listening || s_app.thinking) return;
     int64_t now = hal_now();
-    if (now - s_last_ai_event < AI_EVENT_GAP_S && strcmp(event, "hatch") != 0 && strcmp(event, "evolve") != 0)
+    if (now - s_last_ai_event < AI_EVENT_GAP_S && strcmp(event, "hatch") != 0 &&
+        strcmp(event, "evolve") != 0 && strcmp(event, "legend") != 0)
         return;
     s_last_ai_event = now;
     char json[640];
@@ -663,9 +685,27 @@ static void tick_1s(lv_timer_t *t)
 
     uint8_t stage = s_app.pet.stage;
     if (stage != s_app.last_stage) {
-        if (s_app.last_stage == PET_STAGE_EGG) celebrate(L_HATCH, SFX_HATCH, "hatch");
-        else if (stage > s_app.last_stage) celebrate(L_EVOLVE, SFX_EVOLVE, "evolve");
+        if (s_app.last_stage == PET_STAGE_EGG) {
+            celebrate(L_HATCH, SFX_HATCH, "hatch");
+            char hi[64];
+            snprintf(hi, sizeof(hi), "Сәлем! Мен — %s!", s_app.pet.name);
+            ui_say(hi, 4000);
+        } else if (stage > s_app.last_stage) {
+            celebrate(L_EVOLVE, SFX_EVOLVE, "evolve");
+            /* grown up: tell the owner how to unlock the legendary form */
+            if (stage == PET_STAGE_ADULT && !s_app.pet.legend)
+                ui_say(pet_legend_hint_kk((pet_species_t)s_app.pet.species), 7000);
+        }
         s_app.last_stage = stage;
+        app_save_now();
+    }
+    if (s_app.pet.legend && !s_app.last_legend) {
+        s_app.last_legend = true;
+        celebrate(L_LEGEND, SFX_EVOLVE, "legend");
+        ui_burst(FX_STAR, 12);
+        char msg[80];
+        snprintf(msg, sizeof(msg), "Мен енді %s!", pet_legend_name_kk((pet_species_t)s_app.pet.species));
+        ui_say(msg, 5000);
         app_save_now();
     }
     if (fresh) alert_need(fresh);
@@ -674,6 +714,8 @@ static void tick_1s(lv_timer_t *t)
     check_clock_events(now);
 
     if ((s_app.dirty && now - s_app.last_save >= SAVE_EVERY_S) || now - s_app.last_save >= 300) app_save_now();
+    /* stats drift every minute, the egg cracks, the pet hatches or grows: keep the pages current */
+    if (ui_screen_on()) ui_refresh();
     ui_tick_1s();
 }
 
@@ -711,13 +753,21 @@ void app_init(void)
     if (!hal_store_load("set", &s_app.set, sizeof(s_app.set)) || s_app.set.version != SETTINGS_VERSION)
         settings_default(&s_app.set);
     s_app.set.owner[sizeof(s_app.set.owner) - 1] = 0;
-    if (!hal_store_load("pet", &s_app.pet, sizeof(s_app.pet)) || !pet_validate(&s_app.pet))
-        pet_init(&s_app.pet, now, hal_random());
+    if (!hal_store_load("pet", &s_app.pet, sizeof(s_app.pet)) || !pet_validate(&s_app.pet)) {
+        /* A 1.0.0 save is smaller than pet_t: read it into the same buffer and convert it. */
+        static pet_t old;
+        if (hal_store_load("pet", &old, pet_save_v3_size()) &&
+            pet_migrate_v3(&s_app.pet, &old, pet_save_v3_size()))
+            s_app.dirty = true;  /* write it back in the new layout */
+        else
+            pet_init(&s_app.pet, now, hal_random());
+    }
     if (!hal_store_load("day", &s_app.today, sizeof(s_app.today))) memset(&s_app.today, 0, sizeof(s_app.today));
 
     /* Catch up on the time the device was off before the UI shows anything. */
     pet_tick(&s_app.pet, now, local_hour());
     s_app.last_stage = s_app.pet.stage;
+    s_app.last_legend = s_app.pet.legend;
     s_app.last_save = now;
     s_last_steps_at = now;
 
@@ -733,7 +783,7 @@ void app_init(void)
     lv_timer_create(tick_1s, 1000, NULL);
     lv_timer_create(tick_fast, 100, NULL);
 
-    if (pet_is_egg(&s_app.pet)) say(L_EGG);
+    if (pet_is_egg(&s_app.pet)) say(L_EGG_INTRO);
     else {
         ui_react(PET_FACE_HAPPY, 1800, SFX_HAPPY);
         say(L_HELLO);

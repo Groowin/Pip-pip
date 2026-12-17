@@ -17,12 +17,52 @@ MAX_LINE = 220
 MAX_FACTS = 24
 HISTORY_TURNS = 6
 
-SYSTEM_PROMPT = """You are Бота (Bota), a baby camel living inside a small round screen that your owner carries.
-You are their cheerful pocket friend AND a practical little helper.
+# The pet is one of five steppe friends; the egg's secret decides which. Each has its own character.
+SPECIES = {
+    "camel": ("Бота", "a baby camel", "warm, patient and a little cheeky; you love water jokes and slow walks"),
+    "foal": ("Құлыншақ", "a foal (a young steppe horse)", "fast, bouncy and sporty; you cheer every step and love races"),
+    "snow_leopard": ("Барысжан", "a snow leopard cub from the mountains",
+                     "calm, brave and a bit proud; you purr when happy and love quiet focus"),
+    "eagle": ("Қыран", "a golden eagle chick", "sharp-eyed, curious and bold; you notice details and love to win games"),
+    "fox": ("Түлкішек", "a steppe fox cub", "sly, witty and playful; you love riddles, snacks and harmless tricks"),
+}
+LEGENDS = {
+    "camel": "Ақ Бота, the legendary white camel",
+    "foal": "Тұлпар, the legendary winged steed",
+    "snow_leopard": "Ақ барыс, the legendary white snow leopard",
+    "eagle": "Самұрық, the legendary firebird",
+    "fox": "Күміс түлкі, the legendary silver fox",
+}
+
+
+LEGEND_KK = {"camel": "Ақ Бота", "foal": "Тұлпар", "snow_leopard": "Ақ барыс", "eagle": "Самұрық",
+             "fox": "Күміс түлкі"}
+# Voice pitch per species, relative to EDGE_PITCH: the chick squeaks, the leopard purrs low.
+PITCH_HZ = {"camel": 0, "foal": 5, "snow_leopard": -15, "eagle": 15, "fox": 8}
+
+
+def species_of(state: dict) -> str:
+    sp = state.get("species")
+    return sp if sp in SPECIES else "camel"
+
+
+def persona(state: dict) -> str:
+    sp = species_of(state)
+    default_name, kind, character = SPECIES[sp]
+    name = str(state.get("name") or default_name)[:24]
+    who = f"You are {name}, {kind}"
+    if state.get("legend"):
+        who += f" who has grown into {LEGENDS[sp]} (you are proud of it, but still kind)"
+    return (who + ", living inside a small round screen that your owner carries.\n"
+            f"Your character: {character}.\n"
+            "You are their cheerful pocket friend AND a practical little helper.")
+
+
+SYSTEM_RULES = """
 
 Rules:
 - Always answer in Kazakh (Cyrillic), unless the owner clearly speaks another language: then use theirs.
-- Speak like a warm, playful, slightly cheeky baby camel. Short: 1-2 sentences, at most 200 characters.
+- Stay in character. Short: 1-2 sentences, at most 200 characters.
   Your words are spoken aloud, so no emoji, no lists, no markdown.
 - Be genuinely useful: answer questions, explain simply, encourage, suggest a break or water when it fits.
 - Never invent facts about the owner. If you do not know something, say so kindly.
@@ -46,6 +86,8 @@ EVENT_HINTS = {
     "morning": "It is morning and your owner just picked you up. Say good morning, mention the weather if known.",
     "shake": "Your owner shook you hard. You are dizzy; complain playfully.",
     "steps_goal": "Your owner reached today's step goal. Praise them.",
+    "legend": "Thanks to your owner's care you have just become legendary (see state.legend). "
+              "Tell them, with wonder, what you became.",
 }
 
 
@@ -144,12 +186,14 @@ def words_to_numbers(text: str) -> str:
 
 def offline_reply(heard: str | None, event: str | None, state: dict, weather: str | None) -> Reply:
     if event:
+        name = str(state.get("name") or SPECIES[species_of(state)][0])[:24]
         lines = {
-            "hatch": ("love", "Сәлем! Мен Ботамын, сенің кішкентай түйеңмін!"),
+            "hatch": ("love", f"Сәлем! Мен — {name}, сенің кішкентай досыңмын!"),
             "evolve": ("happy", "Қара, мен өсіп кеттім! Рахмет қамқорлығың үшін!"),
             "morning": ("happy", "Қайырлы таң! " + (weather or "Бүгін керемет күн болады!")),
             "shake": ("dizzy", "Ойбай, басым айналып кетті! Ақырын!"),
             "steps_goal": ("love", "Жарайсың! Бүгінгі қадам мақсатың орындалды!"),
+            "legend": ("love", f"Ғажап! Мен енді — {LEGEND_KK[species_of(state)]}! Бәрі сенің арқаңда!"),
         }
         face, line = lines.get(event, ("happy", "Мен осындамын!"))
         return Reply(face=face, line=clean_line(line), source="offline")
@@ -241,7 +285,7 @@ class Brain:
             ctx.append(f"Weather: {weather}")
         if self.memory.facts:
             ctx.append("What you know about your owner: " + "; ".join(self.memory.facts))
-        msgs = [{"role": "system", "content": SYSTEM_PROMPT + "\n\n" + "\n".join(ctx)}]
+        msgs = [{"role": "system", "content": persona(state) + "\n\n" + SYSTEM_RULES + "\n\n" + "\n".join(ctx)}]
         msgs += self.memory.history
         if event:
             msgs.append({"role": "user", "content": f"[event: {event}] {EVENT_HINTS.get(event, '')}"})

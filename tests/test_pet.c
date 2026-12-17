@@ -46,11 +46,18 @@ static void test_egg_hatches(void)
 static void test_stats_decay_and_feed(void)
 {
     pet_t p = hatched();
+    p.species = PET_SP_FOX;   /* base rates (the camel gets hungry slower) */
     int16_t full0 = p.fullness;
     pet_tick(&p, T0 + 120 + 3 * H, 12);
     CHECK(p.fullness < full0);
     /* baby: 60*1.3 = 78/h, over 3 h about 234 points */
     CHECK(full0 - p.fullness > 200 && full0 - p.fullness < 270);
+
+    pet_t c = hatched();
+    CHECK(c.species == PET_SP_CAMEL);
+    full0 = c.fullness;
+    pet_tick(&c, T0 + 120 + 3 * H, 12);
+    CHECK(full0 - c.fullness > 150 && full0 - c.fullness < 200); /* 75 % */
 
     int16_t before = p.fullness;
     CHECK(pet_feed(&p, PET_FOOD_MEAL, p.last_tick) == PET_OK);
@@ -263,6 +270,114 @@ static void test_time_shift(void)
     CHECK(p.asleep_since == 0);
 }
 
+static pet_t egg_with(pet_mark_t m, int n)
+{
+    pet_t p;
+    pet_init(&p, T0, 9);
+    for (int i = 0; i < n; i++) pet_egg_mark(&p, m);
+    return p;
+}
+
+static void test_egg_secret_decides_species(void)
+{
+    pet_t p = egg_with(PET_MARK_ROCK, 2);
+    CHECK(pet_egg_leaning(&p) == PET_SP_CAMEL);      /* not enough: default */
+    pet_egg_mark(&p, PET_MARK_ROCK);
+    CHECK(pet_egg_leaning(&p) == PET_SP_FOAL);
+    pet_tick(&p, T0 + 120, 12);
+    CHECK(p.species == PET_SP_FOAL && strcmp(p.name, "Құлыншақ") == 0);
+    CHECK(strcmp(pet_title_kk(&p), "Құлын") == 0);
+    pet_egg_mark(&p, PET_MARK_SHAKE);                 /* hatched: marks no longer count */
+    CHECK(p.egg_marks[PET_MARK_SHAKE] == 0);
+
+    p = egg_with(PET_MARK_DARK, 5);
+    pet_egg_mark(&p, PET_MARK_TAP);
+    CHECK(pet_egg_leaning(&p) == PET_SP_LEOPARD);
+    p = egg_with(PET_MARK_TAP, 4);
+    CHECK(pet_egg_leaning(&p) == PET_SP_EAGLE);
+    p = egg_with(PET_MARK_SHAKE, 3);
+    for (int i = 0; i < 3; i++) pet_egg_mark(&p, PET_MARK_ROCK); /* tie: earlier mark wins */
+    CHECK(pet_egg_leaning(&p) == PET_SP_FOAL);
+    pet_egg_mark(&p, PET_MARK_SHAKE);
+    CHECK(pet_egg_leaning(&p) == PET_SP_FOX);
+    pet_tick(&p, T0 + 120, 12);
+    CHECK(strlen(p.name) < PET_NAME_LEN && strcmp(p.name, "Түлкішек") == 0);
+}
+
+static void test_species_traits(void)
+{
+    pet_t a = hatched(), b = hatched();
+    b.species = PET_SP_FOAL;
+    pet_add_steps(&a, 1000);
+    pet_add_steps(&b, 1000);
+    CHECK(b.coins - 20 == 2 * (a.coins - 20));
+
+    pet_t e = hatched(), c = hatched();
+    e.species = PET_SP_EAGLE;
+    pet_play_result(&e, T0 + 200, 100, true);
+    pet_play_result(&c, T0 + 200, 100, true);
+    CHECK(e.coins - 20 == 2 * (c.coins - 20));
+
+    pet_t f = hatched();
+    f.species = PET_SP_FOX;
+    for (int i = 0; i < 5; i++) {
+        f.fullness = 100;
+        pet_feed(&f, PET_FOOD_SNACK, T0 + 200);
+    }
+    CHECK(f.health == PET_STAT_MAX);                  /* fox: 5 snacks are fine */
+}
+
+static void test_legends(void)
+{
+    pet_t p = hatched();
+    p.species = PET_SP_FOAL;
+    p.steps_total = 31000;
+    CHECK(!pet_legend_ready(&p));                     /* only adults */
+    p.born_at -= 8 * 86400;
+    pet_tick(&p, T0 + 200, 12);
+    CHECK(p.stage == PET_STAGE_ADULT && p.legend);
+    CHECK(strcmp(pet_title_kk(&p), "Тұлпар") == 0);
+
+    pet_t e = hatched();
+    e.species = PET_SP_EAGLE;
+    e.born_at -= 8 * 86400;
+    e.bond = 850;
+    e.care_mistakes = 1;
+    pet_tick(&e, T0 + 200, 12);
+    CHECK(!e.legend && strcmp(pet_title_kk(&e), "Бүркіт") == 0);
+    e.care_mistakes = 0;
+    pet_tick(&e, T0 + 300, 12);
+    CHECK(e.legend && strcmp(pet_title_kk(&e), "Самұрық") == 0);
+    for (int s = 0; s < PET_SP_COUNT; s++) CHECK(pet_legend_hint_kk((pet_species_t)s)[0] != 0);
+}
+
+static void test_migrate_v3(void)
+{
+    /* Build a 1.0.0 save byte by byte through the real v3 layout: start from a v4 pet and squeeze it. */
+    unsigned char blob[256];
+    size_t n = pet_save_v3_size();
+    CHECK(n < sizeof(blob));
+    memset(blob, 0, sizeof(blob));
+    uint16_t v = 3;
+    memcpy(blob, &v, 2);
+    memcpy(blob + 2, "\xd0\x91\xd0\xbe\xd1\x82\xd0\xb0", 9);   /* "Бота" */
+    pet_t p;
+    /* stage/form/poop are at a fixed offset after the 5 timestamps and 6 stats */
+    size_t off_stats = 24;                     /* 2 + 16 bytes name, padded to 8 for int64 */
+    int64_t born = 1750000000;
+    memcpy(blob + off_stats + 0, &born, 8);    /* born_at */
+    int16_t stats[6] = {800, 700, 600, 500, 900, 950};
+    memcpy(blob + off_stats + 40, stats, sizeof(stats));
+    blob[off_stats + 52] = PET_STAGE_TEEN;
+    CHECK(pet_migrate_v3(&p, blob, n));
+    CHECK(p.version == PET_SAVE_VERSION && p.species == PET_SP_CAMEL && !p.legend);
+    CHECK(strcmp(p.name, "Бота") == 0 && p.born_at == born && p.stage == PET_STAGE_TEEN);
+    CHECK(p.fullness == 800 && p.bond == 950);
+    CHECK(!pet_migrate_v3(&p, blob, n - 1));
+    blob[0] = 2;
+    CHECK(!pet_migrate_v3(&p, blob, n));
+}
+
 int main(void)
 {
     test_egg_hatches();
@@ -283,6 +398,10 @@ int main(void)
     test_validate();
     test_levels();
     test_time_shift();
+    test_egg_secret_decides_species();
+    test_species_traits();
+    test_legends();
+    test_migrate_v3();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

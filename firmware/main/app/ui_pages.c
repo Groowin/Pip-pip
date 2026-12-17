@@ -216,18 +216,8 @@ void page_home_refresh(void)
     else lv_obj_add_flag(H.moon, LV_OBJ_FLAG_HIDDEN);
 
     face_look_t look;
-    memset(&look, 0, sizeof(look));
-    look.stage = pet_stage(p);
-    look.form = (pet_form_t)p->form;
-    look.rest = pet_face(p);
-    look.poop = p->poop;
+    face_look_from_pet(&look, p, hal_now());
     look.lights_off = night;
-    if (egg) {
-        int64_t total = pet_hatch_at(p) - p->created_at;
-        int64_t done = hal_now() - p->created_at;
-        look.hatch = total > 0 ? (float)done / (float)total : 1.0f;
-        if (look.hatch > 1) look.hatch = 1;
-    }
     face_set_look(H.face, &look);
 
     bool ai = app()->set.ai_on && hal_net_state() == HAL_NET_AI_READY;
@@ -317,8 +307,9 @@ void page_stats_refresh(void)
     const pet_t *p = &app()->pet;
     lv_label_set_text(S.name, p->name);
     if (pet_is_egg(p)) lv_label_set_text(S.stage, "Жұмыртқа · жақында туады");
-    else if (p->form) lv_label_set_text_fmt(S.stage, "%s · %s", pet_stage_name_kk(pet_stage(p)), pet_form_name_kk((pet_form_t)p->form));
-    else lv_label_set_text(S.stage, pet_stage_name_kk(pet_stage(p)));
+    else if (p->legend) lv_label_set_text_fmt(S.stage, ICON_STAR " %s " ICON_STAR, pet_title_kk(p));
+    else if (p->form) lv_label_set_text_fmt(S.stage, "%s · %s", pet_title_kk(p), pet_form_name_kk((pet_form_t)p->form));
+    else lv_label_set_text(S.stage, pet_title_kk(p));
 
     uint32_t lvl = pet_level(p);
     uint32_t lo = 25u * (lvl - 1) * lvl / 2, hi = 25u * lvl * (lvl + 1) / 2;

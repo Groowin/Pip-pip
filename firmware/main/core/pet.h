@@ -7,17 +7,18 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define PET_SAVE_VERSION   3
+#define PET_SAVE_VERSION   4
 #define PET_STAT_MAX       1000          /* stats are 0..1000 internally (0.1 % steps), UI shows /10 */
 #define PET_MAX_POOP       4
 #define PET_MAX_CATCHUP_S  (36 * 3600)   /* longer gaps are treated as 36 h */
-#define PET_NAME_LEN       16
+#define PET_NAME_LEN       24            /* UTF-8 bytes incl. NUL (Cyrillic = 2 bytes) */
 
 typedef enum {
     PET_STAGE_EGG = 0,
@@ -36,6 +37,26 @@ typedef enum {
     PET_FORM_RASCAL,     /* "Бұзық": many care mistakes, cheeky eyebrows */
     PET_FORM_COUNT,
 } pet_form_t;
+
+/* "Дала достары": who hatches depends on what the owner did with the egg (see pet_mark_t). */
+typedef enum {
+    PET_SP_CAMEL = 0,    /* Бота: patient, gets hungry slower. Default when the egg was left alone */
+    PET_SP_FOAL,         /* Құлын: runner, steps count double. Egg was rocked (picked up, carried) */
+    PET_SP_LEOPARD,      /* Барыс: night hunter, tires slower. Egg was kept face-down in the dark */
+    PET_SP_EAGLE,        /* Қыран: sharp eyes, double coins from games. Egg was tapped */
+    PET_SP_FOX,          /* Түлкі: sly, more snacks without a tummy ache. Egg was shaken */
+    PET_SP_COUNT,
+} pet_species_t;
+
+typedef enum {
+    PET_MARK_ROCK = 0,   /* picked up / carried around */
+    PET_MARK_DARK,       /* turned face-down */
+    PET_MARK_TAP,        /* tapped (screen or case) */
+    PET_MARK_SHAKE,      /* shaken */
+    PET_MARK_COUNT,
+} pet_mark_t;
+
+#define PET_MARKS_TO_CHOOSE 3  /* a mark needs this many hits to beat the default camel */
 
 /* What the face shows. Shared with the bridge (keep in sync with bridge/brain.py FACES). */
 typedef enum {
@@ -102,6 +123,9 @@ typedef struct {
     uint8_t  stage;           /* pet_stage_t */
     uint8_t  form;            /* pet_form_t */
     uint8_t  poop;            /* 0..PET_MAX_POOP */
+    uint8_t  species;         /* pet_species_t, decided at hatching */
+    bool     legend;          /* reached its legendary form (Тұлпар, Самұрық ...) */
+    uint8_t  egg_marks[PET_MARK_COUNT];
     bool     sick;
     bool     asleep;
     bool     lights_off;
@@ -140,6 +164,7 @@ pet_result_t pet_play_result(pet_t *p, int64_t now, int score, bool won); /* aft
 pet_result_t pet_can_play(const pet_t *p);
 void         pet_add_steps(pet_t *p, uint32_t steps);
 void         pet_rough_handling(pet_t *p, int64_t now); /* shaken hard */
+void         pet_egg_mark(pet_t *p, pet_mark_t mark);    /* something happened to the egg */
 
 /* Queries. */
 uint32_t    pet_needs(const pet_t *p);
@@ -153,11 +178,24 @@ int64_t     pet_hatch_at(const pet_t *p);
 
 const char *pet_face_name(pet_face_t f);
 bool        pet_face_from_name(const char *name, pet_face_t *out);
-const char *pet_stage_name_kk(pet_stage_t s);
+const char *pet_stage_name_kk(pet_stage_t s);          /* camel names (Ботақан ... Түйе) */
+/* Species the egg leans to right now (what would hatch). */
+pet_species_t pet_egg_leaning(const pet_t *p);
+const char *pet_species_name_kk(pet_species_t s);
+const char *pet_species_id(pet_species_t s);           /* "camel", "foal" ... for the AI bridge */
+/* Name for what the pet is now: species stage name, or its legend name. */
+const char *pet_title_kk(const pet_t *p);
+const char *pet_legend_name_kk(pet_species_t s);
+/* How to reach the legendary form, one short Kazakh sentence. */
+const char *pet_legend_hint_kk(pet_species_t s);
+bool        pet_legend_ready(const pet_t *p);           /* adult and the condition is met */
 const char *pet_form_name_kk(pet_form_t f);
 
 /* Save blob helpers: validate after loading from flash. */
 bool pet_validate(pet_t *p);
+/* Saves from firmware 1.0.0 (version 3, before the steppe friends): that pet was always a camel. */
+size_t pet_save_v3_size(void);
+bool   pet_migrate_v3(pet_t *out, const void *blob, size_t len);
 
 /* The wall clock was corrected by `delta` seconds (first SNTP sync after a boot without RTC time):
  * move every stored timestamp so the correction does not count as time that passed. */

@@ -230,7 +230,7 @@ static lv_obj_t *roller(lv_obj_t *parent, int max, int sel)
     static char opts[60 * 3 + 1];
     opts[0] = 0;
     for (int i = 0; i < max; i++) {
-        char t[4];
+        char t[12];
         snprintf(t, sizeof(t), "%02d", i);
         strcat(opts, t);
         if (i != max - 1) strcat(opts, "\n");
@@ -466,10 +466,10 @@ void helper_open_breath(void)
     T.face = face_create(scr, 230);
     lv_obj_align(T.face, LV_ALIGN_CENTER, 0, -26);
     face_look_t look;
-    memset(&look, 0, sizeof(look));
-    look.stage = pet_is_egg(&app()->pet) ? PET_STAGE_BABY : pet_stage(&app()->pet);
-    look.form = (pet_form_t)app()->pet.form;
+    face_look_from_pet(&look, &app()->pet, hal_now());
+    if (look.stage == PET_STAGE_EGG) look.stage = PET_STAGE_BABY;
     look.rest = PET_FACE_IDLE;
+    look.poop = 0;
     face_set_look(T.face, &look);
     T.big = ui_label(scr, &font_bota_24, COL_TEXT, "Менімен бірге дем ал");
     lv_obj_align(T.big, LV_ALIGN_BOTTOM_MID, 0, -112);
@@ -510,10 +510,10 @@ void helper_open_magic(void)
     T.face = face_create(scr, 210);
     lv_obj_align(T.face, LV_ALIGN_CENTER, 0, -40);
     face_look_t look;
-    memset(&look, 0, sizeof(look));
+    face_look_from_pet(&look, &app()->pet, hal_now());
     look.stage = PET_STAGE_ADULT;
-    look.form = (pet_form_t)app()->pet.form;
     look.rest = PET_FACE_IDLE;
+    look.poop = 0;
     face_set_look(T.face, &look);
     T.big = ui_label(scr, &font_bota_24, COL_TEXT, "Сұрағыңды ойла да, бас!");
     lv_obj_set_width(T.big, 320);
@@ -572,6 +572,7 @@ static void reset_confirm_cb(lv_event_t *e)
     lv_obj_t *mb = lv_event_get_user_data(e);
     pet_init(&app()->pet, hal_now(), hal_random());
     app()->last_stage = PET_STAGE_EGG;
+    app()->last_legend = false;
     app_save_now();
     lv_msgbox_close(mb);
     ui_close_sub_screen();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Bota's face: a hand-drawn vector baby camel (no bitmaps), animated by its own LVGL timer.
+// The pet's face: hand-drawn vector steppe animals (camel, foal, snow leopard, eagle, fox and their
+// legendary forms), no bitmaps, animated by its own LVGL timer.
 #pragma once
 
 #include <stdbool.h>
@@ -32,7 +33,13 @@ typedef struct {
     uint8_t     poop;
     bool        lights_off;
     float       hatch;       /* 0..1 while an egg: how close to hatching */
+    pet_species_t species;
+    bool        legend;
+    pet_species_t egg_lean;  /* egg: who would hatch now (tints the shell's spots) */
 } face_look_t;
+
+/* Fills look from the pet (rest expression, stage, species ...). now = epoch s. */
+void face_look_from_pet(face_look_t *look, const pet_t *p, int64_t now);
 
 lv_obj_t *face_create(lv_obj_t *parent, int32_t size);
 void face_set_look(lv_obj_t *face, const face_look_t *look);

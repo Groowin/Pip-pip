@@ -96,10 +96,10 @@ static lv_obj_t *mini_face(lv_obj_t *parent, int size)
 {
     lv_obj_t *f = face_create(parent, size);
     face_look_t look;
-    memset(&look, 0, sizeof(look));
+    face_look_from_pet(&look, &app()->pet, hal_now());
     look.stage = PET_STAGE_ADULT;
-    look.form = (pet_form_t)app()->pet.form;
     look.rest = PET_FACE_HAPPY;
+    look.poop = 0;
     face_set_look(f, &look);
     lv_obj_remove_flag(f, LV_OBJ_FLAG_CLICKABLE);
     return f;

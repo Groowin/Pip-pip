@@ -32,6 +32,7 @@
 #define POOP_MAX_S             (240 * 60)
 #define CUDDLE_COOLDOWN_S      20
 #define SNACKS_PER_DAY_OK      3
+#define SNACKS_PER_DAY_OK_FOX  5
 
 enum { C_FULL, C_FUN, C_ENERGY, C_HYG, C_HEALTH, C_BOND };
 
@@ -103,6 +104,23 @@ static void wake_up(pet_t *p)
     p->lights_off = false;
 }
 
+static int32_t pct_if(const pet_t *p, pet_species_t sp, int32_t v, int32_t pct)
+{
+    return p->species == sp ? v * pct / 100 : v;
+}
+
+static const char *const SPECIES_NAME[PET_SP_COUNT] = { "Бота", "Құлыншақ", "Барысжан", "Қыран", "Түлкішек" };
+
+static void hatch(pet_t *p, int64_t t)
+{
+    p->species = (uint8_t)pet_egg_leaning(p);
+    memset(p->name, 0, sizeof(p->name));
+    strncpy(p->name, SPECIES_NAME[p->species], PET_NAME_LEN - 1);
+    p->stage = PET_STAGE_BABY;
+    p->born_at = t;
+    p->last_petted = t;
+}
+
 static void update_stage(pet_t *p, int64_t t)
 {
     if (p->stage == PET_STAGE_EGG) return;
@@ -132,23 +150,19 @@ static bool urgent_need(const pet_t *p)
 static void step(pet_t *p, int64_t t, int32_t dt, int hour)
 {
     if (p->stage == PET_STAGE_EGG) {
-        if (t - p->created_at >= HATCH_AFTER_S) {
-            p->stage = PET_STAGE_BABY;
-            p->born_at = t;
-            p->last_petted = t;
-        }
+        if (t - p->created_at >= HATCH_AFTER_S) hatch(p, t);
         return;
     }
 
     const int32_t m = (int32_t)stage_mult_pct(p);
     if (p->asleep) {
-        apply_rate(p, C_FULL, &p->fullness, -FULL_DROP_ASLEEP * m / 100, dt);
+        apply_rate(p, C_FULL, &p->fullness, -pct_if(p, PET_SP_CAMEL, FULL_DROP_ASLEEP * m / 100, 75), dt);
         apply_rate(p, C_FUN, &p->fun, -FUN_DROP_ASLEEP, dt);
         apply_rate(p, C_ENERGY, &p->energy, ENERGY_GAIN_ASLEEP, dt);
     } else {
-        apply_rate(p, C_FULL, &p->fullness, -FULL_DROP_AWAKE * m / 100, dt);
+        apply_rate(p, C_FULL, &p->fullness, -pct_if(p, PET_SP_CAMEL, FULL_DROP_AWAKE * m / 100, 75), dt);
         apply_rate(p, C_FUN, &p->fun, -(FUN_DROP_AWAKE + (p->sick ? FUN_DROP_SICK_EXTRA : 0)), dt);
-        apply_rate(p, C_ENERGY, &p->energy, -ENERGY_DROP_AWAKE * m / 100, dt);
+        apply_rate(p, C_ENERGY, &p->energy, -pct_if(p, PET_SP_LEOPARD, ENERGY_DROP_AWAKE * m / 100, 75), dt);
     }
     apply_rate(p, C_HYG, &p->hygiene, -(HYG_DROP + HYG_DROP_PER_POOP * p->poop), dt);
 
@@ -203,6 +217,7 @@ static void step(pet_t *p, int64_t t, int32_t dt, int hour)
     }
 
     update_stage(p, t);
+    if (!p->legend && pet_legend_ready(p)) p->legend = true;
 }
 
 /* ---- public ---------------------------------------------------------------------------------- */
@@ -270,7 +285,8 @@ pet_result_t pet_feed(pet_t *p, pet_food_t food, int64_t now)
         add(&p->fun, 140);
         p->weight_g10 += 3;
         p->snacks_today++;
-        if (p->snacks_today > SNACKS_PER_DAY_OK) add(&p->health, -60);
+        if (p->snacks_today > (p->species == PET_SP_FOX ? SNACKS_PER_DAY_OK_FOX : SNACKS_PER_DAY_OK))
+            add(&p->health, -60);
         break;
     case PET_FOOD_FRUIT:
         if (p->fullness >= 950) return PET_REFUSED_FULL;
@@ -364,6 +380,7 @@ pet_result_t pet_play_result(pet_t *p, int64_t now, int score, bool won)
     if (p->weight_g10 > 30) p->weight_g10 -= 1;   /* exercise */
     uint32_t c = (uint32_t)score / 10 + (won ? 5 : 1);
     if (c > 30) c = 30;
+    if (p->species == PET_SP_EAGLE) c *= 2;
     p->coins += c;
     p->xp += 5 + (won ? 5 : 0);
     if (won) p->games_won++;
@@ -377,11 +394,32 @@ void pet_add_steps(pet_t *p, uint32_t steps)
     p->steps_total += steps;
     uint32_t hundreds = p->steps_total / 100 - before;
     if (hundreds) {
-        add(&p->fun, (int32_t)(hundreds * 15));
+        const uint32_t k = p->species == PET_SP_FOAL ? 2 : 1;
+        add(&p->fun, (int32_t)(hundreds * 15 * k));
         add(&p->bond, (int32_t)(hundreds * 3));
-        p->coins += hundreds;
+        p->coins += hundreds * k;
         p->xp += hundreds;
     }
+}
+
+void pet_egg_mark(pet_t *p, pet_mark_t mark)
+{
+    if (p->stage != PET_STAGE_EGG || (unsigned)mark >= PET_MARK_COUNT) return;
+    if (p->egg_marks[mark] < 250) p->egg_marks[mark]++;
+}
+
+pet_species_t pet_egg_leaning(const pet_t *p)
+{
+    static const pet_species_t BY_MARK[PET_MARK_COUNT] = { PET_SP_FOAL, PET_SP_LEOPARD, PET_SP_EAGLE, PET_SP_FOX };
+    int best = -1;
+    uint8_t n = PET_MARKS_TO_CHOOSE - 1;
+    for (int i = 0; i < PET_MARK_COUNT; i++) {
+        if (p->egg_marks[i] > n) {   /* ties keep the earlier mark: deterministic, so the egg's hint is honest */
+            n = p->egg_marks[i];
+            best = i;
+        }
+    }
+    return best < 0 ? PET_SP_CAMEL : BY_MARK[best];
 }
 
 void pet_rough_handling(pet_t *p, int64_t now)
@@ -470,6 +508,63 @@ const char *pet_stage_name_kk(pet_stage_t s)
     return (unsigned)s < PET_STAGE_COUNT ? N[s] : "?";
 }
 
+const char *pet_species_name_kk(pet_species_t s)
+{
+    static const char *const N[PET_SP_COUNT] = { "Түйе", "Жылқы", "Барыс", "Бүркіт", "Түлкі" };
+    return (unsigned)s < PET_SP_COUNT ? N[s] : "?";
+}
+
+const char *pet_species_id(pet_species_t s)
+{
+    static const char *const N[PET_SP_COUNT] = { "camel", "foal", "snow_leopard", "eagle", "fox" };
+    return (unsigned)s < PET_SP_COUNT ? N[s] : "camel";
+}
+
+const char *pet_legend_name_kk(pet_species_t s)
+{
+    static const char *const N[PET_SP_COUNT] = { "Ақ Бота", "Тұлпар", "Ақ барыс", "Самұрық", "Күміс түлкі" };
+    return (unsigned)s < PET_SP_COUNT ? N[s] : "?";
+}
+
+const char *pet_legend_hint_kk(pet_species_t s)
+{
+    static const char *const N[PET_SP_COUNT] = {
+        "Достығымыз 90%-ға жетсе, аз қателікпен, Ақ Ботаға айналамын!",
+        "Бірге 30 000 қадам жүрсек, қанатым шығып, Тұлпар боламын!",
+        "15 ойында жеңсек, Ақ барысқа айналамын!",
+        "Бір де бір қателіксіз бақсаң, Самұрық боламын!",
+        "150 тиын жинасақ, Күміс түлкіге айналамын!",
+    };
+    return (unsigned)s < PET_SP_COUNT ? N[s] : "";
+}
+
+bool pet_legend_ready(const pet_t *p)
+{
+    if (p->stage != PET_STAGE_ADULT) return false;
+    switch ((pet_species_t)p->species) {
+    case PET_SP_CAMEL: return p->bond >= 900 && p->care_mistakes <= 3;
+    case PET_SP_FOAL: return p->steps_total >= 30000;
+    case PET_SP_LEOPARD: return p->games_won >= 15;
+    case PET_SP_EAGLE: return p->care_mistakes == 0 && p->bond >= 800;
+    case PET_SP_FOX: return p->coins >= 150;
+    default: return false;
+    }
+}
+
+const char *pet_title_kk(const pet_t *p)
+{
+    static const char *const N[PET_SP_COUNT][PET_STAGE_COUNT] = {
+        { "Жұмыртқа", "Ботақан", "Бота", "Тайлақ", "Түйе" },
+        { "Жұмыртқа", "Құлын", "Жабағы", "Тай", "Сәйгүлік" },
+        { "Жұмыртқа", "Күшік", "Барысжан", "Жас барыс", "Барыс" },
+        { "Жұмыртқа", "Балапан", "Түлек", "Қыран", "Бүркіт" },
+        { "Жұмыртқа", "Күшік", "Түлкішек", "Жас түлкі", "Түлкі" },
+    };
+    if (p->species >= PET_SP_COUNT || p->stage >= PET_STAGE_COUNT) return "?";
+    if (p->legend) return pet_legend_name_kk((pet_species_t)p->species);
+    return N[p->species][p->stage];
+}
+
 const char *pet_form_name_kk(pet_form_t f)
 {
     static const char *const N[PET_FORM_COUNT] = { "", "Жұлдыз", "Классик", "Бұзық" };
@@ -479,7 +574,7 @@ const char *pet_form_name_kk(pet_form_t f)
 bool pet_validate(pet_t *p)
 {
     if (p->version != PET_SAVE_VERSION) return false;
-    if (p->stage >= PET_STAGE_COUNT || p->form >= PET_FORM_COUNT) return false;
+    if (p->stage >= PET_STAGE_COUNT || p->form >= PET_FORM_COUNT || p->species >= PET_SP_COUNT) return false;
     p->name[PET_NAME_LEN - 1] = '\0';
     p->fullness = clamp_stat(p->fullness);
     p->fun = clamp_stat(p->fun);
@@ -488,6 +583,72 @@ bool pet_validate(pet_t *p)
     p->health = clamp_stat(p->health);
     p->bond = clamp_stat(p->bond);
     if (p->poop > PET_MAX_POOP) p->poop = PET_MAX_POOP;
+    return true;
+}
+
+/* Layout of the version 3 save (firmware 1.0.0). Never change: it describes data already in flash. */
+typedef struct {
+    uint16_t version;
+    char     name[16];
+    int64_t  born_at, created_at, last_tick, last_petted, asleep_since;
+    int16_t  fullness, fun, energy, hygiene, health, bond;
+    uint8_t  stage, form, poop;
+    bool     sick, asleep, lights_off;
+    uint16_t weight_g10, care_mistakes, snacks_today;
+    uint32_t poop_timer_s, neglect_s, xp, coins, steps_total, games_won, rng;
+    int32_t  day_index;
+    uint32_t last_needs;
+    int32_t  carry[6];
+} pet_v3_t;
+
+_Static_assert(sizeof(pet_v3_t) <= sizeof(pet_t), "a v3 save must fit a pet_t buffer");
+
+size_t pet_save_v3_size(void) { return sizeof(pet_v3_t); }
+
+bool pet_migrate_v3(pet_t *out, const void *blob, size_t len)
+{
+    pet_v3_t o;
+    if (len != sizeof(o)) return false;
+    memcpy(&o, blob, sizeof(o));
+    if (o.version != 3) return false;
+    pet_t p;
+    memset(&p, 0, sizeof(p));
+    p.version = PET_SAVE_VERSION;
+    memcpy(p.name, o.name, sizeof(o.name));
+    p.name[sizeof(o.name) - 1] = '\0';
+    p.born_at = o.born_at;
+    p.created_at = o.created_at;
+    p.last_tick = o.last_tick;
+    p.last_petted = o.last_petted;
+    p.asleep_since = o.asleep_since;
+    p.fullness = o.fullness;
+    p.fun = o.fun;
+    p.energy = o.energy;
+    p.hygiene = o.hygiene;
+    p.health = o.health;
+    p.bond = o.bond;
+    p.stage = o.stage;
+    p.form = o.form;
+    p.poop = o.poop;
+    p.species = PET_SP_CAMEL;
+    p.sick = o.sick;
+    p.asleep = o.asleep;
+    p.lights_off = o.lights_off;
+    p.weight_g10 = o.weight_g10;
+    p.care_mistakes = o.care_mistakes;
+    p.snacks_today = o.snacks_today;
+    p.poop_timer_s = o.poop_timer_s;
+    p.neglect_s = o.neglect_s;
+    p.xp = o.xp;
+    p.coins = o.coins;
+    p.steps_total = o.steps_total;
+    p.games_won = o.games_won;
+    p.rng = o.rng;
+    p.day_index = o.day_index;
+    p.last_needs = o.last_needs;
+    memcpy(p.carry, o.carry, sizeof(p.carry));
+    if (!pet_validate(&p)) return false;
+    *out = p;
     return true;
 }
 

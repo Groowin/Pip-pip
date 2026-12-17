@@ -18,13 +18,13 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from brain import Brain, Memory, Reply
+from brain import PITCH_HZ, Brain, Memory, Reply, species_of
 from config import Config
 from voice import RATE, make_stt, make_tts
 from weather import Weather
 
 MAX_UPLOAD = RATE * 2 * 15  # 15 s of audio
-EVENTS = {"hatch", "evolve", "morning", "shake", "steps_goal"}
+EVENTS = {"hatch", "evolve", "morning", "shake", "steps_goal", "legend"}
 
 cfg = Config.from_env()
 cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -52,6 +52,11 @@ def read_state(request: Request) -> dict:
     return state if isinstance(state, dict) else {}
 
 
+def pitch_shift_hz(state: dict) -> int:
+    """Each steppe friend has its own voice: the eagle chick squeaks, the snow leopard purrs low."""
+    return PITCH_HZ[species_of(state)]
+
+
 def b64(text: str) -> str:
     return base64.b64encode(text.encode("utf-8")).decode("ascii")
 
@@ -66,7 +71,7 @@ def log_turn(kind: str, heard: str, rep: Reply, ms: int) -> None:
 
 async def answer(kind: str, heard: str, event: str | None, state: dict, t0: float) -> Response:
     rep = await brain.reply(heard if kind == "talk" else None, event, state, await weather.summary())
-    pcm = await tts.speak(rep.line) if rep.line else b""
+    pcm = await tts.speak(rep.line, pitch_shift_hz(state)) if rep.line else b""
     log_turn(kind if not event else f"event:{event}", heard, rep, int((time.monotonic() - t0) * 1000))
     headers = {
         "X-Face": rep.face,

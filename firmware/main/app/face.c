@@ -73,6 +73,7 @@ typedef struct {
     bool talking, listening;
     float mic_level;
     uint32_t next_zzz;
+    uint32_t next_sparkle;
     uint32_t next_yawn;
     uint32_t yawn_until;
     bool paused;
@@ -81,28 +82,88 @@ typedef struct {
 
 /* ---- palette --------------------------------------------------------------------------------- */
 typedef struct {
-    lv_color_t body_top, body_bot, tuft, ear, ear_in, muzzle, nostril, feet;
+    lv_color_t body_top, body_bot, tuft, ear, ear_in, muzzle, nostril, feet, accent, glow;
+    bool glow_on;
 } skin_t;
 
-static skin_t skin_for(pet_form_t form)
+static lv_color_t HX(uint32_t v) { return lv_color_hex(v); }
+
+static void set_skin(skin_t *s, uint32_t top, uint32_t bot, uint32_t tuft, uint32_t ear, uint32_t ear_in,
+                     uint32_t muzzle, uint32_t nostril, uint32_t feet, uint32_t accent, uint32_t glow)
 {
-    skin_t s;
-    switch (form) {
-    case PET_FORM_STAR:
-        s.body_top = lv_color_hex(0xFFE7A3); s.body_bot = lv_color_hex(0xF6BF4F);
-        s.tuft = lv_color_hex(0xE89B2E); s.ear = lv_color_hex(0xF1B24A); s.ear_in = lv_color_hex(0xFFC2B0);
-        s.muzzle = lv_color_hex(0xFFF3D6); s.nostril = lv_color_hex(0xC58A3D); s.feet = lv_color_hex(0xE0A23C);
+    s->body_top = HX(top); s->body_bot = HX(bot); s->tuft = HX(tuft); s->ear = HX(ear); s->ear_in = HX(ear_in);
+    s->muzzle = HX(muzzle); s->nostril = HX(nostril); s->feet = HX(feet); s->accent = HX(accent); s->glow = HX(glow);
+}
+
+/* Everyday coats. The camel keeps its hand-tuned form colours; the others are tinted from the base. */
+static void base_skin(skin_t *s, pet_species_t sp, pet_form_t form)
+{
+    switch (sp) {
+    case PET_SP_FOAL:    /* chestnut foal, dark mane, white blaze, dark hooves */
+        set_skin(s, 0xE7A976, 0xB9693A, 0x5B3422, 0xC97F4B, 0xF3B2A2, 0xF7DCC0, 0x6E3F28, 0x4A3326, 0xFFF6EA, 0xFFD54A);
         break;
-    case PET_FORM_RASCAL:
-        s.body_top = lv_color_hex(0xF0B47A); s.body_bot = lv_color_hex(0xC98245);
-        s.tuft = lv_color_hex(0x7A4A22); s.ear = lv_color_hex(0xC07A3E); s.ear_in = lv_color_hex(0xF2A090);
-        s.muzzle = lv_color_hex(0xFBDDB8); s.nostril = lv_color_hex(0x9A6236); s.feet = lv_color_hex(0xA86A35);
+    case PET_SP_LEOPARD: /* snow leopard cub: smoky cream coat, grey rosettes, pink nose */
+        set_skin(s, 0xF5F2EA, 0xC9C3B8, 0x9C9690, 0xDCD6CB, 0xF6BDBD, 0xFFFFFF, 0xF08A9A, 0xE4DFD5, 0x5E626E, 0xFFD54A);
+        break;
+    case PET_SP_EAGLE:   /* eaglet: brown down, pale face disc, yellow beak and talons */
+        set_skin(s, 0xC89A68, 0x7E5634, 0x5A3A20, 0x8E6440, 0xF3E3C8, 0xF3E3C8, 0xF2B53A, 0xF2C14E, 0x6A4428, 0xFFD54A);
+        break;
+    case PET_SP_FOX:     /* red fox kit: white cheeks and tail tip, black socks */
+        set_skin(s, 0xFFB067, 0xE5722F, 0xD65F22, 0xE5722F, 0xFFF1E2, 0xFFF7EE, 0x2A2238, 0x3A2620, 0xFFF7EE, 0xFFD54A);
+        break;
+    default:             /* camel */
+        switch (form) {
+        case PET_FORM_STAR:
+            set_skin(s, 0xFFE7A3, 0xF6BF4F, 0xE89B2E, 0xF1B24A, 0xFFC2B0, 0xFFF3D6, 0xC58A3D, 0xE0A23C, 0xFFF3D6, 0xFFD54A);
+            return;
+        case PET_FORM_RASCAL:
+            set_skin(s, 0xF0B47A, 0xC98245, 0x7A4A22, 0xC07A3E, 0xF2A090, 0xFBDDB8, 0x9A6236, 0xA86A35, 0xFBDDB8, 0xFFD54A);
+            return;
+        default:
+            set_skin(s, 0xFFD8A0, 0xEFA65E, 0xC47F3E, 0xE49B56, 0xFFB4A6, 0xFFEBCD, 0xB97B4C, 0xD98E4C, 0xFFEBCD, 0xFFD54A);
+            return;
+        }
+    }
+    /* form tint for the other species: "Жұлдыз" goes golden, "Бұзық" goes darker */
+    lv_color_t *fur[] = {&s->body_top, &s->body_bot, &s->tuft, &s->ear, &s->feet};
+    for (size_t i = 0; i < sizeof(fur) / sizeof(fur[0]); i++) {
+        if (form == PET_FORM_STAR) *fur[i] = lv_color_mix(HX(0xFFE07A), *fur[i], 70);
+        else if (form == PET_FORM_RASCAL) *fur[i] = lv_color_darken(*fur[i], 40);
+    }
+}
+
+/* Legendary forms: Ақ Бота, Тұлпар, Ақ барыс, Самұрық, Күміс түлкі. */
+static void legend_skin(skin_t *s, pet_species_t sp)
+{
+    switch (sp) {
+    case PET_SP_FOAL:
+        set_skin(s, 0xFFFFFF, 0xDDE6F2, 0x9FD8FF, 0xEEF3FA, 0xFFC6D2, 0xFFFFFF, 0x8A9BB5, 0xB9C6D8, 0xFFFFFF, 0x9FD8FF);
+        break;
+    case PET_SP_LEOPARD:
+        set_skin(s, 0xFFFFFF, 0xE2EEF8, 0xB8D4EE, 0xF2F7FC, 0xFFC6CF, 0xFFFFFF, 0xF08AA0, 0xEAF2FA, 0x7FA6D6, 0x8FE3FF);
+        break;
+    case PET_SP_EAGLE:
+        set_skin(s, 0xFFE58A, 0xF29A2E, 0xFF5A36, 0xF7B547, 0xFFF4D6, 0xFFF4D6, 0xD9822B, 0xFFC83D, 0xFF5A36, 0xFFB13D);
+        break;
+    case PET_SP_FOX:
+        set_skin(s, 0xF2F5FA, 0xA8B4C6, 0x8E9BB0, 0xA8B4C6, 0xFFFFFF, 0xFFFFFF, 0x2A2238, 0x4C566A, 0xFFFFFF, 0xC9B8FF);
         break;
     default:
-        s.body_top = lv_color_hex(0xFFD8A0); s.body_bot = lv_color_hex(0xEFA65E);
-        s.tuft = lv_color_hex(0xC47F3E); s.ear = lv_color_hex(0xE49B56); s.ear_in = lv_color_hex(0xFFB4A6);
-        s.muzzle = lv_color_hex(0xFFEBCD); s.nostril = lv_color_hex(0xB97B4C); s.feet = lv_color_hex(0xD98E4C);
+        set_skin(s, 0xFFFFFF, 0xF1E6D2, 0xF6E3B4, 0xF3E7D3, 0xFFC9C0, 0xFFFFFF, 0xC9A57A, 0xE8D9BF, 0xFFFFFF, 0xFFE9A8);
         break;
+    }
+}
+
+static skin_t skin_for(const face_look_t *look)
+{
+    skin_t s;
+    memset(&s, 0, sizeof(s));
+    if (look->legend) {
+        legend_skin(&s, look->species);
+        s.glow_on = true;
+    } else {
+        base_skin(&s, look->species, look->form);
+        s.glow_on = look->form == PET_FORM_STAR;
     }
     return s;
 }
@@ -120,7 +181,6 @@ static skin_t skin_for(pet_form_t form)
 #define C_SHADOW   lv_color_hex(0x2B2236)
 #define C_EGG_TOP  lv_color_hex(0xFFF7E6)
 #define C_EGG_BOT  lv_color_hex(0xF2D9AE)
-#define C_EGG_SPOT lv_color_hex(0xE7B57A)
 
 /* ---- pen: design space -> screen --------------------------------------------------------------- */
 typedef struct {
@@ -388,6 +448,8 @@ static void draw_poop(const pen_t *p, float x, float y, float s)
 
 static void draw_egg(const pen_t *p, const face_t *f)
 {
+    static const uint32_t SPOT[PET_SP_COUNT] = { 0xE7B57A, 0xB5653A, 0x7D8BA6, 0xC9962E, 0xE0662C };
+    const lv_color_t spot = HX(SPOT[(unsigned)f->look.egg_lean < PET_SP_COUNT ? f->look.egg_lean : 0]);
     float hatch = f->look.hatch;
     float wob = hatch > 0.55f ? sinf((float)f->t / (hatch > 0.85f ? 60.0f : 140.0f)) * (6 + 12 * hatch) : 0;
     pen_t q = *p;
@@ -397,10 +459,10 @@ static void draw_egg(const pen_t *p, const face_t *f)
     blob2(&q, 0, -40, 160, 190, C_EGG_TOP, C_EGG_TOP, LV_OPA_COVER);
     blob2(&q, 0, 40, 214, 216, C_EGG_TOP, C_EGG_BOT, LV_OPA_COVER);
     blob(&q, 0, -10, 186, 120, C_EGG_TOP, LV_OPA_COVER);
-    blob(&q, -50, -40, 36, 30, C_EGG_SPOT, LV_OPA_COVER);
-    blob(&q, 46, 10, 46, 38, C_EGG_SPOT, LV_OPA_COVER);
-    blob(&q, -30, 80, 30, 26, C_EGG_SPOT, LV_OPA_COVER);
-    blob(&q, 30, -88, 22, 18, C_EGG_SPOT, LV_OPA_COVER);
+    blob(&q, -50, -40, 36, 30, spot, LV_OPA_COVER);
+    blob(&q, 46, 10, 46, 38, spot, LV_OPA_COVER);
+    blob(&q, -30, 80, 30, 26, spot, LV_OPA_COVER);
+    blob(&q, 30, -88, 22, 18, spot, LV_OPA_COVER);
     blob(&q, -40, -70, 26, 50, C_WHITE, 90);   /* shine */
     if (hatch > 0.35f) {
         /* zigzag crack grows with progress */
@@ -453,6 +515,250 @@ static float stage_scale(pet_stage_t s)
     }
 }
 
+/* ---- species parts ------------------------------------------------------------------------------ */
+/* Behind the body: legendary glow and wings, tails. w = tail wag -1..1, flap = wing beat 0..1. */
+static void draw_back(const pen_t *p, const face_look_t *lk, const skin_t *sk, float w, float flap)
+{
+    if (sk->glow_on) {
+        blob(p, 0, 0, 380, 350, sk->glow, lk->legend ? 70 : 40);
+        if (lk->legend) blob(p, 0, 0, 300, 280, sk->glow, 50);
+    }
+    const float fy = -14 * flap;
+    switch (lk->species) {
+    case PET_SP_FOAL:
+        if (lk->legend) { /* Тұлпар: white wings with sky-blue tips */
+            for (int sd = -1; sd <= 1; sd += 2) {
+                blob(p, sd * 140, -30 + fy * 0.5f, 116, 84, sk->body_top, LV_OPA_COVER);
+                blob(p, sd * 172, -68 + fy, 108, 70, sk->body_top, LV_OPA_COVER);
+                blob(p, sd * 190, -106 + fy * 1.4f, 86, 54, sk->body_bot, LV_OPA_COVER);
+                blob(p, sd * 202, -126 + fy * 1.6f, 48, 32, sk->tuft, LV_OPA_COVER);
+            }
+        }
+        /* swishing tail on the left */
+        arc(p, -160, 74, 50, 95 + 12 * w, 250 + 12 * w, 30, sk->tuft);
+        break;
+    case PET_SP_LEOPARD: { /* thick curling tail with dark rings */
+        /* rises from the bottom right and curls up, the tip sways */
+        const float a = 12 * w;
+        arc(p, 150, 70, 50, 300 + a, 450, 30, sk->body_bot);
+        arc(p, 150, 70, 50, 338 + a * 0.6f, 350 + a * 0.6f, 30, sk->accent);
+        arc(p, 150, 70, 50, 14 + a * 0.3f, 26 + a * 0.3f, 30, sk->accent);
+        float tx = 150 + 50 * cosf((300 + a) * PI_F / 180), ty = 70 + 50 * sinf((300 + a) * PI_F / 180);
+        blob(p, tx, ty, 32, 32, sk->accent, LV_OPA_COVER);
+        break;
+    }
+    case PET_SP_EAGLE:
+        if (lk->legend) { /* Самұрық: flame feathers fanning out */
+            for (int sd = -1; sd <= 1; sd += 2) {
+                tri(p, sd * 110, -40, sd * 196, -190 + fy, sd * 160, 10, sk->tuft);
+                tri(p, sd * 130, -10, sd * 228, -120 + fy, sd * 170, 40, sk->feet);
+                tri(p, sd * 140, 30, sd * 236, -40 + fy, sd * 170, 80, sk->tuft);
+            }
+        }
+        for (int sd = -1; sd <= 1; sd += 2) { /* stubby wings */
+            blob(p, sd * 150, 46 + fy, 74, 132, sk->body_bot, LV_OPA_COVER);
+            for (int i = 0; i < 3; i++)
+                tri(p, sd * (126 + i * 16), 96 + fy, sd * (142 + i * 16), 96 + fy, sd * (134 + i * 16), 130 + fy, sk->body_bot);
+        }
+        break;
+    case PET_SP_FOX: { /* big bushy tail with a white tip */
+        const float k = 9 * w;
+        blob(p, 136 + k * 0.3f, 112, 100, 84, sk->body_bot, LV_OPA_COVER);
+        blob(p, 162 + k * 0.6f, 64, 100, 104, sk->body_bot, LV_OPA_COVER);
+        blob(p, 172 + k * 0.8f, 10, 90, 104, sk->body_top, LV_OPA_COVER);
+        blob(p, 168 + k, -38, 70, 68, sk->accent, LV_OPA_COVER);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static void draw_ears(const pen_t *p, const face_look_t *lk, const skin_t *sk, bool listening)
+{
+    const float lift = listening ? -16 : 0;
+    for (int sd = -1; sd <= 1; sd += 2) {
+        const float x = (float)sd;
+        switch (lk->species) {
+        case PET_SP_FOAL:
+            tri(p, x * 114, -70, x * 98, -202 + lift, x * 46, -112, sk->ear);
+            tri(p, x * 100, -88, x * 94, -178 + lift, x * 64, -112, sk->ear_in);
+            break;
+        case PET_SP_LEOPARD:
+            blob(p, x * 104, -114 + lift, 76, 70, sk->accent, LV_OPA_COVER);
+            blob(p, x * 104, -110 + lift, 64, 60, sk->ear, LV_OPA_COVER);
+            blob(p, x * 104, -106 + lift, 34, 32, sk->ear_in, LV_OPA_COVER);
+            break;
+        case PET_SP_EAGLE:
+            break; /* feathers on top instead */
+        case PET_SP_FOX:
+            tri(p, x * 132, -50, x * 112, -214 + lift, x * 36, -116, sk->ear);
+            tri(p, x * 116, -74, x * 106, -186 + lift, x * 64, -112, sk->ear_in);
+            tri(p, x * 115.5f, -185 + lift, x * 112, -214 + lift, x * 89.5f, -185 + lift, sk->feet);
+            break;
+        default: { /* camel: soft side ears */
+            const float ey = listening ? -132 : -100, tilt = listening ? 0 : 10;
+            blob(p, x * 118, ey + tilt, 64, 86, sk->ear, LV_OPA_COVER);
+            blob(p, x * 118, ey + tilt + 6, 34, 52, sk->ear_in, LV_OPA_COVER);
+            break;
+        }
+        }
+    }
+}
+
+static void draw_feet(const pen_t *p, const face_look_t *lk, const skin_t *sk)
+{
+    for (int sd = -1; sd <= 1; sd += 2) {
+        const float x = (float)sd;
+        switch (lk->species) {
+        case PET_SP_FOAL:
+            blob(p, x * 58, 140, 62, 40, sk->feet, LV_OPA_COVER);
+            break;
+        case PET_SP_LEOPARD:
+            blob(p, x * 64, 138, 84, 46, sk->feet, LV_OPA_COVER);
+            for (int i = -1; i <= 1; i++) line(p, x * 64 + i * 13, 146, x * 64 + i * 13, 156, 3, sk->accent);
+            break;
+        case PET_SP_EAGLE:
+            for (int i = -1; i <= 1; i++) blob(p, x * 52 + i * 14, 152, 14, 22, sk->feet, LV_OPA_COVER);
+            blob(p, x * 52, 140, 44, 20, sk->feet, LV_OPA_COVER);
+            break;
+        case PET_SP_FOX:
+            blob(p, x * 60, 140, 66, 42, sk->feet, LV_OPA_COVER);
+            break;
+        default:
+            blob(p, x * 62, 138, 70, 40, sk->feet, LV_OPA_COVER);
+            break;
+        }
+    }
+}
+
+/* Markings painted on the body: rosettes, blaze, face disc, white cheeks. */
+static void draw_marks(const pen_t *p, const face_look_t *lk, const skin_t *sk)
+{
+    switch (lk->species) {
+    case PET_SP_LEOPARD: {
+        static const float R[][3] = { {-118, -40, 14}, {122, -30, 13}, {-130, 52, 12}, {130, 62, 14},
+                                      {-98, 112, 10}, {100, 114, 11}, {-60, -96, 9}, {62, -98, 9} };
+        for (size_t i = 0; i < sizeof(R) / sizeof(R[0]); i++)
+            arc(p, R[i][0], R[i][1], R[i][2], 30, 330, 6, sk->accent);
+        blob(p, -14, -104, 12, 12, sk->accent, LV_OPA_COVER);
+        blob(p, 14, -110, 10, 10, sk->accent, LV_OPA_COVER);
+        blob(p, 0, -90, 9, 9, sk->accent, LV_OPA_COVER);
+        break;
+    }
+    case PET_SP_FOAL:
+        blob(p, 0, -64, 34, 100, sk->accent, 230);
+        break;
+    case PET_SP_EAGLE:
+        blob(p, 0, 4, 238, 212, sk->muzzle, LV_OPA_COVER);
+        for (int sd = -1; sd <= 1; sd += 2)
+            for (int i = 0; i < 2; i++) arc(p, sd * (112 + i * 14), 76 + i * 22, 11, 20, 160, 5, sk->accent);
+        break;
+    case PET_SP_FOX:
+        blob(p, -62, 80, 150, 110, sk->accent, LV_OPA_COVER);
+        blob(p, 62, 80, 150, 110, sk->accent, LV_OPA_COVER);
+        break;
+    default:
+        break;
+    }
+}
+
+static void spikes(const pen_t *p, lv_color_t c, float lift)
+{
+    tri(p, -40, -118, -18, -178 + lift, 0, -120, c);
+    tri(p, -10, -122, 12, -192 + lift, 30, -122, c);
+    tri(p, 20, -120, 44, -168 + lift, 50, -112, c);
+}
+
+/* Top of the head: camel fluff, foal mane, eagle crest, rascal spikes. */
+static void draw_top(const pen_t *p, const face_look_t *lk, const skin_t *sk, bool rascal, bool listening)
+{
+    switch (lk->species) {
+    case PET_SP_FOAL:
+        if (rascal) {
+            spikes(p, sk->tuft, 0);
+        } else {
+            blob(p, -30, -130, 62, 50, sk->tuft, LV_OPA_COVER);
+            blob(p, 6, -142, 62, 52, sk->tuft, LV_OPA_COVER);
+            blob(p, 40, -130, 56, 46, sk->tuft, LV_OPA_COVER);
+        }
+        tri(p, -22, -132, 26, -132, 2, -84, sk->tuft); /* forelock */
+        break;
+    case PET_SP_EAGLE:
+        spikes(p, sk->tuft, listening ? -24 : (rascal ? -14 : 0));
+        if (lk->legend) spikes(p, sk->feet, listening ? -6 : 18); /* flame core */
+        break;
+    case PET_SP_LEOPARD:
+    case PET_SP_FOX:
+        if (rascal) spikes(p, sk->tuft, 10);
+        break;
+    default:
+        if (rascal) {
+            spikes(p, sk->tuft, 0);
+        } else {
+            blob(p, -26, -128, 50, 44, sk->tuft, LV_OPA_COVER);
+            blob(p, 24, -128, 50, 44, sk->tuft, LV_OPA_COVER);
+            blob(p, 0, -146, 56, 50, sk->tuft, LV_OPA_COVER);
+        }
+        break;
+    }
+}
+
+/* Muzzle and nose. The eagle has a beak, drawn with the mouth. */
+static void draw_snout(const pen_t *p, const face_look_t *lk, const skin_t *sk)
+{
+    switch (lk->species) {
+    case PET_SP_FOAL:
+        blob(p, 0, 82, 198, 124, sk->muzzle, LV_OPA_COVER);
+        blob(p, -36, 62, 18, 22, sk->nostril, LV_OPA_COVER);
+        blob(p, 36, 62, 18, 22, sk->nostril, LV_OPA_COVER);
+        break;
+    case PET_SP_LEOPARD:
+        blob(p, -30, 74, 86, 62, sk->muzzle, LV_OPA_COVER);
+        blob(p, 30, 74, 86, 62, sk->muzzle, LV_OPA_COVER);
+        blob(p, 0, 100, 52, 30, sk->muzzle, LV_OPA_COVER);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            line(p, sd * 54, 70, sd * 134, 58, 3, sk->accent);
+            line(p, sd * 56, 84, sd * 136, 90, 3, sk->accent);
+        }
+        blob(p, 0, 46, 38, 14, sk->nostril, LV_OPA_COVER);
+        tri(p, -19, 46, 19, 46, 0, 64, sk->nostril);
+        break;
+    case PET_SP_EAGLE:
+        break;
+    case PET_SP_FOX:
+        blob(p, 0, 84, 150, 96, sk->muzzle, LV_OPA_COVER);
+        blob(p, 0, 54, 38, 28, sk->nostril, LV_OPA_COVER);
+        blob(p, -6, 49, 10, 7, C_WHITE, 160);
+        break;
+    default:
+        blob(p, 0, 76, 180, 112, sk->muzzle, LV_OPA_COVER);
+        line(p, -36, 48, -20, 58, 7, sk->nostril); /* camel nostrils: slanted slits */
+        line(p, 36, 48, 20, 58, 7, sk->nostril);
+        break;
+    }
+}
+
+/* Eagle: the beak opens instead of a mouth. */
+static void draw_beak(const pen_t *p, const face_t *f, const skin_t *sk, mouth_t m, bool talking)
+{
+    float open = 0;
+    if (talking) {
+        open = 0.5f + 0.5f * sinf((float)f->t / 65.0f) * sinf((float)f->t / 23.0f + 1.0f);
+    } else if (m == M_O || m == M_YAWN || m == M_GRIN || m == M_DROOL) {
+        open = m == M_YAWN ? 1.0f : 0.6f;
+    } else if (m == M_CHEW) {
+        open = ((f->t / 160) & 1) ? 0.6f : 0;
+    }
+    const lv_color_t dark = lv_color_darken(sk->nostril, 60);
+    if (open > 0.15f) blob(p, 0, 66 + 10 * open, 34, 10 + 22 * open, C_MOUTH, LV_OPA_COVER);
+    blob(p, 0, 72 + 22 * open, 36, 18, dark, LV_OPA_COVER);           /* lower beak */
+    blob(p, 0, 42, 60, 32, sk->nostril, LV_OPA_COVER);                 /* upper beak */
+    tri(p, -30, 44, 30, 44, 0, 78, sk->nostril);
+    blob(p, 0, 74, 12, 12, dark, LV_OPA_COVER);                        /* hooked tip */
+    blob(p, -12, 36, 14, 8, C_WHITE, 120);
+}
+
 static void draw_cb(lv_event_t *e)
 {
     lv_obj_t *obj = lv_event_get_target(e);
@@ -475,7 +781,7 @@ static void draw_cb(lv_event_t *e)
 
     const pet_face_t ex = current_expr(f);
     const expr_style_t *st = &STYLES[ex];
-    const skin_t sk = skin_for(f->look.form);
+    const skin_t sk = skin_for(&f->look);
     const bool rascal = f->look.form == PET_FORM_RASCAL;
     const bool sleeping = ex == PET_FACE_SLEEPING;
 
@@ -508,41 +814,21 @@ static void draw_cb(lv_event_t *e)
     /* keep the feet on the floor while squashing: anchor at y = 150 */
     p.oy = world.oy + (150 * base_k * sc - 150 * p.ky) + (hop + 18 * (1 - sc)) * base_k;
 
-    if (f->look.form == PET_FORM_STAR) blob(&p, 0, 0, 360, 330, lv_color_hex(0xFFD54A), 40);   /* glow */
-
-    /* ears (behind the head) */
-    float ear_y = f->listening ? -132 : -100;
-    float ear_tilt = f->listening ? 0 : 10;
-    blob(&p, -118, ear_y + ear_tilt, 64, 86, sk.ear, LV_OPA_COVER);
-    blob(&p, 118, ear_y + ear_tilt, 64, 86, sk.ear, LV_OPA_COVER);
-    blob(&p, -118, ear_y + ear_tilt + 6, 34, 52, sk.ear_in, LV_OPA_COVER);
-    blob(&p, 118, ear_y + ear_tilt + 6, 34, 52, sk.ear_in, LV_OPA_COVER);
-
-    /* feet */
-    blob(&p, -62, 138, 70, 40, sk.feet, LV_OPA_COVER);
-    blob(&p, 62, 138, 70, 40, sk.feet, LV_OPA_COVER);
+    const bool happy_move = st->hop || f->listening;
+    const float wag = sleeping ? 0 : sinf(t / (happy_move ? 140.0f : 420.0f));
+    const float flap = sleeping ? 0 : (happy_move ? fabsf(sinf(t / 150.0f)) : 0.3f + 0.3f * sinf(t / 700.0f));
+    draw_back(&p, &f->look, &sk, wag, flap);
+    draw_ears(&p, &f->look, &sk, f->listening);
+    draw_feet(&p, &f->look, &sk);
 
     /* head + body: one round fluffy shape */
     blob2(&p, 0, 8, 300, 276, sk.body_top, sk.body_bot, LV_OPA_COVER);
     blob(&p, -70, -78, 90, 50, C_WHITE, 45);   /* soft top-left shine */
-
-    /* tuft of fuzz on top */
-    if (rascal) {
-        tri(&p, -40, -118, -18, -178, 0, -120, sk.tuft);
-        tri(&p, -10, -122, 12, -192, 30, -122, sk.tuft);
-        tri(&p, 20, -120, 44, -168, 50, -112, sk.tuft);
-    } else {
-        blob(&p, -26, -128, 50, 44, sk.tuft, LV_OPA_COVER);
-        blob(&p, 24, -128, 50, 44, sk.tuft, LV_OPA_COVER);
-        blob(&p, 0, -146, 56, 50, sk.tuft, LV_OPA_COVER);
-    }
-    if (f->look.form == PET_FORM_STAR) glyph(&p, 0, -96, ICON_STAR, &font_bota_32, lv_color_hex(0xFFF6C2), 255);
-
-    /* muzzle */
-    blob(&p, 0, 76, 180, 112, sk.muzzle, LV_OPA_COVER);
-    /* camel nostrils: slanted slits */
-    line(&p, -36, 48, -20, 58, 7, sk.nostril);
-    line(&p, 36, 48, 20, 58, 7, sk.nostril);
+    draw_marks(&p, &f->look, &sk);
+    draw_top(&p, &f->look, &sk, rascal, f->listening);
+    if (f->look.form == PET_FORM_STAR || f->look.legend)
+        glyph(&p, 0, -96, ICON_STAR, &font_bota_32, f->look.legend ? sk.glow : lv_color_hex(0xFFF6C2), 255);
+    draw_snout(&p, &f->look, &sk);
 
     /* cheeks */
     if (st->green) {
@@ -569,7 +855,8 @@ static void draw_cb(lv_event_t *e)
     mouth_t m = st->mouth;
     if (f->listening) m = M_O;
     if (f->yawn_until && f->t < f->yawn_until) m = M_YAWN;
-    draw_mouth(&p, f, m, f->talking && !sleeping);
+    if (f->look.species == PET_SP_EAGLE) draw_beak(&p, f, &sk, m, f->talking && !sleeping);
+    else draw_mouth(&p, f, m, f->talking && !sleeping);
 
     draw_fx(&world, f);
 }
@@ -651,6 +938,10 @@ static void tick_cb(lv_timer_t *tm)
         spawn(f, FX_ZZZ, 70, -120);
         f->next_zzz = f->t + 1300;
     }
+    if (f->look.legend && f->look.stage != PET_STAGE_EGG && !f->look.lights_off && f->t >= f->next_sparkle) {
+        spawn(f, FX_SPARKLE, frand(f, -170, 170), frand(f, -150, 60));
+        f->next_sparkle = f->t + 700 + rnd(f) % 900;
+    }
     if (ex == PET_FACE_SLEEPY && f->t >= f->next_yawn) {
         f->yawn_until = f->t + 1400;
         f->next_yawn = f->t + 7000 + rnd(f) % 6000;
@@ -708,6 +999,25 @@ lv_obj_t *face_create(lv_obj_t *parent, int32_t size)
     lv_obj_add_event_cb(obj, delete_cb, LV_EVENT_DELETE, NULL);
     f->timer = lv_timer_create(tick_cb, TICK_MS, obj);
     return obj;
+}
+
+void face_look_from_pet(face_look_t *look, const pet_t *p, int64_t now)
+{
+    memset(look, 0, sizeof(*look));
+    look->stage = pet_stage(p);
+    look->form = (pet_form_t)p->form;
+    look->rest = pet_face(p);
+    look->poop = p->poop;
+    look->species = (pet_species_t)p->species;
+    look->legend = p->legend;
+    if (pet_is_egg(p)) {
+        look->egg_lean = pet_egg_leaning(p);
+        int64_t total = pet_hatch_at(p) - p->created_at;
+        int64_t done = now - p->created_at;
+        look->hatch = total > 0 ? (float)done / (float)total : 1.0f;
+        if (look->hatch > 1) look->hatch = 1;
+        if (look->hatch < 0) look->hatch = 0;
+    }
 }
 
 void face_set_look(lv_obj_t *obj, const face_look_t *look)

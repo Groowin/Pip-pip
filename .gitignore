@@ -1,0 +1,17 @@
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/main/secrets.h
+sim/build/
+sim/out/
+tests/test_pet
+tests/test_motion
+tests/test_sfx
+bridge/.venv/
+bridge/cache/
+bridge/models/
+bridge/turns.jsonl
+.env
+__pycache__/
+*.pyc

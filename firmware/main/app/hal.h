@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+// What the app (UI + pet logic) needs from the board. The device implements it in hw/hal_device.c,
+// the PC simulator in sim/hal_sim.c. Every function here is called from the LVGL task only and must
+// not block for long.
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <time.h>
+
+#include "sfx.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- time ---- */
+int64_t  hal_now(void);                       /* epoch seconds (UTC) */
+uint32_t hal_millis(void);                    /* monotonic ms */
+bool     hal_time_valid(void);                /* RTC or SNTP has a real date */
+void     hal_local_time(struct tm *out);      /* owner's local time (timezone from settings) */
+void     hal_set_utc_offset_min(int minutes); /* from settings */
+
+/* ---- sound ---- */
+void hal_sfx(sfx_id_t id);                    /* fire and forget, mixes over nothing (one at a time) */
+void hal_set_volume(int percent);             /* 0..100 */
+bool hal_audio_busy(void);                    /* sfx or voice still playing */
+
+/* ---- display / power ---- */
+void hal_set_brightness(int percent);         /* 0..100, 0 = panel off */
+int  hal_battery_percent(void);               /* -1 when unknown / no battery */
+bool hal_charging(void);
+bool hal_usb_power(void);
+
+/* ---- motion ---- */
+void hal_tilt(float *x, float *y);            /* -1..1 for tilt games */
+
+/* ---- storage (small blobs in NVS) ---- */
+bool hal_store_load(const char *key, void *buf, size_t len);
+bool hal_store_save(const char *key, const void *buf, size_t len);
+void hal_store_erase(const char *key);
+
+/* ---- network / AI helper ---- */
+typedef enum {
+    HAL_NET_OFF = 0,         /* no Wi-Fi configured */
+    HAL_NET_CONNECTING,
+    HAL_NET_ONLINE,          /* Wi-Fi up, bridge not checked yet or unreachable */
+    HAL_NET_AI_READY,        /* bridge answered /health */
+} hal_net_state_t;
+
+hal_net_state_t hal_net_state(void);
+const char     *hal_net_ip(void);
+
+/* Push-to-talk: start recording from the microphones; stop sends the clip with the pet's state
+ * (JSON) to the bridge. The reply arrives later through hal_ai_poll(). */
+bool hal_ai_listen_start(void);
+void hal_ai_listen_stop(const char *state_json);
+float hal_mic_level(void);                    /* 0..1 recent loudness, for the listening animation */
+
+/* Ask the bridge to react to an event (hatched, evolved, morning, shake ...). Non-blocking. */
+bool hal_ai_event(const char *event, const char *state_json);
+
+typedef enum {
+    HAL_AI_NONE = 0,
+    HAL_AI_THINKING,     /* request in flight */
+    HAL_AI_REPLY,        /* text + face + optional action; audio is playing (or none) */
+    HAL_AI_ERROR,
+} hal_ai_kind_t;
+
+typedef struct {
+    hal_ai_kind_t kind;
+    char face[16];       /* pet_face_name() value */
+    char text[256];      /* what Bota says (shown as subtitle) */
+    char heard[160];     /* what the bridge understood the owner said */
+    char action[64];     /* e.g. "timer:300", "alarm:07:30", "remind:water:60", "" */
+} hal_ai_msg_t;
+
+/* Returns true and fills msg when there is a new message for the UI. */
+bool hal_ai_poll(hal_ai_msg_t *msg);
+
+/* ---- misc ---- */
+uint32_t hal_random(void);
+void     hal_restart(void);
+const char *hal_version(void);
+
+#ifdef __cplusplus
+}
+#endif

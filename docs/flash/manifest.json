@@ -1,0 +1,11 @@
+{
+  "name": "Бота және дала достары",
+  "version": "1.1.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [{ "path": "bota-1.1.0-offline-merged.bin", "offset": 0 }]
+    }
+  ]
+}

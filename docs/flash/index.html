@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бота 1.1.0: прошивка орнату</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root { color-scheme: dark; --bg: #100e16; --card: #1b1824; --text: #f3f0fa; --muted: #a9a3bd;
+          --gold: #ffd678; --mint: #78c8aa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { margin: 0 0 6px; font-size: 34px; color: var(--gold); }
+  .sub { margin: 0 0 28px; color: var(--muted); }
+  .card { background: var(--card); border-radius: 18px; padding: 24px; margin-bottom: 20px; }
+  ol { margin: 0; padding-left: 22px; }
+  li { margin: 6px 0; }
+  esp-web-install-button button {
+    font: 700 19px system-ui, sans-serif; color: #1a1208; background: var(--gold);
+    border: 0; border-radius: 999px; padding: 14px 34px; cursor: pointer; }
+  .warn { color: var(--muted); font-size: 15px; }
+  img { width: 100%; border-radius: 14px; display: block; }
+  code { background: #2a2636; padding: 1px 6px; border-radius: 6px; }
+  a { color: var(--mint); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Бота және дала достары</h1>
+  <p class="sub">Waveshare ESP32-S3-Touch-AMOLED-1.75C үшін тамагочи-көмекші · нұсқа 1.1.0 (офлайн)</p>
+
+  <div class="card">
+    <ol>
+      <li>Құрылғыны ноутбукқа <b>Type-C</b> кабелімен жалға (зарядтайтын емес, деректер өтетін кабель).</li>
+      <li>Төмендегі батырманы бас та, тізімнен портты таңда (<code>USB JTAG/serial</code> немесе <code>ESP32-S3</code>).</li>
+      <li>«Install» бас. 1–2 минут күт, құрылғы өзі қайта қосылады.</li>
+    </ol>
+    <p style="margin:22px 0 8px">
+      <esp-web-install-button manifest="manifest.json">
+        <button slot="activate">Құрылғыға орнату</button>
+        <span slot="unsupported">Бұл браузер USB-мен жұмыс істемейді. Ноутбукта <b>Chrome</b> немесе <b>Edge</b> ашыңыз.</span>
+        <span slot="not-allowed">Бет HTTPS арқылы ашылуы керек.</span>
+      </esp-web-install-button>
+    </p>
+    <p class="warn">Порт көрінбесе: BOOT батырмасын басып тұрып, кабельді қайта жалға, сосын батырманы жібер.
+      Орнату құрылғыдағы ескі деректерді өшіреді.</p>
+  </div>
+
+  <div class="card">
+    <p style="margin-top:0">Бұл нұсқа интернетсіз жұмыс істейді. Wi-Fi мен сөйлесетін AI керек болса,
+      <a href="https://github.com/Groowin/Pip-pip#readme">README</a> бойынша өзіңіз құрастырыңыз.</p>
+    <img src="friends.png" alt="Дала достары: бес түр">
+  </div>
+</main>
+</body>
+</html>

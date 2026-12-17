@@ -100,6 +100,10 @@ idf.py -p PORT flash monitor
 `PORT` орнына платаның портын жазыңыз: Windows-та `COM5`, Linux-та `/dev/ttyACM0`, macOS-та `/dev/cu.usbmodem…`.
 Тәуелділіктерді (Waveshare BSP, LVGL) ESP-IDF өзі жүктейді.
 
+**Ең оңай жол: браузерден.** Құрылғыны Type-C арқылы жалғап, Chrome не Edge-те
+[groowin.github.io/Pip-pip/flash](https://groowin.github.io/Pip-pip/flash/) бетін ашыңыз да, «Құрылғыға орнату» батырмасын басыңыз.
+Файлдың өзі: [`docs/flash/bota-1.1.0-offline-merged.bin`](https://github.com/Groowin/Pip-pip/raw/main/docs/flash/bota-1.1.0-offline-merged.bin).
+
 **ESP-IDF орнатпай жүктеу.** Біріктірілген бинарь керек: оны `idf.py merge-bin` командасы жасайды, немесе дайын `bota-…-merged.bin` файлын қолданыңыз.
 
 1. Chrome немесе Edge браузерінде [ESP Tool](https://espressif.github.io/esptool-js/) бетін ашыңыз.

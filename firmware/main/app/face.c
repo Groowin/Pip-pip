@@ -132,7 +132,7 @@ static void base_skin(skin_t *s, pet_species_t sp, pet_form_t form)
     }
 }
 
-/* Legendary forms: Ақ Бота, Тұлпар, Ақ барыс, Самұрық, Күміс түлкі. */
+/* Legendary forms: Мейір жұлдызы, Найзағай, Ақ қар, Күн көзі, Күміс ұшқын (robot drawing: Task 6). */
 static void legend_skin(skin_t *s, pet_species_t sp)
 {
     switch (sp) {

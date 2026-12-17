@@ -285,8 +285,9 @@ static void test_egg_secret_decides_species(void)
     pet_egg_mark(&p, PET_MARK_ROCK);
     CHECK(pet_egg_leaning(&p) == PET_SP_FOAL);
     pet_tick(&p, T0 + 120, 12);
-    CHECK(p.species == PET_SP_FOAL && strcmp(p.name, "Құлыншақ") == 0);
-    CHECK(strcmp(pet_title_kk(&p), "Құлын") == 0);
+    CHECK(p.species == PET_SP_FOAL && strcmp(p.name, "Джой") == 0);   /* hatching no longer renames */
+    CHECK(strcmp(pet_title_kk(&p), "Бөпе-бот") == 0);
+    CHECK(strcmp(pet_species_name_kk(PET_SP_FOAL), "Жүйрік") == 0);
     pet_egg_mark(&p, PET_MARK_SHAKE);                 /* hatched: marks no longer count */
     CHECK(p.egg_marks[PET_MARK_SHAKE] == 0);
 
@@ -301,7 +302,8 @@ static void test_egg_secret_decides_species(void)
     pet_egg_mark(&p, PET_MARK_SHAKE);
     CHECK(pet_egg_leaning(&p) == PET_SP_FOX);
     pet_tick(&p, T0 + 120, 12);
-    CHECK(strlen(p.name) < PET_NAME_LEN && strcmp(p.name, "Түлкішек") == 0);
+    CHECK(strlen(p.name) < PET_NAME_LEN && strcmp(p.name, "Джой") == 0);
+    CHECK(strcmp(pet_title_kk(&p), "Бөпе-бот") == 0);
 }
 
 static void test_species_traits(void)
@@ -327,6 +329,35 @@ static void test_species_traits(void)
     CHECK(f.health == PET_STAT_MAX);                  /* fox: 5 snacks are fine */
 }
 
+static void test_robot_names(void)
+{
+    pet_t p;
+    pet_init(&p, T0, 1);
+    CHECK(strcmp(p.name, "Джой") == 0);
+    CHECK(strcmp(pet_title_kk(&p), "Қорап") == 0);
+    static const char *const PERS[PET_SP_COUNT] = { "Мейірімді", "Жүйрік", "Сабырлы", "Батыл", "Қу" };
+    static const char *const LEG[PET_SP_COUNT] = { "Мейір жұлдызы", "Найзағай", "Ақ қар", "Күн көзі", "Күміс ұшқын" };
+    static const char *const STAGE[PET_STAGE_COUNT] = { "Қорап", "Бөпе-бот", "Кіші бот", "Жас бот", "Джой" };
+    for (int sp = 0; sp < PET_SP_COUNT; sp++) {
+        CHECK(strcmp(pet_species_name_kk((pet_species_t)sp), PERS[sp]) == 0);
+        CHECK(strcmp(pet_legend_name_kk((pet_species_t)sp), LEG[sp]) == 0);
+        p.species = (uint8_t)sp;
+        p.legend = false;
+        for (int st = 0; st < PET_STAGE_COUNT; st++) {
+            p.stage = (uint8_t)st;
+            CHECK(strcmp(pet_title_kk(&p), STAGE[st]) == 0);
+        }
+    }
+    /* saves from 1.0/1.1 carry an animal default name: it becomes Джой; anything else stays */
+    static const char *const OLD[] = { "Бота", "Құлыншақ", "Барысжан", "Қыран", "Түлкішек" };
+    for (int i = 0; i < 5; i++) {
+        snprintf(p.name, PET_NAME_LEN, "%s", OLD[i]);
+        CHECK(pet_rename_default(&p) && strcmp(p.name, "Джой") == 0);
+    }
+    snprintf(p.name, PET_NAME_LEN, "Алмас");
+    CHECK(!pet_rename_default(&p) && strcmp(p.name, "Алмас") == 0);
+}
+
 static void test_legends(void)
 {
     pet_t p = hatched();
@@ -336,7 +367,7 @@ static void test_legends(void)
     p.born_at -= 8 * 86400;
     pet_tick(&p, T0 + 200, 12);
     CHECK(p.stage == PET_STAGE_ADULT && p.legend);
-    CHECK(strcmp(pet_title_kk(&p), "Тұлпар") == 0);
+    CHECK(strcmp(pet_title_kk(&p), "Найзағай") == 0);
 
     pet_t e = hatched();
     e.species = PET_SP_EAGLE;
@@ -344,10 +375,10 @@ static void test_legends(void)
     e.bond = 850;
     e.care_mistakes = 1;
     pet_tick(&e, T0 + 200, 12);
-    CHECK(!e.legend && strcmp(pet_title_kk(&e), "Бүркіт") == 0);
+    CHECK(!e.legend && strcmp(pet_title_kk(&e), "Джой") == 0);
     e.care_mistakes = 0;
     pet_tick(&e, T0 + 300, 12);
-    CHECK(e.legend && strcmp(pet_title_kk(&e), "Самұрық") == 0);
+    CHECK(e.legend && strcmp(pet_title_kk(&e), "Күн көзі") == 0);
     for (int s = 0; s < PET_SP_COUNT; s++) CHECK(pet_legend_hint_kk((pet_species_t)s)[0] != 0);
 }
 
@@ -400,6 +431,7 @@ int main(void)
     test_time_shift();
     test_egg_secret_decides_species();
     test_species_traits();
+    test_robot_names();
     test_legends();
     test_migrate_v3();
     printf("%d checks, %d failures\n", checks, failures);

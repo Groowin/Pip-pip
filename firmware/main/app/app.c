@@ -777,6 +777,7 @@ void app_init(void)
         else
             pet_init(&s_app.pet, now, hal_random());
     }
+    if (pet_rename_default(&s_app.pet)) s_app.dirty = true;   /* 1.0/1.1 animal name -> Джой */
     if (!hal_store_load("day", &s_app.today, sizeof(s_app.today))) memset(&s_app.today, 0, sizeof(s_app.today));
 
     /* Catch up on the time the device was off before the UI shows anything. */

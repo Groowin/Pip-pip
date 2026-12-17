@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Bota's free AI bridge. Runs on your PC / Raspberry Pi in the same Wi-Fi as the device.
+"""Joy's free AI bridge. Runs on your PC / Raspberry Pi in the same Wi-Fi as the device.
 
     pip install -r requirements.txt
     cp .env.example .env   # fill in PET_KEY and one free LLM option
     python server.py
 
-The device POSTs the owner's voice (PCM 16 kHz) to /talk and gets back Bota's face, subtitle,
+The device POSTs the owner's voice (PCM 16 kHz) to /talk and gets back Joy's face, subtitle,
 an optional device action and the spoken reply as PCM. API keys never leave this computer."""
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ brain = Brain(cfg.llm_base_url, cfg.llm_api_key, cfg.llm_model, memory)
 weather = Weather(cfg.latitude, cfg.longitude, cfg.city)
 stt = make_stt(cfg)
 tts = make_tts(cfg)
-app = FastAPI(title="Bota bridge", docs_url=None, redoc_url=None)
+app = FastAPI(title="Joy bridge", docs_url=None, redoc_url=None)
 
 
 def check_key(request: Request) -> None:
@@ -121,7 +121,7 @@ async def event(request: Request, name: str):
 
 @app.get("/memory")
 async def get_memory(request: Request):
-    """What Bota remembers about you (for curiosity / cleanup)."""
+    """What Joy remembers about you (for curiosity / cleanup)."""
     check_key(request)
     return JSONResponse({"facts": memory.facts, "history": memory.history})
 
@@ -138,5 +138,5 @@ if __name__ == "__main__":
     if not cfg.pet_key:
         print("WARNING: PET_KEY is empty - anyone on your network can talk to the bridge.")
     if not brain.configured:
-        print("NOTE: no LLM configured - Bota answers with simple offline rules (timers, alarm, time, weather).")
+        print("NOTE: no LLM configured - Joy answers with simple offline rules (timers, alarm, time, weather).")
     uvicorn.run(app, host=cfg.host, port=cfg.port, log_level="warning")

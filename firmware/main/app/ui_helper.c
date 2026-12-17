@@ -405,12 +405,12 @@ void helper_open_reminders(void)
     for (int i = 0; i < 6; i++)
         if (GOALS[i] == s->step_goal) gi = i;
     row_dropdown(r, GOAL_OPTS, gi, remind_cb, 2);
-    lv_obj_t *h = ui_label(col, &font_bota_18, COL_MUTED, "Бота күндіз еске салады,\nтүнде мазаламайды.");
+    lv_obj_t *h = ui_label(col, &font_bota_18, COL_MUTED, "Джой күндіз еске салады,\nтүнде мазаламайды.");
     lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
 }
 
 /* ===================================== BREATHING ================================================== */
-/* 4 s in, 4 s hold, 6 s out, 4 rounds: Bota inflates and deflates with you. */
+/* 4 s in, 4 s hold, 6 s out, 4 rounds: Joy breathes with you. */
 static const uint32_t BREATH_MS[3] = { 4000, 4000, 6000 };
 
 static void breath_tick(lv_timer_t *t)
@@ -579,7 +579,7 @@ static void reset_confirm_cb(lv_event_t *e)
     lv_msgbox_close(mb);
     ui_close_sub_screen();
     ui_go_home();
-    ui_say("Жаңа жұмыртқа пайда болды!", 0);
+    ui_say("Жаңа қорап келді!", 0);
     ui_refresh();
 }
 
@@ -591,7 +591,7 @@ static void reset_cb(lv_event_t *e)
     lv_obj_set_style_bg_color(mb, COL_PANEL, 0);
     lv_obj_set_style_text_font(mb, &font_bota_18, 0);
     lv_msgbox_add_title(mb, "Жаңадан бастау?");
-    lv_msgbox_add_text(mb, "Бота жоғалады, орнына жаңа жұмыртқа келеді.");
+    lv_msgbox_add_text(mb, "Джой ұмытады, орнына жаңа қорап келеді.");
     lv_obj_t *ok = lv_msgbox_add_footer_button(mb, "Иә");
     lv_obj_add_event_cb(ok, reset_confirm_cb, LV_EVENT_CLICKED, mb);
     lv_msgbox_add_close_button(mb);

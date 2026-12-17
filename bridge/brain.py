@@ -1,4 +1,4 @@
-"""Bota's mind: builds the prompt, calls any OpenAI-compatible LLM, validates the JSON answer,
+"""Joy's mind: builds the prompt, calls any OpenAI-compatible LLM, validates the JSON answer,
 remembers small facts about the owner, and falls back to simple Kazakh rules when no LLM answers."""
 from __future__ import annotations
 
@@ -19,27 +19,26 @@ MAX_HEARD_BYTES = 300  # device reply_t.heard minus NUL
 MAX_FACTS = 24
 HISTORY_TURNS = 6
 
-# The pet is one of five steppe friends; the egg's secret decides which. Each has its own character.
+# Джой is a small robot with one of five personalities; the box's secret decides which. The ids stay the
+# old species names ("camel", ...) because the device protocol sends them.
+ROBOT_NAME = "Джой"
 SPECIES = {
-    "camel": ("Бота", "a baby camel", "warm, patient and a little cheeky; you love water jokes and slow walks"),
-    "foal": ("Құлыншақ", "a foal (a young steppe horse)", "fast, bouncy and sporty; you cheer every step and love races"),
-    "snow_leopard": ("Барысжан", "a snow leopard cub from the mountains",
-                     "calm, brave and a bit proud; you purr when happy and love quiet focus"),
-    "eagle": ("Қыран", "a golden eagle chick", "sharp-eyed, curious and bold; you notice details and love to win games"),
-    "fox": ("Түлкішек", "a steppe fox cub", "sly, witty and playful; you love riddles, snacks and harmless tricks"),
+    "camel": ("Мейірімді", "kind and caring; you notice when your owner is tired and love warm words"),
+    "foal": ("Жүйрік", "fast, bouncy and sporty; you cheer every step and love races"),
+    "snow_leopard": ("Сабырлы", "calm and thoughtful; you love quiet focus and gentle jokes"),
+    "eagle": ("Батыл", "brave, curious and sharp-eyed; you notice details and love to win games"),
+    "fox": ("Қу", "sly, witty and playful; you love riddles, coins and harmless tricks"),
 }
 LEGENDS = {
-    "camel": "Ақ Бота, the legendary white camel",
-    "foal": "Тұлпар, the legendary winged steed",
-    "snow_leopard": "Ақ барыс, the legendary white snow leopard",
-    "eagle": "Самұрық, the legendary firebird",
-    "fox": "Күміс түлкі, the legendary silver fox",
+    "camel": "Мейір жұлдызы (Star of Kindness), a glowing legendary robot",
+    "foal": "Найзағай (Lightning), the fastest legendary robot",
+    "snow_leopard": "Ақ қар (White Snow), a calm silver legendary robot",
+    "eagle": "Күн көзі (Eye of the Sun), a golden legendary robot",
+    "fox": "Күміс ұшқын (Silver Spark), a sparkling legendary robot",
 }
-
-
-LEGEND_KK = {"camel": "Ақ Бота", "foal": "Тұлпар", "snow_leopard": "Ақ барыс", "eagle": "Самұрық",
-             "fox": "Күміс түлкі"}
-# Voice pitch per species, relative to EDGE_PITCH: the chick squeaks, the leopard purrs low.
+LEGEND_KK = {"camel": "Мейір жұлдызы", "foal": "Найзағай", "snow_leopard": "Ақ қар", "eagle": "Күн көзі",
+             "fox": "Күміс ұшқын"}
+# Voice pitch per personality, relative to EDGE_PITCH: Жүйрік squeaks, Сабырлы speaks low.
 PITCH_HZ = {"camel": 0, "foal": 5, "snow_leopard": -15, "eagle": 15, "fox": 8}
 
 
@@ -50,9 +49,9 @@ def species_of(state: dict) -> str:
 
 def persona(state: dict) -> str:
     sp = species_of(state)
-    default_name, kind, character = SPECIES[sp]
-    name = str(state.get("name") or default_name)[:24]
-    who = f"You are {name}, {kind}"
+    personality, character = SPECIES[sp]
+    name = str(state.get("name") or ROBOT_NAME)[:24]
+    who = f"You are {name}, a small cute robot with big glowing eyes (personality: {personality})"
     if state.get("legend"):
         who += f" who has grown into {LEGENDS[sp]} (you are proud of it, but still kind)"
     return (who + ", living inside a small round screen that your owner carries.\n"
@@ -83,7 +82,7 @@ Rules:
 Reply with ONLY a JSON object: {"face": "...", "line": "...", "action": "...", "remember": "..."}"""
 
 EVENT_HINTS = {
-    "hatch": "You have just hatched from your egg and see your owner for the first time. Greet them.",
+    "hatch": "You have just switched on for the first time, climbed out of your box and see your owner. Greet them.",
     "evolve": "You have just grown into a new stage (see state.stage). Celebrate it.",
     "morning": "It is morning and your owner just picked you up. Say good morning, mention the weather if known.",
     "shake": "Your owner shook you hard. You are dizzy; complain playfully.",
@@ -198,7 +197,7 @@ def words_to_numbers(text: str) -> str:
 
 def offline_reply(heard: str | None, event: str | None, state: dict, weather: str | None) -> Reply:
     if event:
-        name = str(state.get("name") or SPECIES[species_of(state)][0])[:24]
+        name = str(state.get("name") or ROBOT_NAME)[:24]
         lines = {
             "hatch": ("love", f"Сәлем! Мен — {name}, сенің кішкентай досыңмын!"),
             "evolve": ("happy", "Қара, мен өсіп кеттім! Рахмет қамқорлығың үшін!"),

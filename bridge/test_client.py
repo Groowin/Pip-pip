@@ -5,7 +5,7 @@
     python test_client.py --text "5 минутқа таймер қой"  # needs BRIDGE_TEST=1 on the server
     python test_client.py --event hatch
 
-Saves Bota's voice to reply.wav and prints the face, subtitle and action."""
+Saves Joy's voice to reply.wav and prints the face, subtitle and action."""
 from __future__ import annotations
 
 import argparse
@@ -19,7 +19,7 @@ import numpy as np
 from config import Config
 from voice import RATE, float_to_pcm, pcm_to_float, resample, wav_bytes
 
-STATE = {"name": "Бота", "stage": "Бота", "fullness": 70, "fun": 60, "energy": 80, "hygiene": 90,
+STATE = {"name": "Джой", "stage": "Кіші бот", "fullness": 70, "fun": 60, "energy": 80, "hygiene": 90,
          "health": 100, "bond": 50, "asleep": False, "time": "10:30", "timer_left": -1, "lang": "kk"}
 
 

@@ -109,17 +109,17 @@ def test_weather_text():
 
 def test_species_persona():
     assert species_of({}) == "camel" and species_of({"species": "dragon"}) == "camel"
-    p = persona({"name": "Түлкішек", "species": "fox"})
-    assert "Түлкішек" in p and "fox" in p and "legendary" not in p
-    p = persona({"name": "Қыран", "species": "eagle", "legend": True})
-    assert "Самұрық" in p
+    p = persona({"species": "fox"})
+    assert "Джой" in p and "robot" in p and "Қу" in p and "legendary" not in p
+    p = persona({"name": "Джой", "species": "eagle", "legend": True})
+    assert "Күн көзі" in p
 
 
 def test_species_events_offline():
-    r = offline_reply(None, "hatch", {"name": "Құлыншақ", "species": "foal"}, None)
-    assert "Құлыншақ" in r.line
-    r = offline_reply(None, "legend", {"name": "Барысжан", "species": "snow_leopard", "legend": True}, None)
-    assert "Ақ барыс" in r.line and r.face == "love"
+    r = offline_reply(None, "hatch", {"species": "foal"}, None)
+    assert "Джой" in r.line
+    r = offline_reply(None, "legend", {"name": "Джой", "species": "snow_leopard", "legend": True}, None)
+    assert "Ақ қар" in r.line and r.face == "love"
 
 
 def test_shifted_pitch():
@@ -132,7 +132,7 @@ def test_shifted_pitch():
 
 def test_prompt_uses_species(tmp_path):
     msgs = Brain("http://x", "", "m", Memory(tmp_path / "m.json")).build_messages(
-        None, "legend", {"name": "Қыран", "species": "eagle", "legend": True}, None)
+        None, "legend", {"name": "Джой", "species": "eagle", "legend": True}, None)
     sys_msg = msgs[0]["content"]
-    assert sys_msg.startswith("You are Қыран, a golden eagle chick") and "Самұрық" in sys_msg
+    assert sys_msg.startswith("You are Джой, a small cute robot") and "Күн көзі" in sys_msg
     assert "JSON" in sys_msg and msgs[-1]["content"].startswith("[event: legend]")

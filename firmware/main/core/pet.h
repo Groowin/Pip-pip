@@ -38,13 +38,14 @@ typedef enum {
     PET_FORM_COUNT,
 } pet_form_t;
 
-/* "Дала достары": who hatches depends on what the owner did with the egg (see pet_mark_t). */
+/* Joy's personality (enum names kept from the steppe-animal version: saves and the bridge use them).
+ * It depends on what the owner did with the box before it opened (see pet_mark_t). */
 typedef enum {
-    PET_SP_CAMEL = 0,    /* Бота: patient, gets hungry slower. Default when the egg was left alone */
-    PET_SP_FOAL,         /* Құлын: runner, steps count double. Egg was rocked (picked up, carried) */
-    PET_SP_LEOPARD,      /* Барыс: night hunter, tires slower. Egg was kept face-down in the dark */
-    PET_SP_EAGLE,        /* Қыран: sharp eyes, double coins from games. Egg was tapped */
-    PET_SP_FOX,          /* Түлкі: sly, more snacks without a tummy ache. Egg was shaken */
+    PET_SP_CAMEL = 0,    /* Мейірімді: patient, gets hungry slower. Default when the box was left alone */
+    PET_SP_FOAL,         /* Жүйрік: runner, steps count double. Box was rocked (picked up, carried) */
+    PET_SP_LEOPARD,      /* Сабырлы: calm, tires slower. Box was kept face-down in the dark */
+    PET_SP_EAGLE,        /* Батыл: brave, double coins from games. Box was tapped */
+    PET_SP_FOX,          /* Қу: sly, more snacks without a tummy ache. Box was shaken */
     PET_SP_COUNT,
 } pet_species_t;
 
@@ -178,7 +179,7 @@ int64_t     pet_hatch_at(const pet_t *p);
 
 const char *pet_face_name(pet_face_t f);
 bool        pet_face_from_name(const char *name, pet_face_t *out);
-const char *pet_stage_name_kk(pet_stage_t s);          /* camel names (Ботақан ... Түйе) */
+const char *pet_stage_name_kk(pet_stage_t s);          /* robot stages (Қорап ... Джой) */
 /* Species the egg leans to right now (what would hatch). */
 pet_species_t pet_egg_leaning(const pet_t *p);
 const char *pet_species_name_kk(pet_species_t s);
@@ -186,6 +187,9 @@ const char *pet_species_id(pet_species_t s);           /* "camel", "foal" ... fo
 /* Name for what the pet is now: species stage name, or its legend name. */
 const char *pet_title_kk(const pet_t *p);
 const char *pet_legend_name_kk(pet_species_t s);
+/* Saves from firmware 1.0/1.1 carry an animal default name ("Бота", ...): rename it to "Джой".
+ * Returns true when the name changed. */
+bool pet_rename_default(pet_t *p);
 /* How to reach the legendary form, one short Kazakh sentence. */
 const char *pet_legend_hint_kk(pet_species_t s);
 bool        pet_legend_ready(const pet_t *p);           /* adult and the condition is met */

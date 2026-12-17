@@ -72,7 +72,7 @@ class LocalWhisper:
     def _run(self, pcm: bytes) -> str:
         audio = normalize(pcm_to_float(pcm))
         segments, _ = self.model.transcribe(audio, language=self.language, beam_size=5, vad_filter=True,
-                                            initial_prompt="Сәлем, Бота! Таймер қой. Ауа райы қандай?")
+                                            initial_prompt="Hi Joy! Джой, таймер қой. Ауа райы қандай?")
         return " ".join(s.text.strip() for s in segments).strip()
 
     async def transcribe(self, pcm: bytes) -> str:

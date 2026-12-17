@@ -109,13 +109,13 @@ static int32_t pct_if(const pet_t *p, pet_species_t sp, int32_t v, int32_t pct)
     return p->species == sp ? v * pct / 100 : v;
 }
 
-static const char *const SPECIES_NAME[PET_SP_COUNT] = { "Бота", "Құлыншақ", "Барысжан", "Қыран", "Түлкішек" };
+#define ROBOT_NAME "Джой"
+/* default names of firmware 1.0/1.1 (one per species), renamed by pet_rename_default() */
+static const char *const OLD_DEFAULT_NAME[PET_SP_COUNT] = { "Бота", "Құлыншақ", "Барысжан", "Қыран", "Түлкішек" };
 
 static void hatch(pet_t *p, int64_t t)
 {
-    p->species = (uint8_t)pet_egg_leaning(p);
-    memset(p->name, 0, sizeof(p->name));
-    strncpy(p->name, SPECIES_NAME[p->species], PET_NAME_LEN - 1);
+    p->species = (uint8_t)pet_egg_leaning(p);   /* the box's secret decides the personality */
     p->stage = PET_STAGE_BABY;
     p->born_at = t;
     p->last_petted = t;
@@ -172,7 +172,7 @@ static void step(pet_t *p, int64_t t, int32_t dt, int hour)
     if (p->sick) dh -= HEALTH_DROP_SICK;
     if (dh == 0 && p->fullness > LOW) dh = HEALTH_REGEN;
     apply_rate(p, C_HEALTH, &p->health, dh, dt);
-    if (p->health < 1) p->health = 1;            /* Bota never dies: it waits for you, very weak */
+    if (p->health < 1) p->health = 1;            /* Joy never dies: it waits for you, very weak */
 
     if (t - p->last_petted > LONELY_AFTER_S) apply_rate(p, C_BOND, &p->bond, -BOND_DROP, dt);
 
@@ -205,7 +205,7 @@ static void step(pet_t *p, int64_t t, int32_t dt, int hour)
         else if (p->energy >= 900 && day && hour >= 9) wake_up(p);
     }
 
-    /* Neglect turns into a care mistake (shapes what Bota grows into). */
+    /* Neglect turns into a care mistake (shapes what Joy grows into). */
     if (urgent_need(p)) {
         p->neglect_s += (uint32_t)dt;
         if (p->neglect_s >= NEGLECT_LIMIT_S) {
@@ -225,7 +225,7 @@ void pet_init(pet_t *p, int64_t now, uint32_t seed)
 {
     memset(p, 0, sizeof(*p));
     p->version = PET_SAVE_VERSION;
-    strncpy(p->name, "Бота", PET_NAME_LEN - 1);
+    strncpy(p->name, ROBOT_NAME, PET_NAME_LEN - 1);
     p->created_at = now;
     p->last_tick = now;
     p->fullness = 800;
@@ -504,13 +504,13 @@ bool pet_face_from_name(const char *name, pet_face_t *out)
 
 const char *pet_stage_name_kk(pet_stage_t s)
 {
-    static const char *const N[PET_STAGE_COUNT] = { "Жұмыртқа", "Ботақан", "Бота", "Тайлақ", "Түйе" };
+    static const char *const N[PET_STAGE_COUNT] = { "Қорап", "Бөпе-бот", "Кіші бот", "Жас бот", "Джой" };
     return (unsigned)s < PET_STAGE_COUNT ? N[s] : "?";
 }
 
 const char *pet_species_name_kk(pet_species_t s)
 {
-    static const char *const N[PET_SP_COUNT] = { "Түйе", "Жылқы", "Барыс", "Бүркіт", "Түлкі" };
+    static const char *const N[PET_SP_COUNT] = { "Мейірімді", "Жүйрік", "Сабырлы", "Батыл", "Қу" };
     return (unsigned)s < PET_SP_COUNT ? N[s] : "?";
 }
 
@@ -522,18 +522,18 @@ const char *pet_species_id(pet_species_t s)
 
 const char *pet_legend_name_kk(pet_species_t s)
 {
-    static const char *const N[PET_SP_COUNT] = { "Ақ Бота", "Тұлпар", "Ақ барыс", "Самұрық", "Күміс түлкі" };
+    static const char *const N[PET_SP_COUNT] = { "Мейір жұлдызы", "Найзағай", "Ақ қар", "Күн көзі", "Күміс ұшқын" };
     return (unsigned)s < PET_SP_COUNT ? N[s] : "?";
 }
 
 const char *pet_legend_hint_kk(pet_species_t s)
 {
     static const char *const N[PET_SP_COUNT] = {
-        "Достығымыз 90%-ға жетсе, аз қателікпен, Ақ Ботаға айналамын!",
-        "Бірге 30 000 қадам жүрсек, қанатым шығып, Тұлпар боламын!",
-        "15 ойында жеңсек, Ақ барысқа айналамын!",
-        "Бір де бір қателіксіз бақсаң, Самұрық боламын!",
-        "150 тиын жинасақ, Күміс түлкіге айналамын!",
+        "Достығымыз 90%-ға жетсе, аз қателікпен, Мейір жұлдызы боламын!",
+        "Бірге 30 000 қадам жүрсек, Найзағайға айналамын!",
+        "15 ойында жеңсек, Ақ қар боламын!",
+        "Бір де бір қателіксіз бақсаң, Күн көзі боламын!",
+        "150 тиын жинасақ, Күміс ұшқынға айналамын!",
     };
     return (unsigned)s < PET_SP_COUNT ? N[s] : "";
 }
@@ -553,22 +553,28 @@ bool pet_legend_ready(const pet_t *p)
 
 const char *pet_title_kk(const pet_t *p)
 {
-    static const char *const N[PET_SP_COUNT][PET_STAGE_COUNT] = {
-        { "Жұмыртқа", "Ботақан", "Бота", "Тайлақ", "Түйе" },
-        { "Жұмыртқа", "Құлын", "Жабағы", "Тай", "Сәйгүлік" },
-        { "Жұмыртқа", "Күшік", "Барысжан", "Жас барыс", "Барыс" },
-        { "Жұмыртқа", "Балапан", "Түлек", "Қыран", "Бүркіт" },
-        { "Жұмыртқа", "Күшік", "Түлкішек", "Жас түлкі", "Түлкі" },
-    };
+    /* every personality grows through the same robot stages; only the legend differs */
     if (p->species >= PET_SP_COUNT || p->stage >= PET_STAGE_COUNT) return "?";
     if (p->legend) return pet_legend_name_kk((pet_species_t)p->species);
-    return N[p->species][p->stage];
+    return pet_stage_name_kk((pet_stage_t)p->stage);
 }
 
 const char *pet_form_name_kk(pet_form_t f)
 {
     static const char *const N[PET_FORM_COUNT] = { "", "Жұлдыз", "Классик", "Бұзық" };
     return (unsigned)f < PET_FORM_COUNT ? N[f] : "";
+}
+
+bool pet_rename_default(pet_t *p)
+{
+    for (int i = 0; i < PET_SP_COUNT; i++) {
+        if (strcmp(p->name, OLD_DEFAULT_NAME[i]) == 0) {
+            memset(p->name, 0, sizeof(p->name));
+            strncpy(p->name, ROBOT_NAME, PET_NAME_LEN - 1);
+            return true;
+        }
+    }
+    return false;
 }
 
 bool pet_validate(pet_t *p)

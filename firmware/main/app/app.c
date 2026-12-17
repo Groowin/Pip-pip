@@ -7,6 +7,7 @@
 
 #include "hal.h"
 #include "lines.h"
+#include "rules.h"
 #include "ui.h"
 
 #define SAVE_EVERY_S   30
@@ -368,8 +369,7 @@ void app_power_key(void)
     if (ui_screen_on()) {
         /* short press with the screen on: back home and screen off */
         ui_go_home();
-        hal_set_brightness(0);
-        face_set_paused(ui_face(), true);
+        ui_screen_off();
     } else {
         ui_wake_screen();
     }
@@ -433,11 +433,18 @@ int app_pomo_left(void)
     return left > 0 ? (int)left : 0;
 }
 
+static void alarm_stop(void)
+{
+    s_app.alarm_ringing = false;
+    s_app.alarm_started = 0;
+    hal_set_volume(s_app.set.sound ? s_app.set.volume : 0);
+    ui_alarm_overlay(false, NULL, NULL);
+}
+
 void app_alarm_dismiss(void)
 {
     if (!s_app.alarm_ringing) return;
-    s_app.alarm_ringing = false;
-    ui_alarm_overlay(false, NULL, NULL);
+    alarm_stop();
     ui_react(PET_FACE_HAPPY, 2000, SFX_WAKE);
     say(L_MORNING);
 }
@@ -451,13 +458,17 @@ size_t app_state_json(char *buf, size_t len)
     struct tm tm;
     hal_local_time(&tm);
     uint32_t needs = pet_needs(p);
+    char name[2 * sizeof(p->name)], owner[2 * sizeof(s_app.set.owner)];   /* typed by the owner: escape */
+    json_escape(name, sizeof(name), p->name);
+    json_escape(owner, sizeof(owner), s_app.set.owner);
+    if (!len) return 0;
     int n = snprintf(buf, len,
                      "{\"name\":\"%s\",\"owner\":\"%s\",\"species\":\"%s\",\"legend\":%s,\"stage\":\"%s\",\"form\":\"%s\",\"age_days\":%u,"
                      "\"level\":%u,\"fullness\":%d,\"fun\":%d,\"energy\":%d,\"hygiene\":%d,\"health\":%d,"
                      "\"bond\":%d,\"asleep\":%s,\"sick\":%s,\"poop\":%u,\"coins\":%u,\"steps_today\":%u,"
                      "\"needs\":%u,\"face\":\"%s\",\"time\":\"%02d:%02d\",\"weekday\":%d,"
                      "\"timer_left\":%d,\"alarm\":\"%s%02d:%02d\",\"lang\":\"kk\"}",
-                     p->name, s_app.set.owner, pet_species_id((pet_species_t)p->species), p->legend ? "true" : "false",
+                     name, owner, pet_species_id((pet_species_t)p->species), p->legend ? "true" : "false",
                      pet_title_kk(p), pet_form_name_kk((pet_form_t)p->form),
                      (unsigned)pet_age_days(p, hal_now()), (unsigned)pet_level(p), pet_percent(p->fullness),
                      pet_percent(p->fun), pet_percent(p->energy), pet_percent(p->hygiene), pet_percent(p->health),
@@ -465,7 +476,8 @@ size_t app_state_json(char *buf, size_t len)
                      (unsigned)p->coins, (unsigned)s_app.today.steps, (unsigned)needs, pet_face_name(pet_face(p)),
                      tm.tm_hour, tm.tm_min, tm.tm_wday, app_timer_left(), s_app.set.alarm_on ? "" : "off ",
                      s_app.set.alarm_h, s_app.set.alarm_m);
-    return n < 0 ? 0 : (size_t)n;
+    if (n < 0) return 0;
+    return (size_t)n < len ? (size_t)n : len - 1;   /* truncated: report what is in buf */
 }
 
 void app_listen_start(void)
@@ -628,6 +640,8 @@ static void check_clock_events(int64_t now)
         if (s_app.set.alarm_days & (1u << wd)) {
             s_app.alarm_fired_minute = epoch_min;
             s_app.alarm_ringing = true;
+            s_app.alarm_started = now;
+            hal_set_volume(alarm_volume(s_app.set.volume));   /* audible even with sounds off */
             ui_wake_screen();
             ui_alarm_overlay(true, "Оятқыш", line_pick(L_ALARM, hal_random()));
             hal_sfx(SFX_ALARM);
@@ -682,6 +696,7 @@ static void tick_1s(lv_timer_t *t)
     (void)t;
     const int64_t now = hal_now();
     uint32_t fresh = pet_tick(&s_app.pet, now, local_hour());
+    if (s_app.alarm_ringing && alarm_timed_out(s_app.alarm_started, now)) alarm_stop();   /* nobody answered */
 
     uint8_t stage = s_app.pet.stage;
     if (stage != s_app.last_stage) {
@@ -725,7 +740,7 @@ static void apply_time_jump(int64_t d)
 {
     pet_time_shift(&s_app.pet, d);
     int64_t *ts[] = {&s_app.timer_end, &s_app.pomo_end, &s_app.next_water, &s_app.next_stand,
-                     &s_app.last_save, &s_last_ai_event, &s_last_steps_at};
+                     &s_app.last_save, &s_last_ai_event, &s_last_steps_at, &s_app.alarm_started};
     for (size_t i = 0; i < sizeof(ts) / sizeof(ts[0]); i++)
         if (*ts[i]) *ts[i] += d;
     s_app.dirty = true;
@@ -736,7 +751,7 @@ static void tick_fast(lv_timer_t *t)
     (void)t;
     int64_t jump = hal_take_time_jump();
     if (jump) apply_time_jump(jump);
-    hal_ai_msg_t m;
+    static hal_ai_msg_t m;   /* ~800 bytes: keep it off the LVGL task stack */
     while (hal_ai_poll(&m)) handle_ai(&m);
     bool busy = hal_audio_busy();
     if (s_ai_talking && !busy) s_ai_talking = false;

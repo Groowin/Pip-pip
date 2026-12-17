@@ -56,8 +56,8 @@ typedef struct {
 
 typedef struct {
     char face[16];
-    char line[256];
-    char heard[160];
+    char line[HAL_AI_TEXT_MAX];
+    char heard[HAL_AI_HEARD_MAX];
     char action[64];
 } reply_t;
 
@@ -66,6 +66,7 @@ static char s_ip[16] = "";
 static QueueHandle_t s_queue;
 static TaskHandle_t s_task;
 static volatile bool s_busy;
+static volatile bool s_streaming;   /* upload done, only playing the reply: the owner may talk over it */
 static bool s_sntp_started;
 static int s_retry;
 static int64_t s_wall_base; /* wall clock minus uptime, to measure SNTP steps */
@@ -177,7 +178,7 @@ static bool check_health(void)
 /* Sends one request and streams the voice reply into the speaker. */
 static void do_request(net_req_t *q)
 {
-    reply_t r;
+    static reply_t r;   /* ~800 bytes: keep it off the net task stack (only this task uses it) */
     memset(&r, 0, sizeof(r));
     char path[64];
     if (q->kind == REQ_TALK) snprintf(path, sizeof(path), "/talk");
@@ -219,6 +220,7 @@ static void do_request(net_req_t *q)
     board_post_ai(HAL_AI_REPLY, r.face, r.line, r.heard, r.action);
     static uint8_t buf[2048];
     bool voice = false;
+    s_streaming = true;
     for (;;) {
         int n = esp_http_client_read(c, (char *)buf, sizeof(buf));
         if (n <= 0) break;
@@ -228,6 +230,7 @@ static void do_request(net_req_t *q)
         }
         if (audio_voice_push(buf, (size_t)n, 5000) < (size_t)n) break; /* interrupted (owner talks) */
     }
+    s_streaming = false;
     if (voice) audio_voice_end();
     esp_http_client_close(c);
     esp_http_client_cleanup(c);
@@ -292,6 +295,7 @@ bool net_event(const char *event, const char *state_json)
 }
 
 bool net_busy(void) { return s_busy; }
+bool net_streaming(void) { return s_streaming; }
 
 void net_init(void)
 {

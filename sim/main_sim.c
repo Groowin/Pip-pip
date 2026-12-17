@@ -93,6 +93,7 @@ void sim_shot(const char *name)
 void scene_faces(void);
 void scene_species(void);
 void scene_app(void);
+int scene_regress(void);
 
 int main(int argc, char **argv)
 {
@@ -112,6 +113,7 @@ int main(int argc, char **argv)
     if (!strcmp(scene, "faces") || !strcmp(scene, "all")) scene_faces();
     if (!strcmp(scene, "species") || !strcmp(scene, "all")) scene_species();
     if (!strcmp(scene, "app") || !strcmp(scene, "all")) scene_app();
+    if (!strcmp(scene, "regress")) return scene_regress();
     return 0;
 }
 

@@ -52,6 +52,7 @@ void ui_burst(face_fx_t fx, int count);
 void ui_sfx(sfx_id_t sfx);                       /* respects mute and quiet hours */
 
 void ui_wake_screen(void);
+void ui_screen_off(void);   /* dim to black and pause the face; the next touch or key wakes it */
 void ui_activity(void);                          /* resets the screen-off countdown */
 bool ui_screen_on(void);
 void ui_go_page(ui_page_t page, bool anim);

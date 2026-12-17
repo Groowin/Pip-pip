@@ -8,6 +8,7 @@
 #include "app.h"
 #include "hal.h"
 #include "icons.h"
+#include "rules.h"
 #include "ui.h"
 
 #define CX 233
@@ -46,7 +47,8 @@ static struct {
 
 static void game_deleted_cb(lv_event_t *e)
 {
-    (void)e;
+    /* a closed screen is deleted 260 ms later: by then G may belong to the next game already */
+    if (lv_event_get_target(e) != G.scr) return;
     if (G.timer) lv_timer_delete(G.timer);
     memset(&G, 0, sizeof(G));
 }
@@ -108,6 +110,7 @@ static lv_obj_t *mini_face(lv_obj_t *parent, int size)
 static lv_obj_t *game_screen(const char *title, lv_color_t col, int kind)
 {
     lv_obj_t *scr = ui_sub_screen(title, col);
+    if (G.timer) lv_timer_delete(G.timer);   /* the previous game's screen may still be alive */
     memset(&G, 0, sizeof(G));
     G.kind = kind;
     G.scr = scr;
@@ -172,9 +175,7 @@ static void catch_tick(lv_timer_t *t)
 
     if (G.t >= G.next_spawn) {
         catch_spawn();
-        uint32_t gap = 1100 - (uint32_t)(G.score * 25);
-        if (gap < 420) gap = 420;
-        G.next_spawn = G.t + gap;
+        G.next_spawn = G.t + catch_spawn_gap_ms(G.score);
     }
     for (int i = 0; i < MAX_ITEMS; i++) {
         item_t *it = &G.items[i];

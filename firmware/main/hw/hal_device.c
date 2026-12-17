@@ -12,6 +12,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/task.h"
 #include "hal.h"
 #include "nvs.h"
 
@@ -132,7 +133,8 @@ const char *hal_net_ip(void) { return net_ip(); }
 
 bool hal_ai_listen_start(void)
 {
-    if (net_busy()) return false;
+    /* talking over the reply is fine: the upload is done and audio_rec_start stops the voice */
+    if (net_busy() && !net_streaming()) return false;
     return audio_rec_start();
 }
 
@@ -140,6 +142,8 @@ void hal_ai_listen_stop(const char *state_json)
 {
     size_t n = 0;
     const int16_t *pcm = audio_rec_stop(&n);
+    /* the interrupted reply's stream winds down as soon as the voice stops; give it a moment */
+    for (int i = 0; i < 20 && net_busy(); i++) vTaskDelay(pdMS_TO_TICKS(50));
     if (n < MIN_CLIP || !net_talk(pcm, n, state_json)) board_post_ai(HAL_AI_ERROR, "", "", "", "");
 }
 

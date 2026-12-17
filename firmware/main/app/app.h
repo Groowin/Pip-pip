@@ -64,6 +64,7 @@ typedef struct {
     int32_t    bedtime_said_day;
     int32_t    alarm_fired_minute;  /* minute-of-epoch of the last alarm, to fire once */
     bool       alarm_ringing;
+    int64_t    alarm_started;       /* when it began ringing, to stop it after ALARM_MAX_RING_S */
     int32_t    greeted_day;
 
     /* AI */

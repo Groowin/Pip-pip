@@ -17,6 +17,7 @@ static lv_obj_t *s_bubble_lbl;
 static lv_timer_t *s_bubble_timer;
 static lv_obj_t *s_alarm;
 static lv_obj_t *s_toast;
+static lv_timer_t *s_toast_timer;  /* deletes s_toast; owned together with it */
 static lv_obj_t *s_sub;           /* current sub screen, NULL if none */
 static bool s_screen_on = true;
 static uint32_t s_last_activity;
@@ -138,7 +139,7 @@ void ui_wake_screen(void)
     hal_set_brightness(app()->set.brightness);
 }
 
-static void screen_off(void)
+void ui_screen_off(void)
 {
     if (!s_screen_on) return;
     s_screen_on = false;
@@ -200,13 +201,17 @@ void ui_say(const char *text, uint32_t ms)
 
 static void toast_del_cb(lv_timer_t *t)
 {
-    lv_obj_t *o = lv_timer_get_user_data(t);
-    if (o == s_toast) s_toast = NULL;
-    lv_obj_delete(o);
+    (void)t;
+    s_toast_timer = NULL;   /* one-shot: LVGL frees the timer after this call */
+    if (s_toast) lv_obj_delete(s_toast);
+    s_toast = NULL;
 }
 
 void ui_toast(const char *text)
 {
+    /* replace the toast and its timer together, so an old timer never deletes a freed toast */
+    if (s_toast_timer) lv_timer_delete(s_toast_timer);
+    s_toast_timer = NULL;
     if (s_toast) lv_obj_delete(s_toast);
     s_toast = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_toast);
@@ -227,8 +232,8 @@ void ui_toast(const char *text)
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(s_toast, LV_ALIGN_BOTTOM_MID, 0, -30);
     uint32_t ms = (uint32_t)(1600 + strlen(text) * 35);
-    lv_timer_t *t = lv_timer_create(toast_del_cb, ms > 5000 ? 5000 : ms, s_toast);
-    lv_timer_set_repeat_count(t, 1);
+    s_toast_timer = lv_timer_create(toast_del_cb, ms > 5000 ? 5000 : ms, NULL);
+    lv_timer_set_repeat_count(s_toast_timer, 1);
 }
 
 /* ---- reactions ---------------------------------------------------------------------------------- */
@@ -394,7 +399,7 @@ void ui_tick_1s(void)
 {
     uint8_t off = app()->set.screen_off_s;
     bool busy = app()->alarm_ringing || app()->listening || app()->thinking || hal_audio_busy();
-    if (off && s_screen_on && !busy && hal_millis() - s_last_activity > (uint32_t)off * 1000u) screen_off();
+    if (off && s_screen_on && !busy && hal_millis() - s_last_activity > (uint32_t)off * 1000u) ui_screen_off();
     if (s_screen_on) {
         page_home_tick();
         page_helper_tick();

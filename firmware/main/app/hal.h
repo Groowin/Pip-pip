@@ -70,11 +70,16 @@ typedef enum {
     HAL_AI_ERROR,
 } hal_ai_kind_t;
 
+/* UTF-8 bytes incl. NUL: the bridge caps the line at 400 bytes and heard at 300 (brain.py
+ * MAX_LINE_BYTES / MAX_HEARD_BYTES); Kazakh letters take 2 bytes each. */
+#define HAL_AI_TEXT_MAX  416
+#define HAL_AI_HEARD_MAX 320
+
 typedef struct {
     hal_ai_kind_t kind;
     char face[16];       /* pet_face_name() value */
-    char text[256];      /* what Bota says (shown as subtitle) */
-    char heard[160];     /* what the bridge understood the owner said */
+    char text[HAL_AI_TEXT_MAX];    /* what Bota says (shown as subtitle) */
+    char heard[HAL_AI_HEARD_MAX];  /* what the bridge understood the owner said */
     char action[64];     /* e.g. "timer:300", "alarm:07:30", "remind:water:60", "" */
 } hal_ai_msg_t;
 

@@ -14,11 +14,12 @@ import hmac
 import json
 import time
 
+import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from brain import PITCH_HZ, Brain, Memory, Reply, species_of
+from brain import MAX_HEARD_BYTES, PITCH_HZ, Brain, Memory, Reply, fit_bytes, species_of
 from config import Config
 from voice import RATE, make_stt, make_tts
 from weather import Weather
@@ -76,7 +77,7 @@ async def answer(kind: str, heard: str, event: str | None, state: dict, t0: floa
     headers = {
         "X-Face": rep.face,
         "X-Line-B64": b64(rep.line),
-        "X-Heard-B64": b64(heard[:150]),
+        "X-Heard-B64": b64(fit_bytes(heard[:150], MAX_HEARD_BYTES)),
         "X-Action": rep.action,
         "X-Sample-Rate": str(RATE),
     }
@@ -102,7 +103,11 @@ async def talk(request: Request):
     if cfg.test_mode and request.headers.get("x-test-text-b64"):
         heard = base64.b64decode(request.headers["x-test-text-b64"]).decode("utf-8", "replace")
     if not heard:
-        heard = await stt.transcribe(pcm) if len(pcm) >= RATE // 2 else ""
+        try:
+            heard = await stt.transcribe(pcm) if len(pcm) >= RATE // 2 else ""
+        except (httpx.HTTPError, OSError, ValueError) as e:
+            print(f"[stt] failed: {e!r}")  # answer with the offline "did not hear" line instead of HTTP 500
+            heard = ""
     return await answer("talk", heard, None, state, t0)
 
 

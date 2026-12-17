@@ -14,6 +14,8 @@ FACES = ("idle", "happy", "love", "surprised", "dizzy", "sad", "angry",
          "sleepy", "sleeping", "hungry", "sick", "eating")
 
 MAX_LINE = 220
+MAX_LINE_BYTES = 400   # device subtitle buffer (firmware net.c reply_t.line) minus NUL
+MAX_HEARD_BYTES = 300  # device reply_t.heard minus NUL
 MAX_FACTS = 24
 HISTORY_TURNS = 6
 
@@ -120,6 +122,14 @@ def valid_action(action: str) -> str:
     return ""
 
 
+def fit_bytes(text: str, max_bytes: int) -> str:
+    """Longest prefix of text whose UTF-8 form fits max_bytes (never cuts a letter in half)."""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max_bytes].decode("utf-8", "ignore")
+
+
 def clean_line(text: str) -> str:
     text = re.sub(r"[*_#`>\[\]]", "", text or "")          # markdown
     text = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF]", "", text)  # emoji (not in the device font)
@@ -128,6 +138,8 @@ def clean_line(text: str) -> str:
         cut = text[:MAX_LINE]
         end = max(cut.rfind("."), cut.rfind("!"), cut.rfind("?"))
         text = cut[: end + 1] if end > 60 else cut.rstrip() + "…"
+    if len(text.encode("utf-8")) > MAX_LINE_BYTES:  # Kazakh letters are 2 bytes, emoji-free text still
+        text = fit_bytes(text, MAX_LINE_BYTES - 3).rstrip() + "…"
     return text
 
 

@@ -54,11 +54,24 @@ void hal_local_time(struct tm *out)
 }
 void hal_set_utc_offset_min(int minutes) { s_utc_off_min = minutes; }
 
-void hal_sfx(sfx_id_t id) { (void)id; }
-void hal_set_volume(int percent) { (void)percent; }
+static int s_volume = 70, s_brightness = 80;
+static bool s_alarm_heard;
+/* like audio.c: a sound at volume 0 is silent */
+void hal_sfx(sfx_id_t id)
+{
+    if (id == SFX_ALARM && s_volume > 0) s_alarm_heard = true;
+}
+void hal_set_volume(int percent) { s_volume = percent; }
+int sim_brightness(void) { return s_brightness; }
+bool sim_take_alarm_heard(void)
+{
+    bool h = s_alarm_heard;
+    s_alarm_heard = false;
+    return h;
+}
 bool hal_audio_busy(void) { return false; }
 
-void hal_set_brightness(int percent) { (void)percent; }
+void hal_set_brightness(int percent) { s_brightness = percent; }
 int hal_battery_percent(void) { return s_battery; }
 bool hal_charging(void) { return s_charging; }
 bool hal_usb_power(void) { return s_charging; }

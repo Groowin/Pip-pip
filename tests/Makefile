@@ -9,15 +9,19 @@ test_pet: test_pet.c $(CORE)/pet.c $(CORE)/pet.h
 test_motion: test_motion.c $(CORE)/motion.c $(CORE)/motion.h
 	$(CC) $(CFLAGS) -o $@ test_motion.c $(CORE)/motion.c -lm
 
-run: test_pet test_motion test_sfx
+run: test_pet test_motion test_sfx test_rules
 	./test_pet
 	./test_motion
 	./test_sfx
+	./test_rules
 
 clean:
-	rm -f test_pet test_motion test_sfx
+	rm -f test_pet test_motion test_sfx test_rules
 
 .PHONY: all run clean
 
 test_sfx: test_sfx.c $(CORE)/sfx.c $(CORE)/sfx.h
 	$(CC) $(CFLAGS) -o $@ test_sfx.c $(CORE)/sfx.c
+
+test_rules: test_rules.c $(CORE)/rules.c $(CORE)/rules.h
+	$(CC) $(CFLAGS) -o $@ test_rules.c $(CORE)/rules.c

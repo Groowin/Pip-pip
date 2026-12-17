@@ -23,7 +23,8 @@ static lv_obj_t *s_helper_caps[6];
 
 static void sub_deleted_cb(lv_event_t *e)
 {
-    (void)e;
+    /* a closed screen is deleted 260 ms later: by then T may belong to the next tool already */
+    if (lv_event_get_target(e) != T.scr) return;
     if (T.anim) lv_timer_delete(T.anim);
     memset(&T, 0, sizeof(T));
 }
@@ -31,6 +32,7 @@ static void sub_deleted_cb(lv_event_t *e)
 static lv_obj_t *open_tool(const char *title, lv_color_t col, int kind)
 {
     lv_obj_t *scr = ui_sub_screen(title, col);
+    if (T.anim) lv_timer_delete(T.anim);   /* the previous tool's screen may still be alive */
     memset(&T, 0, sizeof(T));
     T.kind = kind;
     T.scr = scr;

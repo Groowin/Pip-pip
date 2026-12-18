@@ -104,6 +104,7 @@ void page_home_create(lv_obj_t *tile)
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_LONG_PRESSED_REPEAT, NULL);
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_remove_flag(H.face, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(H.face, ui_vgesture_cb, LV_EVENT_GESTURE, NULL);   /* a quick flick still opens the panels */
     ui_set_face(H.face);
 
     /* left gap between the rings: urgent badges */
@@ -221,7 +222,7 @@ void page_home_refresh(void)
     else lv_obj_add_flag(H.moon, LV_OBJ_FLAG_HIDDEN);
 
     face_look_t look;
-    face_look_from_pet(&look, p, hal_now());
+    face_look_from_pet(&look, p, hal_clock());
     look.lights_off = night;
     face_set_look(H.face, &look);
 
@@ -326,7 +327,7 @@ void page_stats_refresh(void)
     lv_bar_set_value(S.bar[0], pet_percent(p->health), LV_ANIM_OFF);
     lv_label_set_text_fmt(S.val[1], "%d%%", pet_percent(p->bond));
     lv_bar_set_value(S.bar[1], pet_percent(p->bond), LV_ANIM_OFF);
-    uint32_t days = pet_age_days(p, hal_now());
+    uint32_t days = pet_age_days(p, hal_clock());
     lv_label_set_text_fmt(S.val[2], "%u күн", (unsigned)days);
     lv_label_set_text_fmt(S.val[5], "%d%%", pet_percent(p->energy));
     lv_bar_set_value(S.bar[5], pet_percent(p->energy), LV_ANIM_OFF);

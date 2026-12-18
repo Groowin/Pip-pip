@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Эдит 1.4.0: прошивка орнату</title>
+<title>Эдит 1.5.0: прошивка орнату</title>
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 <style>
   :root { color-scheme: dark; --bg: #100e16; --card: #1b1824; --text: #f3f0fa; --muted: #a9a3bd;
@@ -24,12 +24,28 @@
   img { width: 100%; border-radius: 14px; display: block; }
   code { background: #2a2636; padding: 1px 6px; border-radius: 6px; }
   a { color: var(--mint); }
+  .form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-top: 16px; }
+  .form label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+  .form .wide { grid-column: 1 / -1; }
+  input { font: 16px system-ui, sans-serif; color: var(--text); background: #2a2636; border: 1px solid #3a3550;
+          border-radius: 10px; padding: 10px 12px; }
+  input:focus { outline: 2px solid var(--mint); border-color: transparent; }
+  details { grid-column: 1 / -1; color: var(--muted); }
+  details .form { margin-top: 10px; }
+  .btn { font: 700 17px system-ui, sans-serif; border: 0; border-radius: 999px; padding: 12px 26px;
+         cursor: pointer; color: #1a1208; background: var(--mint); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.alt { background: #3a3550; color: var(--text); }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
+  #status { min-height: 1.5em; margin: 14px 0 0; }
+  #status.ok { color: var(--mint); } #status.bad { color: #ff8f8f; }
+  @media (max-width: 560px) { .form { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <main>
   <h1>Эдит: қалтадағы робот-көмекші</h1>
-  <p class="sub">Waveshare ESP32-S3-Touch-AMOLED-1.75C үшін робот-көмекші · нұсқа 1.4.0</p>
+  <p class="sub">Waveshare ESP32-S3-Touch-AMOLED-1.75C үшін робот-көмекші · нұсқа 1.5.0</p>
 
   <div class="card">
     <ol>
@@ -48,12 +64,151 @@
       Орнату құрылғыдағы ескі деректерді өшіреді.</p>
   </div>
 
+  <div class="card" id="me">
+    <h2 style="margin:0 0 6px;color:var(--gold);font-size:24px">Эдитке өзің туралы айт</h2>
+    <p class="warn" style="margin:0">Орнатқаннан кейін (1.5.0 және жаңасы). Аты-жөнің, телефоның мен сілтемең
+      «Визитка» бетінде QR болып шығады; туған күніңде Эдит құттықтайды. Wi-Fi тек құрылғыда сақталады,
+      құпиясөз ешқайда қайтарылмайды. Алдымен жоғарыдағы орнату терезесін жап.</p>
+    <div class="row">
+      <button class="btn" id="connect">Эдитке қосылу</button>
+      <span class="warn" id="fw"></span>
+    </div>
+    <form class="form" id="pf" autocomplete="off">
+      <label>Аты-жөні<input name="owner" maxlength="23" placeholder="Алмас"></label>
+      <label>Телефон<input name="phone" maxlength="23" inputmode="tel" placeholder="+7 700 000 00 00"></label>
+      <label class="wide">Сілтеме (Instagram, сайт, портфолио)<input name="link" maxlength="95" inputmode="url" placeholder="https://"></label>
+      <label>Туған күн<input name="bday" type="date"></label>
+      <span></span>
+      <label>Wi-Fi аты<input name="ssid" maxlength="32"></label>
+      <label>Wi-Fi құпиясөзі<input name="pass" type="password" maxlength="63" placeholder="өзгертпеу үшін бос қалдыр"></label>
+      <details>
+        <summary>Қосымша: AI көпірі (README)</summary>
+        <div class="form">
+          <label class="wide">Көпір мекенжайы<input name="bridge" maxlength="95" inputmode="url" placeholder="http://192.168.1.10:8765"></label>
+          <label class="wide">Көпір кілті<input name="key" maxlength="47"></label>
+          <label class="wide" style="flex-direction:row;align-items:center;gap:8px">
+            <input type="checkbox" name="forget"> Wi-Fi құпиясөзін өшіру</label>
+        </div>
+      </details>
+    </form>
+    <div class="row"><button class="btn" id="save" disabled>Сақтау</button></div>
+    <p id="status" aria-live="polite"></p>
+  </div>
+
   <div class="card">
-    <p style="margin-top:0">Бұл нұсқада тамагочи, Android хабарламалары (Gadgetbridge, «Bangle.js Edith»)
-      және интернетсіз «Эдит» дауыс бұйрықтары (қазақша, орысша, ағылшынша) бар. Wi-Fi мен сөйлесетін AI керек болса,
+    <p style="margin-top:0">Бұл нұсқада тамагочи, Android хабарламалары мен күнтізбе (Gadgetbridge, «Bangle.js Edith»),
+      интернетсіз «Эдит» дауыс бұйрықтары (қазақша, орысша, ағылшынша), секундомер, күнтізбе және визитка бар. Wi-Fi мен сөйлесетін AI керек болса,
       <a href="https://github.com/Groowin/Pip-pip#readme">README</a> бойынша өзіңіз құрастырыңыз.</p>
     <img src="robot.png" alt="Эдиттің бес мінезі">
   </div>
 </main>
+<script>
+// Talks to Edith over USB (Web Serial): "EDITH ?" reads the profile, "EDITH {json}" saves it.
+// Nothing leaves this page: no server, no analytics.
+const $ = (id) => document.getElementById(id);
+const form = $('pf');
+const ERR = {
+  owner: 'Аты-жөнінде басқару таңбасы болмасын.',
+  phone: 'Телефонда тек цифр, +, -, (, ) және бос орын болсын.',
+  link: 'Сілтеме http:// немесе https:// деп басталсын, бос орынсыз.',
+  bday: 'Туған күн дұрыс емес.',
+  ssid: 'Wi-Fi аты 32 байттан аспасын.',
+  pass: 'Wi-Fi құпиясөзі 8–63 латын таңба болсын.',
+  bridge: 'Көпір мекенжайы http:// немесе https:// деп басталсын.',
+  key: 'Көпір кілтінде бос орын мен кириллица болмасын.',
+  json: 'Жол бүлініп жетті. Қайта көр.',
+};
+let port = null, reader = null, writer = null, waiters = [];
+
+function status(text, cls = '') { const s = $('status'); s.textContent = text; s.className = cls; }
+
+async function readLoop() {
+  const dec = new TextDecoderStream();
+  port.readable.pipeTo(dec.writable).catch(() => {});
+  reader = dec.readable.getReader();
+  let buf = '';
+  for (;;) {
+    let r;
+    try { r = await reader.read(); } catch (e) { break; }
+    if (r.done) break;
+    buf += r.value;
+    let i;
+    while ((i = buf.search(/\r?\n/)) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1).replace(/^\n/, '');
+      const m = line.match(/EDITH (\{.*\}|OK|ERR \S+)$/);
+      if (m) waiters.splice(0).forEach((w) => w(m[1]));
+    }
+    if (buf.length > 4096) buf = '';
+  }
+}
+
+function send(line) { return writer.write(new TextEncoder().encode(line + '\n')); }
+function nextReply(ms) {
+  return new Promise((res) => {
+    const t = setTimeout(() => { waiters = waiters.filter((w) => w !== f); res(null); }, ms);
+    const f = (v) => { clearTimeout(t); res(v); };
+    waiters.push(f);
+  });
+}
+
+function fill(p) {
+  for (const k of ['owner', 'phone', 'link', 'ssid', 'bridge', 'key']) form.elements[k].value = p[k] || '';
+  form.elements.bday.value = p.bday ? '2000-' + p.bday : '';
+  form.elements.pass.value = '';
+  form.elements.pass.placeholder = p.pass ? 'сақталған; өзгертпеу үшін бос қалдыр' : 'жоқ';
+  $('fw').textContent = p.fw ? 'Эдит ' + p.fw : '';
+}
+
+$('connect').onclick = async () => {
+  if (!('serial' in navigator)) { status('Бұл браузерде Web Serial жоқ: Chrome немесе Edge ашыңыз.', 'bad'); return; }
+  try {
+    if (port) { try { reader && await reader.cancel(); writer && writer.releaseLock(); await port.close(); } catch (e) {} }
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    // Both lines low in one request: toggling them one by one can reset the chip.
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    writer = port.writable.getWriter();
+    readLoop();
+  } catch (e) {
+    status(e.name === 'NotFoundError' ? 'Порт таңдалмады.' : 'Порт ашылмады: орнату терезесін жауып, қайта көр.', 'bad');
+    return;
+  }
+  status('Эдитті күтіп тұрмын...');
+  for (let i = 0; i < 12; i++) {
+    await send('EDITH ?');
+    const r = await nextReply(1000);
+    if (r && r.startsWith('{')) {
+      try { fill(JSON.parse(r)); } catch (e) { continue; }
+      $('save').disabled = false;
+      status('Қосылды. Өзгертіп, «Сақтау» бас.', 'ok');
+      return;
+    }
+  }
+  status('Жауап жоқ. Алдымен 1.5.0 нұсқасын орнат, сосын кабельді қайта жалғап көр.', 'bad');
+};
+
+$('save').onclick = async () => {
+  const f = form.elements;
+  const msg = { owner: f.owner.value.trim(), phone: f.phone.value.trim(), link: f.link.value.trim(),
+                bday: f.bday.value ? f.bday.value.slice(5) : '', ssid: f.ssid.value,
+                bridge: f.bridge.value.trim(), key: f.key.value.trim() };
+  if (f.pass.value) msg.pass = f.pass.value;
+  else if (f.forget.checked) msg.pass = '';
+  $('save').disabled = true;
+  status('Сақтап жатырмын...');
+  await send('EDITH ' + JSON.stringify(msg));
+  const r = await nextReply(3000);
+  $('save').disabled = false;
+  if (r === 'OK') {
+    f.pass.value = '';
+    status('Сақталды! Wi-Fi өзгерсе, Эдит өзі қайта қосылады.', 'ok');
+  } else if (r && r.startsWith('ERR ')) {
+    status(ERR[r.slice(4)] || 'Қате: ' + r.slice(4), 'bad');
+  } else {
+    status('Жауап келмеді. «Эдитке қосылу» батырмасын қайта бас.', 'bad');
+  }
+};
+</script>
 </body>
 </html>

@@ -26,3 +26,15 @@ void sim_phone_set_state(hal_phone_state_t st);
 bool sim_phone_push(const char *gb_line);     /* parsed like the device does; false if ignored */
 const char *sim_phone_last_sent(void);        /* last line the app sent ("" if none) */
 bool sim_phone_pairing_open(void);
+const char *sim_phone_log(void);              /* every line sent since the last clear */
+void sim_phone_log_clear(void);
+
+/* power / health */
+bool sim_powered_off(void);
+void sim_set_reset(const char *reason, const char *crash, uint32_t count);
+
+/* USB serial (the web page) */
+bool sim_serial_send(const char *line);       /* a line from the computer */
+const char *sim_serial_out(void);             /* what Edith wrote back since the last clear */
+void sim_serial_out_clear(void);
+const netcfg_t *sim_netcfg(void);

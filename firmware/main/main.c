@@ -171,6 +171,7 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+    health_init();   /* reset reason, last crash, the USB reader for the web page */
 
     ESP_ERROR_CHECK(bsp_i2c_init());
     pmu_init();

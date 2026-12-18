@@ -19,10 +19,11 @@ static float    s_tilt_x, s_tilt_y;
 
 typedef struct {
     char key[16];
-    unsigned char data[1024];
+    unsigned char data[4096];
     size_t len;
 } slot_t;
-static slot_t s_store[8];
+#define STORE_SLOTS 12
+static slot_t s_store[STORE_SLOTS];
 
 void sim_advance(uint32_t ms)
 {
@@ -45,7 +46,7 @@ void sim_push_ai(const char *face, const char *text, const char *heard, const ch
     s_has_pending = true;
 }
 
-int64_t hal_now(void) { return s_now; }
+int64_t hal_clock(void) { return s_now; }
 uint32_t hal_millis(void) { return s_ms; }
 bool hal_time_valid(void) { return true; }
 void hal_local_time(struct tm *out)
@@ -112,7 +113,7 @@ void hal_tilt(float *x, float *y)
 
 bool hal_store_load(const char *key, void *buf, size_t len)
 {
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < STORE_SLOTS; i++) {
         if (strcmp(s_store[i].key, key) == 0 && s_store[i].len == len) {
             memcpy(buf, s_store[i].data, len);
             return true;
@@ -124,7 +125,7 @@ bool hal_store_load(const char *key, void *buf, size_t len)
 bool hal_store_save(const char *key, const void *buf, size_t len)
 {
     if (len > sizeof(s_store[0].data)) return false;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < STORE_SLOTS; i++) {
         if (s_store[i].key[0] == 0 || strcmp(s_store[i].key, key) == 0) {
             snprintf(s_store[i].key, sizeof(s_store[i].key), "%s", key);
             memcpy(s_store[i].data, buf, len);
@@ -137,7 +138,7 @@ bool hal_store_save(const char *key, const void *buf, size_t len)
 
 void hal_store_erase(const char *key)
 {
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < STORE_SLOTS; i++) {
         if (strcmp(s_store[i].key, key) == 0) memset(&s_store[i], 0, sizeof(s_store[i]));
     }
 }
@@ -162,7 +163,7 @@ bool hal_ai_poll(hal_ai_msg_t *msg)
     return true;
 }
 
-uint32_t hal_random(void)
+uint32_t hal_rand(void)
 {
     s_rng ^= s_rng << 13;
     s_rng ^= s_rng >> 17;
@@ -201,12 +202,19 @@ void hal_phone_pairing(bool open)
     if (!open && s_phone == HAL_PHONE_PAIRING) s_phone = HAL_PHONE_WAITING;
 }
 
+static char s_phone_log[4096];
+
 bool hal_phone_send(const char *line)
 {
     if (s_phone != HAL_PHONE_CONNECTED) return false;
     snprintf(s_phone_sent, sizeof(s_phone_sent), "%s", line);
+    size_t n = strlen(s_phone_log);
+    if (n + strlen(line) + 1 < sizeof(s_phone_log)) strcat(s_phone_log, line);
     return true;
 }
+
+const char *sim_phone_log(void) { return s_phone_log; }
+void sim_phone_log_clear(void) { s_phone_log[0] = 0; }
 
 bool hal_phone_poll(gb_event_t *out)
 {
@@ -219,3 +227,62 @@ bool hal_phone_poll(gb_event_t *out)
 
 void hal_phone_forget(void) { s_phone = s_pairing ? HAL_PHONE_PAIRING : HAL_PHONE_OFF; }
 void hal_set_time(int64_t epoch) { s_now = epoch; }
+
+/* ---- power / health ---- */
+static bool s_powered_off;
+static char s_reset_reason[64];
+static char s_crash[96];
+static uint32_t s_crash_n;
+
+void hal_power_off(void) { s_powered_off = true; printf("[sim] power off\n"); }
+bool sim_powered_off(void) { return s_powered_off; }
+const char *hal_reset_reason(void) { return s_reset_reason; }
+const char *hal_crash_info(void) { return s_crash; }
+uint32_t hal_crash_count(void) { return s_crash_n; }
+void sim_set_reset(const char *reason, const char *crash, uint32_t count)
+{
+    snprintf(s_reset_reason, sizeof(s_reset_reason), "%s", reason ? reason : "");
+    snprintf(s_crash, sizeof(s_crash), "%s", crash ? crash : "");
+    s_crash_n = count;
+}
+
+/* ---- USB serial ---- */
+static char s_serial_in[8][PROFILE_LINE_MAX];
+static int s_serial_in_n;
+static char s_serial_out[2048];
+
+bool sim_serial_send(const char *line)
+{
+    if (s_serial_in_n >= 8) return false;
+    snprintf(s_serial_in[s_serial_in_n++], PROFILE_LINE_MAX, "%s", line);
+    return true;
+}
+
+const char *sim_serial_out(void) { return s_serial_out; }
+void sim_serial_out_clear(void) { s_serial_out[0] = 0; }
+
+bool hal_serial_poll(char *line, size_t n)
+{
+    if (!s_serial_in_n) return false;
+    snprintf(line, n, "%s", s_serial_in[0]);
+    memmove(&s_serial_in[0], &s_serial_in[1], sizeof(s_serial_in[0]) * (size_t)(s_serial_in_n - 1));
+    s_serial_in_n--;
+    return true;
+}
+
+void hal_serial_write(const char *line)
+{
+    size_t k = strlen(s_serial_out);
+    snprintf(s_serial_out + k, sizeof(s_serial_out) - k, "%s\n", line);
+}
+
+/* ---- Wi-Fi settings ---- */
+static netcfg_t s_netcfg;
+
+void hal_net_get(netcfg_t *out) { *out = s_netcfg; }
+bool hal_net_save(const netcfg_t *cfg)
+{
+    s_netcfg = *cfg;
+    return true;
+}
+const netcfg_t *sim_netcfg(void) { return &s_netcfg; }

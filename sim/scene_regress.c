@@ -185,12 +185,12 @@ static void notification_card(void)
 /* Phone time: set when ours is more than 2 s off, and the zone follows the phone. */
 static void phone_time(void)
 {
-    int64_t t = hal_now() + 3600;
+    int64_t t = hal_clock() + 3600;
     char line[96];
     snprintf(line, sizeof(line), "\x10setTime(%lld);E.setTimeZone(6);", (long long)t);
     CHECK(sim_phone_push(line));
     sim_run(300);
-    CHECK(hal_now() >= t && hal_now() < t + 5);
+    CHECK(hal_clock() >= t && hal_clock() < t + 5);
     CHECK(app()->set.utc_offset_min == 360);
     app()->set.utc_offset_min = 300;
     app_settings_changed();
@@ -458,13 +458,215 @@ static void idle_face_is_cheap(void)
     CHECK(s_renders <= 4 * 20);   /* at most ~20 repaints per second on average */
 }
 
+/* ---- 1.5.0: panels, stopwatch, calendar, profile, power ------------------------------------------ */
+static bool has_class(lv_obj_t *o, const lv_obj_class_t *cls)
+{
+    if (lv_obj_check_type(o, cls)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        if (has_class(lv_obj_get_child(o, (int32_t)i), cls)) return true;
+    return false;
+}
+
+static bool sub_has(const char *text) { return ui_sub_active() && tree_has_text(ui_sub_active(), text); }
+
+/* Swipe down: quick panel; swipe up: every tool. Back the same way. Sideways still changes pages. */
+static void vertical_swipes(void)
+{
+    ui_go_home();
+    sim_run(300);
+    sim_swipe(233, 70, 233, 400);               /* down from the clock */
+    CHECK(sub_has("Түнгі"));
+    sim_swipe(233, 400, 233, 70);               /* up: closes it */
+    sim_run(300);
+    CHECK(ui_sub_active() == NULL);
+    sim_swipe(233, 250, 233, 420);              /* down across the face also works */
+    CHECK(sub_has("Түнгі"));
+    ui_close_sub_screen();
+    sim_run(400);
+    sim_swipe(233, 420, 233, 80);               /* up: all tools */
+    CHECK(sub_has("Секундомер") && sub_has("Күнтізбе") && sub_has("Визитка"));
+    sim_swipe(233, 150, 233, 440);              /* down: closes it */
+    sim_run(300);
+    CHECK(ui_sub_active() == NULL);
+    ui_go_page(PAGE_HELPER, false);
+    sim_run(200);
+    sim_swipe(233, 100, 233, 400);              /* from another page too */
+    CHECK(sub_has("Түнгі"));
+    ui_close_sub_screen();
+    sim_run(400);
+    ui_go_home();
+    sim_run(200);
+}
+
+static void quick_panel_toggles(void)
+{
+    ui_open_quick();
+    sim_run(400);
+    const bool before = app()->set.sound;
+    /* the sound toggle: first of four 68 px buttons, top row */
+    sim_touch(233 - 3 * 46, 108 + 32, 60);
+    CHECK(app()->set.sound != before);
+    sim_touch(233 - 3 * 46, 108 + 32, 60);
+    CHECK(app()->set.sound == before);
+    ui_close_sub_screen();
+    sim_run(400);
+}
+
+static void stopwatch_runs_and_laps(void)
+{
+    helper_open_stopwatch();
+    sim_run(400);
+    CHECK(sub_has("Бастау"));
+    sim_touch(233 + 80, 196 + 28, 60);          /* start */
+    CHECK(app()->sw.running);
+    sim_run(1500);
+    sim_touch(233 - 80, 196 + 28, 60);          /* lap */
+    CHECK(app()->sw.nlaps == 1);
+    CHECK(sub_has("1.   00:01"));
+    sim_touch(233 + 80, 196 + 28, 60);          /* stop */
+    CHECK(!app()->sw.running);
+    const uint32_t t = sw_elapsed(&app()->sw, hal_millis());
+    CHECK(t >= 1500 && t < 2500);
+    ui_close_sub_screen();                      /* keeps its time while closed */
+    sim_run(1000);
+    CHECK(sw_elapsed(&app()->sw, hal_millis()) == t);
+    helper_open_stopwatch();
+    sim_run(400);
+    CHECK(sub_has("Жалғастыр"));
+    sim_touch(233 - 80, 196 + 28, 60);          /* reset */
+    CHECK(sw_elapsed(&app()->sw, hal_millis()) == 0 && app()->sw.nlaps == 0);
+    ui_close_sub_screen();
+    sim_run(400);
+}
+
+static void calendar_sync_and_remind(void)
+{
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_phone_log_clear();
+    sim_run(300);
+    CHECK(strstr(sim_phone_log(), "\"t\":\"force_calendar_sync\",\"ids\":[]") != NULL);   /* asked on connect */
+    const int64_t now = hal_clock();
+    char line[256];
+    snprintf(line, sizeof(line),
+             "GB({t:\"calendar\",id:77,type:0,timestamp:%lld,durationInSeconds:1800,title:\"\\u0414\\u04d9\\u0440\\u0456\\u0433\\u0435\\u0440\\u0433\\u0435 \\u0431\\u0430\\u0440\\u0443\","
+             "description:\"\",location:\"\",calName:\"\",color:0,allDay:false})",
+             (long long)(now + 300));
+    CHECK(sim_phone_push(line));
+    snprintf(line, sizeof(line),
+             "GB({t:\"calendar\",id:78,type:0,timestamp:%lld,durationInSeconds:3600,title:\"Meeting\",allDay:false})",
+             (long long)(now + 2 * 86400));
+    CHECK(sim_phone_push(line));
+    sim_run(1200);
+    CHECK(app()->cal.n == 2);
+    CHECK(said("минуттан кейін: Дәрігерге бару"));
+    sim_phone_log_clear();
+    CHECK(sim_phone_push("GB({t:\"force_calendar_sync_start\"})"));
+    sim_run(300);
+    CHECK(strstr(sim_phone_log(), "force_calendar_sync") && strstr(sim_phone_log(), "77") &&
+          strstr(sim_phone_log(), "78"));
+    helper_open_calendar();
+    sim_run(400);
+    CHECK(sub_has("Дәрігерге бару"));
+    CHECK(sub_has("Дс") && sub_has("Жс"));
+    ui_close_sub_screen();
+    sim_run(400);
+    CHECK(sim_phone_push("GB({t:\"calendar-\",id:78})"));
+    sim_run(300);
+    CHECK(app()->cal.n == 1);
+    app_save_now();
+    static cal_store_t saved;
+    CHECK(hal_store_load("cal", &saved, sizeof(saved)) && cal_valid(&saved) && saved.n == 1 && saved.ev[0].id == 77);
+    /* titles stay on the device: never in what goes to the phone */
+    CHECK(!strstr(sim_phone_log(), "Дәрігер"));
+}
+
+static void profile_from_web_page(void)
+{
+    sim_serial_out_clear();
+    CHECK(sim_serial_send("EDITH ?"));
+    sim_run(300);
+    CHECK(strstr(sim_serial_out(), "EDITH {\"owner\":\"\"") && strstr(sim_serial_out(), "\"pass\":false"));
+    sim_serial_out_clear();
+    struct tm tm;
+    hal_local_time(&tm);
+    char l[256];
+    snprintf(l, sizeof(l),
+             "EDITH {\"owner\":\"Алмас\",\"phone\":\"+7 701 000 00 00\",\"link\":\"https://t.me/almas\","
+             "\"bday\":\"%02d-%02d\"}", tm.tm_mon + 1, tm.tm_mday);
+    CHECK(sim_serial_send(l));
+    sim_run(300);
+    CHECK(strstr(sim_serial_out(), "EDITH OK") != NULL);
+    CHECK(!strcmp(app()->prof.owner, "Алмас") && !strcmp(app()->set.owner, "Алмас"));
+    CHECK(said("Сәлем, Алмас"));
+    sim_run(1500);
+    CHECK(said("Туған күніңмен, Алмас"));       /* today is the birthday */
+    static profile_t saved;
+    CHECK(hal_store_load("prof", &saved, sizeof(saved)) && !strcmp(saved.owner, "Алмас"));
+    helper_open_card();
+    sim_run(400);
+    CHECK(sub_has("Алмас") && sub_has("+7 701 000 00 00"));
+    CHECK(has_class(ui_sub_active(), &lv_qrcode_class));
+    ui_close_sub_screen();
+    sim_run(400);
+    /* bad input: nothing changes */
+    sim_serial_out_clear();
+    sim_serial_send("EDITH {\"owner\":\"X\",\"link\":\"javascript:1\"}");
+    sim_run(300);
+    CHECK(strstr(sim_serial_out(), "EDITH ERR link") && !strcmp(app()->prof.owner, "Алмас"));
+    /* Wi-Fi: saved, then Edith restarts; the password never comes back out */
+    sim_serial_out_clear();
+    sim_serial_send("EDITH {\"ssid\":\"Home\",\"pass\":\"secret-pass-1\"}");
+    sim_run(300);
+    CHECK(strstr(sim_serial_out(), "EDITH OK") && !strcmp(sim_netcfg()->ssid, "Home"));
+    CHECK(app()->restart_at != 0);
+    sim_serial_send("EDITH ?");
+    sim_run(300);
+    CHECK(strstr(sim_serial_out(), "\"pass\":true") && !strstr(sim_serial_out(), "secret-pass-1"));
+    sim_advance_wall(5);
+    sim_run(1200);
+    CHECK(app()->restart_at == 0);               /* restarted (the sim only logs it) */
+}
+
+static void pairing_has_qr(void)
+{
+    phone_open_pairing();
+    sim_run(400);
+    CHECK(has_class(ui_sub_active(), &lv_qrcode_class));
+    ui_close_sub_screen();
+    sim_run(400);
+}
+
+static void unexpected_reset_is_told(void)
+{
+    CHECK(tree_has_text(lv_layer_top(), "Кенет қайта қосылдым: бағдарлама қатесі"));
+    helper_open_settings();
+    sim_run(400);
+    CHECK(sub_has("Кенет қайта қосылу: 2 рет") && sub_has("Сөндіру") && sub_has("Қайта қосу"));
+    ui_close_sub_screen();
+    sim_run(400);
+    sim_set_reset("", "", 0);
+}
+
+static void power_off_saves_and_cuts(void)
+{
+    app()->pet.coins = 4321;
+    app_power_off();
+    CHECK(!sim_powered_off());                  /* says goodbye first */
+    sim_run(2200);
+    CHECK(sim_powered_off());
+    static pet_t saved;
+    CHECK(hal_store_load("pet", &saved, sizeof(saved)) && saved.coins == 4321);
+}
+
 int scene_regress(void)
 {
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);
     save_v2_settings();
+    sim_set_reset("бағдарлама қатесі", "abort() at audio", 2);
     app_init();
     v2_settings_kept();
     sim_run(800);
+    unexpected_reset_is_told();
     sim_advance_wall(200);   /* hatch so games are allowed */
     sim_run(2000);
     toasts_back_to_back();
@@ -484,6 +686,13 @@ int scene_regress(void)
     pages_have_no_shadows();
     care_is_for_a_robot();
     idle_face_is_cheap();
+    vertical_swipes();
+    quick_panel_toggles();
+    stopwatch_runs_and_laps();
+    calendar_sync_and_remind();
+    pairing_has_qr();
+    profile_from_web_page();
+    power_off_saves_and_cuts();
     printf("regress: %d failures\n", failures);
     return failures;
 }

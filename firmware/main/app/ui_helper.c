@@ -430,7 +430,7 @@ static void breath_tick(lv_timer_t *t)
             T.anim = NULL;
             face_set_breath(T.face, -1);
             face_react(T.face, PET_FACE_LOVE, 4000);
-            lv_label_set_text(T.big, line_pick(L_BREATH_DONE, hal_random()));
+            lv_label_set_text(T.big, line_pick(L_BREATH_DONE, hal_rand()));
             lv_label_set_text(T.sub, "");
             lv_obj_remove_flag(T.btn, LV_OBJ_FLAG_HIDDEN);
             app()->pet.xp += 2;
@@ -468,7 +468,7 @@ void helper_open_breath(void)
     T.face = face_create(scr, 230);
     lv_obj_align(T.face, LV_ALIGN_CENTER, 0, -26);
     face_look_t look;
-    face_look_from_pet(&look, &app()->pet, hal_now());
+    face_look_from_pet(&look, &app()->pet, hal_clock());
     if (look.stage == PET_STAGE_EGG) look.stage = PET_STAGE_BABY;
     look.rest = PET_FACE_IDLE;
     look.poop = 0;
@@ -487,8 +487,8 @@ static void magic_reveal(lv_timer_t *t)
     (void)t;
     T.anim = NULL;
     if (T.kind != 6) return;
-    lv_label_set_text(T.big, line_pick(L_MAGIC, hal_random()));
-    face_react(T.face, (hal_random() & 1) ? PET_FACE_HAPPY : PET_FACE_SURPRISED, 2500);
+    lv_label_set_text(T.big, line_pick(L_MAGIC, hal_rand()));
+    face_react(T.face, (hal_rand() & 1) ? PET_FACE_HAPPY : PET_FACE_SURPRISED, 2500);
     face_burst(T.face, FX_SPARKLE, 8);
     ui_sfx(SFX_LOVE);
     lv_obj_remove_state(T.btn, LV_STATE_DISABLED);
@@ -512,7 +512,7 @@ void helper_open_magic(void)
     T.face = face_create(scr, 210);
     lv_obj_align(T.face, LV_ALIGN_CENTER, 0, -40);
     face_look_t look;
-    face_look_from_pet(&look, &app()->pet, hal_now());
+    face_look_from_pet(&look, &app()->pet, hal_clock());
     look.stage = PET_STAGE_ADULT;
     look.rest = PET_FACE_IDLE;
     look.poop = 0;
@@ -573,7 +573,7 @@ static void set_dd_cb(lv_event_t *e)
 static void reset_confirm_cb(lv_event_t *e)
 {
     lv_obj_t *mb = lv_event_get_user_data(e);
-    pet_init(&app()->pet, hal_now(), hal_random());
+    pet_init(&app()->pet, hal_clock(), hal_rand());
     app()->last_stage = PET_STAGE_EGG;
     app()->last_legend = false;
     app_save_now();
@@ -644,6 +644,24 @@ static void forget_row_cb(lv_event_t *e)
     lv_msgbox_add_close_button(mb);
 }
 
+static void card_row_cb(lv_event_t *e)
+{
+    (void)e;
+    helper_open_card();
+}
+
+static void restart_row_cb(lv_event_t *e)
+{
+    (void)e;
+    ui_restart_ask();
+}
+
+static void power_row_cb(lv_event_t *e)
+{
+    (void)e;
+    ui_power_off_ask();
+}
+
 static void action_row(lv_obj_t *col, const char *icon, lv_color_t c, const char *title, lv_event_cb_t cb)
 {
     lv_obj_t *r = setting_row(col, icon, c, title);
@@ -682,6 +700,9 @@ void helper_open_settings(void)
     row_switch(r, s->wake_word, set_switch_cb, (void *)3);
     action_row(col, ICON_PHONE, COL_AI, "Телефон қосу", pair_row_cb);
     action_row(col, ICON_TRASH, COL_BAD, "Телефонды ұмыту", forget_row_cb);
+    action_row(col, ICON_ID_CARD, COL_ACCENT, "Визитка", card_row_cb);
+    action_row(col, ICON_REFRESH, COL_ENERGY, "Қайта қосу", restart_row_cb);
+    action_row(col, ICON_POWER, COL_BAD, "Сөндіру", power_row_cb);
 
     const char *net = "Wi-Fi жоқ";
     switch (hal_net_state()) {
@@ -691,8 +712,14 @@ void helper_open_settings(void)
     default: break;
     }
     lv_obj_t *info = ui_label(col, &font_bota_18, COL_MUTED, "");
-    lv_label_set_text_fmt(info, "%s %s\n%s  ·  v%s\nАнимация: %d кадр/с", ICON_WIFI, net, hal_net_ip(), hal_version(),
-                          ui_fps());
+    lv_obj_set_width(info, 300);
+    lv_label_set_long_mode(info, LV_LABEL_LONG_MODE_WRAP);
+    char crash[160] = "";
+    if (hal_crash_count())
+        snprintf(crash, sizeof(crash), "\nКенет қайта қосылу: %u рет%s%s", (unsigned)hal_crash_count(),
+                 hal_crash_info()[0] ? "\n" : "", hal_crash_info());
+    lv_label_set_text_fmt(info, "%s %s\n%s  ·  v%s\nАнимация: %d кадр/с%s\nWi-Fi, аты-жөні: сайттан, USB арқылы",
+                          ICON_WIFI, net, hal_net_ip(), hal_version(), ui_fps(), crash);
     lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *rb = ui_pill_btn(col, 220, 50, COL_BAD, ICON_REFRESH "  Жаңадан бастау", reset_cb, NULL);
     (void)rb;
@@ -710,6 +737,7 @@ static void helper_cb(lv_event_t *e)
     case 4: helper_open_breath(); break;
     case 5: helper_open_magic(); break;
     case 6: helper_open_settings(); break;
+    case 7: ui_open_apps(); break;
     default: break;
     }
 }
@@ -730,8 +758,10 @@ void page_helper_create(lv_obj_t *tile)
         lv_obj_align(b, LV_ALIGN_CENTER, cx, cy);
         s_helper_caps[i] = lv_obj_get_child(lv_obj_get_child(b, 0), 1);
     }
+    lv_obj_t *all = ui_round_btn(root, 64, COL_ACCENT, ICON_GRID, NULL, helper_cb, (void *)(intptr_t)7);
+    lv_obj_align(all, LV_ALIGN_BOTTOM_MID, -40, -44);
     lv_obj_t *set = ui_round_btn(root, 64, COL_MUTED, ICON_SETTINGS, NULL, helper_cb, (void *)(intptr_t)6);
-    lv_obj_align(set, LV_ALIGN_BOTTOM_MID, 0, -44);
+    lv_obj_align(set, LV_ALIGN_BOTTOM_MID, 40, -44);
 }
 
 void page_helper_tick(void)

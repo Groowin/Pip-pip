@@ -98,7 +98,7 @@ static lv_obj_t *mini_face(lv_obj_t *parent, int size)
 {
     lv_obj_t *f = face_create(parent, size);
     face_look_t look;
-    face_look_from_pet(&look, &app()->pet, hal_now());
+    face_look_from_pet(&look, &app()->pet, hal_clock());
     look.stage = PET_STAGE_ADULT;
     look.rest = PET_FACE_HAPPY;
     look.poop = 0;
@@ -135,17 +135,17 @@ static void catch_spawn(void)
         item_t *it = &G.items[i];
         if (it->live) continue;
         it->live = true;
-        it->bad = (hal_random() % 6) == 0 && G.score > 3;
+        it->bad = (hal_rand() % 6) == 0 && G.score > 3;
         it->y = 70;
         float hw = half_width_at(140) - 30;
-        it->x = CX - hw + (float)(hal_random() % (uint32_t)(2 * hw));
-        it->vy = 2.2f + G.score * 0.12f + (float)(hal_random() % 100) / 100.0f;
+        it->x = CX - hw + (float)(hal_rand() % (uint32_t)(2 * hw));
+        it->vy = 2.2f + G.score * 0.12f + (float)(hal_rand() % 100) / 100.0f;
         if (it->vy > 7.5f) it->vy = 7.5f;
         if (!it->obj) {
             it->obj = ui_label(G.scr, &font_bota_32, COL_BAD, ICON_APPLE);
         }
         lv_label_set_text(it->obj, it->bad ? ICON_BOMB : ICON_APPLE);
-        lv_obj_set_style_text_color(it->obj, it->bad ? lv_color_hex(0x8E8A99) : (hal_random() & 1 ? COL_BAD : COL_GOOD), 0);
+        lv_obj_set_style_text_color(it->obj, it->bad ? lv_color_hex(0x8E8A99) : (hal_rand() & 1 ? COL_BAD : COL_GOOD), 0);
         lv_obj_remove_flag(it->obj, LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -266,7 +266,7 @@ static void simon_light(int q, bool on)
 
 static void simon_next_round(void)
 {
-    G.seq[G.seq_len++] = (uint8_t)(hal_random() % 4);
+    G.seq[G.seq_len++] = (uint8_t)(hal_rand() % 4);
     G.input_pos = 0;
     G.play_pos = 0;
     G.showing = true;
@@ -388,7 +388,7 @@ static void reflex_arm(void)
 {
     lv_obj_add_flag(G.star, LV_OBJ_FLAG_HIDDEN);
     G.shown_at = 0;
-    G.wait_until = G.t + 700 + hal_random() % 1800;
+    G.wait_until = G.t + 700 + hal_rand() % 1800;
     lv_label_set_text_fmt(G.score_lbl, "%s %d/%d", ICON_STAR, G.hits, REFLEX_ROUNDS);
 }
 
@@ -408,8 +408,8 @@ static void reflex_tick(lv_timer_t *t)
     if (G.finished) return;
     G.t += 20;
     if (!G.shown_at && G.t >= G.wait_until) {
-        float ang = (float)(hal_random() % 360) * 3.14159265f / 180.0f;
-        float r = 40 + (float)(hal_random() % 120);
+        float ang = (float)(hal_rand() % 360) * 3.14159265f / 180.0f;
+        float r = 40 + (float)(hal_rand() % 120);
         lv_obj_align(G.star, LV_ALIGN_CENTER, (int32_t)(cosf(ang) * r), (int32_t)(sinf(ang) * r) + 10);
         lv_obj_remove_flag(G.star, LV_OBJ_FLAG_HIDDEN);
         G.shown_at = G.t;
@@ -443,7 +443,7 @@ static void reflex_early_cb(lv_event_t *e)
     if (G.finished || G.shown_at || G.kind != 3) return;
     lv_label_set_text(G.info, "Ерте! Күте тұр...");
     ui_sfx(SFX_ERROR);
-    G.wait_until = G.t + 900 + hal_random() % 1200;
+    G.wait_until = G.t + 900 + hal_rand() % 1200;
 }
 
 static void reflex_start(void)

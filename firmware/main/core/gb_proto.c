@@ -288,7 +288,7 @@ static void skip_value(rd_t *r, int depth)
 
 /* ===================================== GB({...}) ================================================= */
 typedef struct {
-    char t[16], cmd[16], state[16];
+    char t[32], cmd[16], state[16];
     char src[32], title[96], subject[96], sender[64], tel[64], name[96], number[64], track[96], artist[64];
     char txt[64], loc[96], loc2[64];
     char body[GB_TEXT_MAX];
@@ -423,6 +423,8 @@ static bool parse_gb(const char *json, gb_event_t *out)
         copy_text(out->sender, sizeof(out->sender), f.loc2);
     } else if (!strcmp(f.t, "calendar-")) {
         out->type = GB_CALENDAR_DEL;
+    } else if (!strcmp(f.t, "force_calendar_sync_start")) {
+        out->type = GB_CAL_SYNC;
     } else {
         return false;   /* nav, alarm, vibrate, http, ... are not used */
     }
@@ -462,6 +464,26 @@ static size_t fit(int n, size_t cap)
 {
     if (n < 0 || cap == 0) return 0;
     return (size_t)n < cap ? (size_t)n : cap - 1;
+}
+
+size_t gb_fmt_cal_sync(char *out, size_t n, const int64_t *ids, int count)
+{
+    static const char head[] = "\r\n{\"t\":\"force_calendar_sync\",\"ids\":[";
+    static const char tail[] = "]}\r\n";
+    if (!n) return 0;
+    out[0] = 0;
+    size_t len = sizeof(head) - 1;
+    if (len + sizeof(tail) > n) return 0;   /* sizeof(tail) counts the NUL */
+    memcpy(out, head, len);
+    for (int i = 0; ids && i < count; i++) {
+        char num[24];
+        int k = snprintf(num, sizeof(num), "%s%lld", i ? "," : "", (long long)ids[i]);
+        if (k < 0 || len + (size_t)k + sizeof(tail) > n) break;
+        memcpy(out + len, num, (size_t)k);
+        len += (size_t)k;
+    }
+    memcpy(out + len, tail, sizeof(tail));
+    return len + sizeof(tail) - 1;
 }
 
 size_t gb_fmt_status(char *out, size_t n, int bat, bool chg)

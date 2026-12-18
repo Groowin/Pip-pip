@@ -1,11 +1,11 @@
 {
   "name": "Эдит: робот-көмекші",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
-      "parts": [{ "path": "edith-1.4.0-merged.bin", "offset": 0 }]
+      "parts": [{ "path": "edith-1.5.0-merged.bin", "offset": 0 }]
     }
   ]
 }

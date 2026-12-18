@@ -75,7 +75,11 @@ lv_obj_t *ui_round_btn(lv_obj_t *parent, int32_t size, lv_color_t color, const c
                        const char *caption, lv_event_cb_t cb, void *user);
 lv_obj_t *ui_pill_btn(lv_obj_t *parent, int32_t w, int32_t h, lv_color_t color, const char *text,
                       lv_event_cb_t cb, void *user);
+typedef enum { UI_FROM_RIGHT = 0, UI_FROM_TOP, UI_FROM_BOTTOM } ui_from_t;
 lv_obj_t *ui_sub_screen(const char *title, lv_color_t accent); /* new screen with back button */
+lv_obj_t *ui_sub_screen_from(const char *title, lv_color_t accent, ui_from_t from);
+lv_obj_t *ui_sub_active(void);                                  /* the open sub screen or NULL */
+void      ui_vgesture_cb(lv_event_t *e);   /* swipe down: quick panel, up: all tools (main pages only) */
 void      ui_close_sub_screen(void);
 void      ui_toast(const char *text);
 
@@ -99,6 +103,18 @@ void helper_open_reminders(void);
 void helper_open_breath(void);
 void helper_open_magic(void);
 void helper_open_settings(void);
+
+/* ui_tools.c: quick panel, all tools, stopwatch, calendar, owner card, power. */
+void ui_open_quick(void);
+void ui_open_apps(void);
+void helper_open_stopwatch(void);
+void helper_open_calendar(void);
+void helper_open_card(void);
+void ui_power_off_ask(void);
+void ui_restart_ask(void);
+lv_obj_t *ui_gadgetbridge_qr(lv_obj_t *parent, int32_t size);       /* where to get Gadgetbridge */
+void ui_calendar_changed(void);                  /* the phone sent or removed an event */
+lv_obj_t *ui_qr(lv_obj_t *parent, int32_t size, const char *text);   /* QR code on a white tile */
 
 /* Phone (ui_phone.c). */
 void page_phone_create(lv_obj_t *tile);

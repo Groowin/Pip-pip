@@ -9,7 +9,7 @@ test_pet: test_pet.c $(CORE)/pet.c $(CORE)/pet.h
 test_motion: test_motion.c $(CORE)/motion.c $(CORE)/motion.h
 	$(CC) $(CFLAGS) -o $@ test_motion.c $(CORE)/motion.c -lm
 
-run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice
+run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile
 	./test_pet
 	./test_motion
 	./test_sfx
@@ -18,9 +18,12 @@ run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_v
 	./test_gb
 	./test_wake
 	./test_voice
+	./test_stopwatch
+	./test_cal
+	./test_profile
 
 clean:
-	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice
+	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile
 
 .PHONY: all run clean
 
@@ -41,3 +44,12 @@ test_wake: test_wake.c $(CORE)/wake_gate.c $(CORE)/wake_gate.h
 
 test_voice: test_voice.c $(CORE)/voice_cmd.c $(CORE)/voice_cmd.h
 	$(CC) $(CFLAGS) -o $@ test_voice.c $(CORE)/voice_cmd.c
+
+test_stopwatch: test_stopwatch.c $(CORE)/stopwatch.c $(CORE)/stopwatch.h
+	$(CC) $(CFLAGS) -o $@ test_stopwatch.c $(CORE)/stopwatch.c
+
+test_cal: test_cal.c $(CORE)/calendar.c $(CORE)/calendar.h
+	$(CC) $(CFLAGS) -o $@ test_cal.c $(CORE)/calendar.c
+
+test_profile: test_profile.c $(CORE)/profile.c $(CORE)/profile.h
+	$(CC) $(CFLAGS) -o $@ test_profile.c $(CORE)/profile.c

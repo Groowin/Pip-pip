@@ -8,6 +8,8 @@
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_sleep.h"
+#include "driver/gpio.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -52,14 +54,14 @@ void board_time_stepped(int64_t delta)
 }
 
 /* ---- time ---------------------------------------------------------------------------------------- */
-int64_t hal_now(void) { return (int64_t)time(NULL); }
+int64_t hal_clock(void) { return (int64_t)time(NULL); }
 uint32_t hal_millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 void hal_set_time(int64_t epoch) { net_set_time(epoch); }
-bool hal_time_valid(void) { return hal_now() > VALID_AFTER; }
+bool hal_time_valid(void) { return hal_clock() > VALID_AFTER; }
 
 void hal_local_time(struct tm *out)
 {
-    time_t t = (time_t)(hal_now() + (int64_t)s_utc_offset_min * 60);
+    time_t t = (time_t)(hal_clock() + (int64_t)s_utc_offset_min * 60);
     gmtime_r(&t, out);
 }
 
@@ -161,6 +163,18 @@ bool hal_ai_poll(hal_ai_msg_t *msg)
 }
 
 /* ---- misc ---------------------------------------------------------------------------------------- */
-uint32_t hal_random(void) { return esp_random(); }
+uint32_t hal_rand(void) { return esp_random(); }
 void hal_restart(void) { esp_restart(); }
+
+void hal_power_off(void)
+{
+    bsp_display_brightness_set(0);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    pmu_power_off();
+    vTaskDelay(pdMS_TO_TICKS(800));
+    /* still running (no PMU, or USB keeps the rails up): sleep until the BOOT button */
+    ESP_LOGW(TAG, "PMU did not cut the power: deep sleep, BOOT wakes");
+    esp_sleep_enable_ext0_wakeup(GPIO_NUM_0, 0);
+    esp_deep_sleep_start();
+}
 const char *hal_version(void) { return esp_app_get_description()->version; }

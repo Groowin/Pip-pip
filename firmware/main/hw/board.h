@@ -31,6 +31,7 @@ bool      pmu_charging(void);
 bool      pmu_vbus(void);
 /* Returns 1 for a short press of the PWR key, 2 for a long press, 0 for none (clears the IRQ). */
 int       pmu_take_key(void);
+void      pmu_power_off(void);
 
 /* ---- PCF85063 real-time clock (UTC) ---- */
 esp_err_t extrtc_init(void);
@@ -75,3 +76,6 @@ void      net_set_time(int64_t epoch);
 void      board_post_ai(int kind, const char *face, const char *text, const char *heard, const char *action);
 /* Called from the SNTP callback when the system clock was stepped. */
 void      board_time_stepped(int64_t delta);
+
+/* sys.c: reset reason and crash log, the USB line reader for the web page */
+void      health_init(void);   /* after nvs_flash_init */

@@ -32,6 +32,11 @@ SCREENS = {  # docs name -> app shot, in overview order
     "phone_list": "app_31_phone_list",
     "call": "app_32_call",
     "music": "app_33_music",
+    "quick_panel": "app_36_quick_panel",
+    "all_tools": "app_37_all_tools",
+    "stopwatch": "app_38_stopwatch",
+    "calendar": "app_39_calendar",
+    "card": "app_41_card",
 }
 
 PERSONALITIES = [("0kind", "Мейірімді"), ("1swift", "Жүйрік"), ("2calm", "Сабырлы"),

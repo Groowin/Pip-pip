@@ -74,3 +74,11 @@
 #define ICON_TRASH          "\xEF\x8B\xAD"   /* U+F2ED */
 #define ICON_EDIT           "\xEF\x8C\x84"   /* U+F304 */
 #define ICON_BULLHORN       "\xEF\x82\xA1"   /* U+F0A1 */
+#define ICON_CALENDAR       "\xEF\x81\xB3"   /* U+F073 */
+#define ICON_ID_CARD        "\xEF\x8B\x82"   /* U+F2C2 */
+#define ICON_QRCODE         "\xEF\x80\xA9"   /* U+F029 */
+#define ICON_GRID           "\xEF\x80\x8A"   /* U+F00A */
+#define ICON_BELL_SLASH     "\xEF\x87\xB6"   /* U+F1F6 */
+#define ICON_FLAG           "\xEF\x80\xA4"   /* U+F024 */
+#define ICON_USER           "\xEF\x8A\xBD"   /* U+F2BD */
+#define ICON_BLUETOOTH      "\xEF\x8A\x93"   /* U+F293 */

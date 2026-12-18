@@ -39,6 +39,49 @@
 
 static const char *TAG = "net";
 
+/* Wi-Fi and bridge settings: written from the web page (NVS key "netcfg"), else secrets.h. s_cfg is
+ * what this boot runs with; s_view is what the page sees (a saved change waits for the restart). */
+static netcfg_t s_cfg, s_view;
+static portMUX_TYPE s_cfg_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static void load_cfg(void)
+{
+    static bool loaded;
+    if (loaded) return;
+    loaded = true;
+    if (!hal_store_load("netcfg", &s_cfg, sizeof(s_cfg)) || !s_cfg.ssid[0]) {
+        memset(&s_cfg, 0, sizeof(s_cfg));
+        snprintf(s_cfg.ssid, sizeof(s_cfg.ssid), "%s", BOTA_WIFI_SSID);
+        snprintf(s_cfg.pass, sizeof(s_cfg.pass), "%s", BOTA_WIFI_PASS);
+        snprintf(s_cfg.bridge, sizeof(s_cfg.bridge), "%s", BOTA_BRIDGE_URL);
+        snprintf(s_cfg.key, sizeof(s_cfg.key), "%s", BOTA_PET_KEY);
+    }
+    s_cfg.ssid[sizeof(s_cfg.ssid) - 1] = 0;
+    s_cfg.pass[sizeof(s_cfg.pass) - 1] = 0;
+    s_cfg.bridge[sizeof(s_cfg.bridge) - 1] = 0;
+    s_cfg.key[sizeof(s_cfg.key) - 1] = 0;
+    s_view = s_cfg;
+}
+
+void hal_net_get(netcfg_t *out)
+{
+    load_cfg();
+    portENTER_CRITICAL(&s_cfg_mux);
+    *out = s_view;
+    portEXIT_CRITICAL(&s_cfg_mux);
+}
+
+bool hal_net_save(const netcfg_t *cfg)
+{
+    load_cfg();
+    if (!hal_store_save("netcfg", cfg, sizeof(*cfg))) return false;
+    portENTER_CRITICAL(&s_cfg_mux);
+    s_view = *cfg;
+    portEXIT_CRITICAL(&s_cfg_mux);
+    ESP_LOGI(TAG, "Wi-Fi settings saved (used after the restart)");   /* never the values */
+    return true;
+}
+
 #define HEALTH_EVERY_OK_MS   (120 * 1000)
 #define HEALTH_EVERY_BAD_MS  (20 * 1000)
 #define HTTP_TIMEOUT_MS      30000
@@ -160,7 +203,7 @@ static esp_err_t on_http(esp_http_client_event_t *e)
 static esp_http_client_handle_t client_for(const char *path, esp_http_client_method_t method, reply_t *r)
 {
     char url[192];
-    snprintf(url, sizeof(url), "%s%s", BOTA_BRIDGE_URL, path);
+    snprintf(url, sizeof(url), "%s%s", s_cfg.bridge, path);
     esp_http_client_config_t cfg = {
         .url = url,
         .method = method,
@@ -172,12 +215,13 @@ static esp_http_client_handle_t client_for(const char *path, esp_http_client_met
         .keep_alive_enable = true,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
-    if (c) esp_http_client_set_header(c, "X-Pet-Key", BOTA_PET_KEY);
+    if (c) esp_http_client_set_header(c, "X-Pet-Key", s_cfg.key);
     return c;
 }
 
 static bool check_health(void)
 {
+    if (!s_cfg.bridge[0]) return false;   /* Wi-Fi only: time from SNTP, no AI */
     esp_http_client_handle_t c = client_for("/health", HTTP_METHOD_GET, NULL);
     if (!c) return false;
     esp_http_client_set_timeout_ms(c, 4000);
@@ -310,8 +354,9 @@ bool net_streaming(void) { return s_streaming; }
 
 void net_init(void)
 {
-    if (!BOTA_WIFI_SSID[0]) {
-        ESP_LOGW(TAG, "no secrets.h: offline mode (see tools/gen_secrets.py)");
+    load_cfg();
+    if (!s_cfg.ssid[0]) {
+        ESP_LOGW(TAG, "no Wi-Fi set: offline mode (the web page or tools/gen_secrets.py sets one)");
         return;
     }
     const esp_timer_create_args_t ta = {.callback = reconnect_cb, .name = "wifi_rc"};
@@ -324,9 +369,9 @@ void net_init(void)
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL));
     wifi_config_t wc = {0};
-    snprintf((char *)wc.sta.ssid, sizeof(wc.sta.ssid), "%s", BOTA_WIFI_SSID);
-    snprintf((char *)wc.sta.password, sizeof(wc.sta.password), "%s", BOTA_WIFI_PASS);
-    wc.sta.threshold.authmode = BOTA_WIFI_PASS[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
+    memcpy(wc.sta.ssid, s_cfg.ssid, strnlen(s_cfg.ssid, sizeof(wc.sta.ssid)));
+    memcpy(wc.sta.password, s_cfg.pass, strnlen(s_cfg.pass, sizeof(wc.sta.password)));
+    wc.sta.threshold.authmode = s_cfg.pass[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
     wc.sta.pmf_cfg.capable = true;
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));

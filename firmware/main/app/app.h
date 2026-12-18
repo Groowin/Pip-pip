@@ -7,10 +7,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "calendar.h"
 #include "gb_proto.h"
 #include "motion.h"
 #include "notif.h"
 #include "pet.h"
+#include "profile.h"
+#include "stopwatch.h"
 #include "voice_cmd.h"
 #include "wake_gate.h"
 
@@ -51,15 +54,6 @@ typedef struct {
 
 typedef enum { POMO_IDLE = 0, POMO_WORK, POMO_BREAK } pomo_phase_t;
 
-#define CAL_MAX 8
-
-typedef struct {
-    int64_t id, ts;
-    int32_t dur_s;
-    bool    all_day;
-    char    title[64];
-} cal_event_t;
-
 /* Everything the phone told us. RAM only: notification text is never saved or sent anywhere. */
 typedef struct {
     notif_store_t *notifs;    /* last NOTIF_MAX, heap (PSRAM on the device) */
@@ -70,9 +64,6 @@ typedef struct {
     int64_t  weather_at;
     char     place[48], sky[64];
     int32_t  temp_c, hi_c, lo_c;
-    /* today's calendar */
-    cal_event_t cal[CAL_MAX];
-    int      cal_n;
     /* music */
     char     track[96], artist[64];
     bool     playing;
@@ -123,6 +114,12 @@ typedef struct {
     bool       last_legend;
 
     phone_t    phone;
+    cal_store_t cal;                /* the phone's calendar (Gadgetbridge), kept on the device */
+    bool       cal_dirty;
+    profile_t  prof;                /* the owner: name, phone, link, birthday (from the web page) */
+    int32_t    bday_said_day;
+    stopwatch_t sw;
+    int64_t    restart_at;          /* new Wi-Fi saved: restart then (0 = no) */
 } app_t;
 
 app_t *app(void);
@@ -172,6 +169,10 @@ void app_phone_ring(void);               /* «Телефонымды тап»: m
 void app_phone_dismiss(int64_t id);      /* swipe away: dismiss on the phone too */
 void app_phone_clear(void);
 void app_phone_find_stop(void);          /* the owner found Edith */
+
+/* Power: say goodbye, save everything, then the PMU cuts the power. */
+void app_power_off(void);
+void app_restart(void);
 
 /* JSON snapshot of the pet for the bridge (never contains notification text). */
 size_t app_state_json(char *buf, size_t len);

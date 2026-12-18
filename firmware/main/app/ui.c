@@ -19,6 +19,7 @@ static lv_obj_t *s_alarm;
 static lv_obj_t *s_toast;
 static lv_timer_t *s_toast_timer;  /* deletes s_toast; owned together with it */
 static lv_obj_t *s_sub;           /* current sub screen, NULL if none */
+static ui_from_t s_sub_from;      /* where it came in from: it leaves the same way */
 static bool s_screen_on = true;
 static uint32_t s_last_activity;
 static lv_obj_t *g_face;
@@ -357,10 +358,15 @@ static void sub_gesture_cb(lv_event_t *e)
 {
     (void)e;
     lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
-    if (d == LV_DIR_RIGHT) ui_close_sub_screen();
+    /* back the way it came: right for tools, up for the quick panel, down for the app list */
+    if (d == LV_DIR_RIGHT || (s_sub_from == UI_FROM_TOP && d == LV_DIR_TOP) ||
+        (s_sub_from == UI_FROM_BOTTOM && d == LV_DIR_BOTTOM)) {
+        lv_indev_wait_release(lv_indev_active());
+        ui_close_sub_screen();
+    }
 }
 
-lv_obj_t *ui_sub_screen(const char *title, lv_color_t accent)
+lv_obj_t *ui_sub_screen_from(const char *title, lv_color_t accent, ui_from_t from)
 {
     if (s_sub) ui_close_sub_screen();
     lv_obj_t *scr = lv_obj_create(NULL);
@@ -368,27 +374,55 @@ lv_obj_t *ui_sub_screen(const char *title, lv_color_t accent)
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr, sub_gesture_cb, LV_EVENT_GESTURE, NULL);
 
-    lv_obj_t *t = ui_label(scr, &font_bota_24, accent, title);
-    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 34);
-
-    lv_obj_t *back = ui_round_btn(scr, 56, COL_MUTED, ICON_LEFT, NULL, back_cb, NULL);
-    lv_obj_align(back, LV_ALIGN_LEFT_MID, 12, 0);
-    lv_obj_set_style_border_width(back, 0, 0);
+    if (title && title[0]) {
+        lv_obj_t *t = ui_label(scr, &font_bota_24, accent, title);
+        lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 34);
+    }
+    /* the list of every tool fills the round screen and closes with a swipe down (or right) */
+    if (from != UI_FROM_BOTTOM) {
+        lv_obj_t *back = ui_round_btn(scr, 56, COL_MUTED, from == UI_FROM_TOP ? ICON_UP : ICON_LEFT, NULL, back_cb, NULL);
+        if (from == UI_FROM_RIGHT) lv_obj_align(back, LV_ALIGN_LEFT_MID, 12, 0);
+        else lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -10);
+        lv_obj_set_style_border_width(back, 0, 0);
+    }
 
     s_sub = scr;
+    s_sub_from = from;
     bubble_hide();
-    lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_MOVE_LEFT, 220, 0, false);
+    const lv_screen_load_anim_t in = from == UI_FROM_TOP      ? LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM
+                                     : from == UI_FROM_BOTTOM ? LV_SCREEN_LOAD_ANIM_MOVE_TOP
+                                                              : LV_SCREEN_LOAD_ANIM_MOVE_LEFT;
+    lv_screen_load_anim(scr, in, 220, 0, false);
     return scr;
 }
+
+lv_obj_t *ui_sub_screen(const char *title, lv_color_t accent) { return ui_sub_screen_from(title, accent, UI_FROM_RIGHT); }
 
 void ui_close_sub_screen(void)
 {
     if (!s_sub) return;
     lv_obj_t *old = s_sub;
     s_sub = NULL;
-    lv_screen_load_anim(s_main, LV_SCR_LOAD_ANIM_MOVE_RIGHT, 220, 0, false);
+    const lv_screen_load_anim_t out = s_sub_from == UI_FROM_TOP      ? LV_SCREEN_LOAD_ANIM_MOVE_TOP
+                                      : s_sub_from == UI_FROM_BOTTOM ? LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM
+                                                                     : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT;
+    lv_screen_load_anim(s_main, out, 220, 0, false);
     lv_obj_delete_delayed(old, 260);
     ui_refresh();
+}
+
+lv_obj_t *ui_sub_active(void) { return s_sub; }
+
+/* Swipe down on the main pages: quick panel; swipe up: every tool. */
+void ui_vgesture_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_sub || lv_screen_active() != s_main) return;
+    lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
+    if (d != LV_DIR_BOTTOM && d != LV_DIR_TOP) return;
+    lv_indev_wait_release(lv_indev_active());   /* no click on whatever was under the finger */
+    if (d == LV_DIR_BOTTOM) ui_open_quick();
+    else ui_open_apps();
 }
 
 /* ---- refresh -------------------------------------------------------------------------------------- */
@@ -462,6 +496,8 @@ void ui_init(void)
     page_helper_create(s_tiles[PAGE_HELPER]);
     page_phone_create(s_tiles[PAGE_PHONE]);
     lv_obj_add_event_cb(s_tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    /* a gesture goes to the first parent without GESTURE_BUBBLE: from the pages, that is the screen */
+    lv_obj_add_event_cb(s_main, ui_vgesture_cb, LV_EVENT_GESTURE, NULL);
 
     /* page dots */
     lv_obj_t *dots = lv_obj_create(s_main);

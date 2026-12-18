@@ -265,4 +265,63 @@ void scene_app(void)
     app_listen_stop();
     sim_push_ai("happy", "Тыңдап тұрмын!", "", "");
     sim_run(600);
+
+    /* 1.5.0: quick panel, every tool, stopwatch, calendar, owner card */
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_run(300);
+    sim_phone_push("GB({\"t\":\"weather\",\"temp\":270.15,\"hi\":272,\"lo\":265,\"hum\":80,\"code\":600,"
+                   "\"txt\":\"\\u049b\\u0430\\u0440\",\"loc\":\"\\u0410\\u043b\\u043c\\u0430\\u0442\\u044b\"})");
+    char ev[320];
+    snprintf(ev, sizeof(ev),
+             "GB({t:\"calendar\",id:11,type:0,timestamp:%lld,durationInSeconds:3600,"
+             "title:\"\\u041c\\u0430\\u0442\\u0435\\u043c\\u0430\\u0442\\u0438\\u043a\\u0430\",allDay:false})",
+             (long long)(hal_clock() + 3 * 3600));
+    sim_phone_push(ev);
+    snprintf(ev, sizeof(ev),
+             "GB({t:\"calendar\",id:12,type:0,timestamp:%lld,durationInSeconds:86400,"
+             "title:\"\\u0410\\u043d\\u0430\\u043c\\u043d\\u044b\\u04a3 \\u0442\\u0443\\u0493\\u0430\\u043d \\u043a\\u04af\\u043d\\u0456\",allDay:true})",
+             (long long)((hal_clock() / 86400 + 3) * 86400));
+    sim_phone_push(ev);
+    sim_run(800);
+    ui_go_home();
+    sim_run(5500);
+    ui_open_quick();
+    sim_run(600);
+    sim_shot("app_36_quick_panel");
+    ui_close_sub_screen();
+    sim_run(400);
+    ui_open_apps();
+    sim_run(600);
+    sim_shot("app_37_all_tools");
+    ui_close_sub_screen();
+    sim_run(400);
+    helper_open_stopwatch();
+    sim_run(400);
+    sim_touch(233 + 80, 196 + 28, 60);
+    sim_run(2300);
+    sim_touch(233 - 80, 196 + 28, 60);
+    sim_run(1700);
+    sim_touch(233 - 80, 196 + 28, 60);
+    sim_run(900);
+    sim_shot("app_38_stopwatch");
+    ui_close_sub_screen();
+    sim_run(400);
+    helper_open_calendar();
+    sim_run(500);
+    sim_shot("app_39_calendar");
+    ui_close_sub_screen();
+    sim_run(400);
+    helper_open_card();
+    sim_run(400);
+    sim_shot("app_40_card_empty");
+    ui_close_sub_screen();
+    sim_run(400);
+    sim_serial_send("EDITH {\"owner\":\"\\u0410\\u043b\\u043c\\u0430\\u0441\",\"phone\":\"+7 701 123 45 67\","
+                    "\"link\":\"https://t.me/almas\",\"bday\":\"05-14\"}");
+    sim_run(400);
+    helper_open_card();
+    sim_run(400);
+    sim_shot("app_41_card");
+    ui_close_sub_screen();
+    sim_run(400);
 }

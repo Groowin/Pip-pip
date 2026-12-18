@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "gb_proto.h"
+#include "profile.h"
 #include "sfx.h"
 
 #ifdef __cplusplus
@@ -17,7 +18,7 @@ extern "C" {
 #endif
 
 /* ---- time ---- */
-int64_t  hal_now(void);                       /* epoch seconds (UTC) */
+int64_t  hal_clock(void);                       /* epoch seconds (UTC) */
 uint32_t hal_millis(void);                    /* monotonic ms */
 bool     hal_time_valid(void);                /* RTC or SNTP has a real date */
 void     hal_local_time(struct tm *out);      /* owner's local time (timezone from settings) */
@@ -106,8 +107,26 @@ bool hal_phone_poll(gb_event_t *out);         /* next parsed event from the phon
 void hal_phone_forget(void);                  /* delete bonds (and drop the connection) */
 void hal_set_time(int64_t epoch);             /* time from the phone: clock + RTC; reported as a jump */
 
+/* ---- power / health ---- */
+/* The PMU cuts the power (state is saved first by the caller); the PWR key turns Edith on again. */
+void hal_power_off(void);
+/* Why the last boot happened when it was not a normal power-on or restart: a short Kazakh reason
+ * ("" otherwise). Stays the same until the next boot. */
+const char *hal_reset_reason(void);
+/* The last saved crash (panic text, task) and how many unexpected resets happened; "" / 0 if none. */
+const char *hal_crash_info(void);
+uint32_t    hal_crash_count(void);
+
+/* ---- USB serial: the web page writes the profile and Wi-Fi (profile.h protocol) ---- */
+bool hal_serial_poll(char *line, size_t n);   /* next complete line from the computer */
+void hal_serial_write(const char *line);      /* one line back (a newline is added) */
+
+/* ---- Wi-Fi / AI bridge settings (from the web page, else from secrets.h) ---- */
+void hal_net_get(netcfg_t *out);
+bool hal_net_save(const netcfg_t *cfg);       /* takes effect after hal_restart() */
+
 /* ---- misc ---- */
-uint32_t hal_random(void);
+uint32_t hal_rand(void);
 void     hal_restart(void);
 const char *hal_version(void);
 

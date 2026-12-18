@@ -493,12 +493,15 @@ void phone_open_pairing(void)
     lv_obj_t *n = ui_label(scr, &font_bota_24, COL_TEXT, PHONE_NAME);
     lv_obj_align(n, LV_ALIGN_TOP_MID, 0, 116);
     lv_obj_t *steps = ui_label(scr, &font_bota_18, COL_TEXT,
-                               "1. Android-қа Gadgetbridge орнат (F-Droid).\n"
+                               "1. QR: Gadgetbridge орнат.\n"
                                "2. «+» бас, «" PHONE_NAME "» таңда.\n"
                                "3. Жұптауға рұқсат бер.");
     lv_obj_set_width(steps, 310);
     lv_label_set_long_mode(steps, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_align(steps, LV_ALIGN_TOP_MID, 18, 160);
+    lv_obj_align(steps, LV_ALIGN_TOP_MID, 18, 154);
+    /* scan with the phone: the Gadgetbridge page on F-Droid */
+    lv_obj_t *qr = ui_gadgetbridge_qr(scr, 96);
+    lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, 244);
     R.state = ui_label(scr, &font_bota_18, COL_ACCENT, "");
     lv_obj_align(R.state, LV_ALIGN_BOTTOM_MID, 0, -70);
     pairing_refresh();

@@ -10,6 +10,6 @@ idf_component_register(
     INCLUDE_DIRS "." "core" "app" "fonts" "hw"
     LDFRAGMENTS "linker.lf"
     REQUIRES nvs_flash esp_wifi esp_netif esp_event esp_http_client esp_timer esp_driver_gpio
-             esp_driver_i2c esp_app_format mbedtls lwip bt)
+             esp_driver_i2c esp_driver_usb_serial_jtag esp_app_format espcoredump mbedtls lwip bt)
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)

@@ -177,6 +177,27 @@ static void test_rx(void)
     CHECK(n_lines == 0);
 }
 
+/* Gadgetbridge asks for our calendar ids after setting the time; we answer with the ids we hold,
+ * it deletes the stale ones and sends the missing ones. */
+static void test_cal_sync(void)
+{
+    CHECK(parse("GB({\"t\":\"force_calendar_sync_start\"})") && ev.type == GB_CAL_SYNC);
+    char b[128];
+    const int64_t ids[] = { 12, 7000000001LL, -3 };
+    size_t n = gb_fmt_cal_sync(b, sizeof(b), ids, 3);
+    CHECK(!strcmp(b, "\r\n{\"t\":\"force_calendar_sync\",\"ids\":[12,7000000001,-3]}\r\n") && n == strlen(b));
+    n = gb_fmt_cal_sync(b, sizeof(b), NULL, 0);
+    CHECK(!strcmp(b, "\r\n{\"t\":\"force_calendar_sync\",\"ids\":[]}\r\n") && n == strlen(b));
+    /* too small for every id: the ids that fit, still valid JSON */
+    char s[48];
+    n = gb_fmt_cal_sync(s, sizeof(s), ids, 3);
+    CHECK(n == strlen(s) && n < sizeof(s));
+    CHECK(strstr(s, "\"ids\":[12]}\r\n") != NULL);
+    char t[8];
+    n = gb_fmt_cal_sync(t, sizeof(t), ids, 3);
+    CHECK(n == 0 && t[0] == 0);         /* not even the frame fits: nothing */
+}
+
 static void test_fmt(void)
 {
     char b[128];
@@ -338,6 +359,7 @@ int main(void)
     test_types();
     test_rx();
     test_fmt();
+    test_cal_sync();
     printf("gb: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

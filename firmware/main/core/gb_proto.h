@@ -15,7 +15,7 @@ extern "C" {
 #define GB_TEXT_MAX 512   /* UTF-8 bytes incl. NUL, cut on a code point boundary */
 
 typedef enum { GB_NONE = 0, GB_NOTIFY, GB_NOTIFY_DEL, GB_CALL, GB_MUSIC_INFO, GB_MUSIC_STATE,
-               GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME } gb_type_t;
+               GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME, GB_CAL_SYNC } gb_type_t;
 typedef enum { GB_CALL_INCOMING, GB_CALL_OUTGOING, GB_CALL_START, GB_CALL_END, GB_CALL_OTHER } gb_call_t;
 
 typedef struct {
@@ -52,6 +52,9 @@ size_t gb_fmt_notify(char *out, size_t n, const char *cmd, int64_t id);
 size_t gb_fmt_find_phone(char *out, size_t n, bool on);
 size_t gb_fmt_steps(char *out, size_t n, uint32_t steps);
 size_t gb_fmt_version(char *out, size_t n, const char *fw);
+/* Answer to force_calendar_sync_start (and sent on connect): the calendar ids we hold. As many ids as
+ * fit; 0 and "" when not even the empty list fits. */
+size_t gb_fmt_cal_sync(char *out, size_t n, const int64_t *ids, int count);
 
 /* Set our clock from the phone's time ts? Yes when ours is not valid or differs by more than 2 s. */
 bool   gb_should_set_clock(bool valid, int64_t now, int64_t ts);

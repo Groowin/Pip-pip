@@ -11,6 +11,7 @@ static const char *TAG = "pmu";
 #define AXP_STATUS1       0x00
 #define AXP_STATUS2       0x01
 #define AXP_IC_TYPE       0x03
+#define AXP_COMMON_CFG    0x10   /* bit 0: soft power off */
 #define AXP_GAUGE_WDT     0x18
 #define AXP_ADC_CTRL      0x30
 #define AXP_INTEN2        0x41
@@ -82,3 +83,11 @@ int pmu_take_key(void)
 int  pmu_battery_percent(void) { return s_percent; }
 bool pmu_charging(void) { return s_charging; }
 bool pmu_vbus(void) { return s_vbus; }
+
+/* Cuts every rail; the PWR key turns the board on again (with USB in, it may stay powered). */
+void pmu_power_off(void)
+{
+    if (!s_dev) return;
+    ESP_LOGI(TAG, "power off");
+    set_bits(AXP_COMMON_CFG, 0x01);
+}

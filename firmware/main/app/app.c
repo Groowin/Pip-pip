@@ -26,7 +26,7 @@ static bool     s_ai_talking;
 app_t *app(void) { return &s_app; }
 
 /* ---- time --------------------------------------------------------------------------------------- */
-int32_t app_local_day(void) { return (int32_t)((hal_now() + s_app.set.utc_offset_min * 60) / 86400); }
+int32_t app_local_day(void) { return (int32_t)((hal_clock() + s_app.set.utc_offset_min * 60) / 86400); }
 
 int app_local_minutes(void)
 {
@@ -42,7 +42,7 @@ static int local_hour(void)
 }
 
 static void morning_brief(void);
-static void say(line_id_t id) { ui_say(line_pick(id, hal_random()), 0); }
+static void say(line_id_t id) { ui_say(line_pick(id, hal_rand()), 0); }
 
 /* ---- persistence --------------------------------------------------------------------------------- */
 static void settings_default(settings_t *s)
@@ -73,8 +73,12 @@ void app_save_now(void)
     hal_store_save("pet", &s_app.pet, sizeof(s_app.pet));
     hal_store_save("set", &s_app.set, sizeof(s_app.set));
     hal_store_save("day", &s_app.today, sizeof(s_app.today));
+    if (s_app.cal_dirty) {
+        hal_store_save("cal", &s_app.cal, sizeof(s_app.cal));
+        s_app.cal_dirty = false;
+    }
     s_app.dirty = false;
-    s_app.last_save = hal_now();
+    s_app.last_save = hal_clock();
 }
 
 void app_mark_dirty(void) { s_app.dirty = true; }
@@ -84,7 +88,7 @@ void app_settings_changed(void)
     hal_set_utc_offset_min(s_app.set.utc_offset_min);
     hal_set_volume(s_app.set.sound ? s_app.set.volume : 0);
     if (ui_screen_on()) hal_set_brightness(s_app.set.brightness);
-    int64_t now = hal_now();
+    int64_t now = hal_clock();
     s_app.next_water = s_app.set.water_min ? now + s_app.set.water_min * 60 : 0;
     s_app.next_stand = s_app.set.stand_min ? now + s_app.set.stand_min * 60 : 0;
     s_app.dirty = true;
@@ -133,7 +137,7 @@ static void egg_mark(pet_mark_t m)
     if (now != before) {
         ui_burst(FX_SPARKLE, 6);   /* the spots on the shell just changed colour */
         say(CLUE[m]);
-    } else if (hal_random() % 3 == 0) {
+    } else if (hal_rand() % 3 == 0) {
         say(CLUE[m]);
     }
     s_app.dirty = true;
@@ -143,7 +147,7 @@ static void egg_mark(pet_mark_t m)
 /* ---- actions --------------------------------------------------------------------------------------- */
 pet_result_t app_feed(pet_food_t food)
 {
-    pet_result_t r = pet_feed(&s_app.pet, food, hal_now());
+    pet_result_t r = pet_feed(&s_app.pet, food, hal_clock());
     switch (r) {
     case PET_OK:
         ui_react(PET_FACE_EATING, 2400, SFX_EAT);
@@ -169,7 +173,7 @@ pet_result_t app_feed(pet_food_t food)
 
 pet_result_t app_clean(void)
 {
-    pet_result_t r = pet_clean(&s_app.pet, hal_now());
+    pet_result_t r = pet_clean(&s_app.pet, hal_clock());
     if (r == PET_OK) {
         ui_react(PET_FACE_HAPPY, 2200, SFX_CLEAN);
         ui_burst(FX_BUBBLE, 10);
@@ -186,7 +190,7 @@ pet_result_t app_clean(void)
 
 pet_result_t app_medicine(void)
 {
-    pet_result_t r = pet_medicine(&s_app.pet, hal_now());
+    pet_result_t r = pet_medicine(&s_app.pet, hal_clock());
     if (r == PET_OK) {
         ui_react(PET_FACE_HAPPY, 2000, SFX_MEDICINE);
         ui_burst(FX_SPARKLE, 6);
@@ -205,13 +209,13 @@ pet_result_t app_toggle_sleep(void)
 {
     pet_result_t r;
     if (s_app.pet.asleep) {
-        r = pet_wake(&s_app.pet, hal_now());
+        r = pet_wake(&s_app.pet, hal_clock());
         if (r == PET_OK) {
             ui_react(PET_FACE_SURPRISED, 1200, SFX_WAKE);
             say(L_WAKE_OK);
         }
     } else {
-        r = pet_sleep(&s_app.pet, hal_now());
+        r = pet_sleep(&s_app.pet, hal_clock());
         if (r == PET_OK) {
             ui_sfx(SFX_SLEEP);
             say(L_SLEEP_OK);
@@ -236,7 +240,7 @@ void app_cuddle(void)
         ui_burst(FX_HEART, 2);
         return;
     }
-    pet_result_t r = pet_cuddle(&s_app.pet, hal_now());
+    pet_result_t r = pet_cuddle(&s_app.pet, hal_clock());
     ui_burst(FX_HEART, r == PET_OK ? 6 : 2);
     if (r == PET_OK) {
         ui_react(PET_FACE_LOVE, 2600, SFX_LOVE);
@@ -271,14 +275,14 @@ void app_poke(int32_t x, int32_t y)
         s_poke_window_ms = ms;
         return;
     }
-    bool giggle = (hal_random() % 3) == 0;
+    bool giggle = (hal_rand() % 3) == 0;
     ui_react(giggle ? PET_FACE_HAPPY : PET_FACE_SURPRISED, 900, giggle ? SFX_GIGGLE : SFX_POKE);
     if (s_poke_count == 1 || giggle) say(L_POKE);
 }
 
 void app_game_over(int score, bool won)
 {
-    pet_result_t r = pet_play_result(&s_app.pet, hal_now(), score, won);
+    pet_result_t r = pet_play_result(&s_app.pet, hal_clock(), score, won);
     if (r == PET_OK) s_app.today.games++;
     s_app.dirty = true;
     ui_refresh();
@@ -302,7 +306,7 @@ void app_motion(motion_event_t ev)
             egg_mark(PET_MARK_SHAKE);
             break;
         }
-        pet_rough_handling(&s_app.pet, hal_now());
+        pet_rough_handling(&s_app.pet, hal_clock());
         face_wobble(ui_face(), 1500);
         ui_react(PET_FACE_DIZZY, 2800, SFX_DIZZY);
         ui_burst(FX_STAR, 6);
@@ -320,7 +324,7 @@ void app_motion(motion_event_t ev)
     case MOTION_PUTDOWN:
         if (egg || s_app.pet.asleep) break;
         ui_react(PET_FACE_HAPPY, 1200, SFX_NONE);
-        if (hal_random() % 2) say(L_PUTDOWN);
+        if (hal_rand() % 2) say(L_PUTDOWN);
         break;
     case MOTION_FLIP:
         ui_wake_screen();
@@ -353,7 +357,7 @@ void app_steps(uint32_t steps)
     if (!steps) return;
     uint32_t before = s_app.today.steps;
     s_app.today.steps += steps;
-    s_last_steps_at = hal_now();
+    s_last_steps_at = hal_clock();
     pet_add_steps(&s_app.pet, steps);
     uint32_t goal = s_app.set.step_goal ? s_app.set.step_goal : 6000;
     if (before < goal && s_app.today.steps >= goal) {
@@ -385,17 +389,17 @@ void app_timer_start(uint32_t seconds)
 {
     if (seconds == 0) return;
     s_app.timer_total_s = seconds;
-    s_app.timer_end = hal_now() + seconds;
+    s_app.timer_end = hal_clock() + seconds;
     s_app.timer_paused_left = 0;
 }
 
 void app_timer_pause(void)
 {
     if (s_app.timer_paused_left) {
-        s_app.timer_end = hal_now() + s_app.timer_paused_left;
+        s_app.timer_end = hal_clock() + s_app.timer_paused_left;
         s_app.timer_paused_left = 0;
     } else if (s_app.timer_end) {
-        int64_t left = s_app.timer_end - hal_now();
+        int64_t left = s_app.timer_end - hal_clock();
         s_app.timer_paused_left = left > 0 ? (uint32_t)left : 1;
         s_app.timer_end = 0;
     }
@@ -412,7 +416,7 @@ int app_timer_left(void)
 {
     if (s_app.timer_paused_left) return (int)s_app.timer_paused_left;
     if (!s_app.timer_end) return -1;
-    int64_t left = s_app.timer_end - hal_now();
+    int64_t left = s_app.timer_end - hal_clock();
     return left > 0 ? (int)left : 0;
 }
 
@@ -422,7 +426,7 @@ int app_timer_left(void)
 void app_pomo_start(void)
 {
     s_app.pomo = POMO_WORK;
-    s_app.pomo_end = hal_now() + POMO_WORK_S;
+    s_app.pomo_end = hal_clock() + POMO_WORK_S;
 }
 
 void app_pomo_stop(void)
@@ -434,7 +438,7 @@ void app_pomo_stop(void)
 int app_pomo_left(void)
 {
     if (s_app.pomo == POMO_IDLE) return -1;
-    int64_t left = s_app.pomo_end - hal_now();
+    int64_t left = s_app.pomo_end - hal_clock();
     return left > 0 ? (int)left : 0;
 }
 
@@ -622,7 +626,7 @@ size_t app_state_json(char *buf, size_t len)
     /* the phone's weather, when fresh (place and sky come from the phone: escape) */
     char weather[200] = "";
     const phone_t *ph = &s_app.phone;
-    if (ph->weather_ok && hal_now() - ph->weather_at < 6 * 3600) {
+    if (ph->weather_ok && hal_clock() - ph->weather_at < 6 * 3600) {
         char w[128], we[160];
         snprintf(w, sizeof(w), "%s %+d°C %s", ph->place, (int)ph->temp_c, ph->sky);
         json_escape(we, sizeof(we), w);
@@ -637,7 +641,7 @@ size_t app_state_json(char *buf, size_t len)
                      "\"timer_left\":%d,\"alarm\":\"%s%02d:%02d\"%s,\"lang\":\"kk\"}",
                      name, owner, pet_species_id((pet_species_t)p->species), p->legend ? "true" : "false",
                      pet_title_kk(p), pet_form_name_kk((pet_form_t)p->form),
-                     (unsigned)pet_age_days(p, hal_now()), (unsigned)pet_level(p), pet_percent(p->fullness),
+                     (unsigned)pet_age_days(p, hal_clock()), (unsigned)pet_level(p), pet_percent(p->fullness),
                      pet_percent(p->fun), pet_percent(p->energy), pet_percent(p->hygiene), pet_percent(p->health),
                      pet_percent(p->bond), p->asleep ? "true" : "false", p->sick ? "true" : "false", p->poop,
                      (unsigned)p->coins, (unsigned)s_app.today.steps, (unsigned)needs, pet_face_name(pet_face(p)),
@@ -693,7 +697,7 @@ void app_listen_stop(void)
 void app_ai_event(const char *event)
 {
     if (!ai_ready() || s_app.listening || s_app.thinking) return;
-    int64_t now = hal_now();
+    int64_t now = hal_clock();
     if (now - s_last_ai_event < AI_EVENT_GAP_S && strcmp(event, "hatch") != 0 &&
         strcmp(event, "evolve") != 0 && strcmp(event, "legend") != 0)
         return;
@@ -724,13 +728,13 @@ static void apply_action(const char *a)
     } else if (strcmp(a, "pomodoro") == 0) {
         app_pomo_start();
     } else if (strcmp(a, "feed") == 0) {
-        pet_feed(&s_app.pet, PET_FOOD_MEAL, hal_now());
+        pet_feed(&s_app.pet, PET_FOOD_MEAL, hal_clock());
     } else if (strcmp(a, "clean") == 0) {
-        pet_clean(&s_app.pet, hal_now());
+        pet_clean(&s_app.pet, hal_clock());
     } else if (strcmp(a, "sleep") == 0) {
-        pet_sleep(&s_app.pet, hal_now());
+        pet_sleep(&s_app.pet, hal_clock());
     } else if (strcmp(a, "medicine") == 0) {
-        pet_medicine(&s_app.pet, hal_now());
+        pet_medicine(&s_app.pet, hal_clock());
     }
     s_app.dirty = true;
     ui_refresh();
@@ -769,8 +773,33 @@ static void handle_ai(const hal_ai_msg_t *m)
 }
 
 /* ---- timers ---------------------------------------------------------------------------------------- */
+/* "Starts in 10 minutes" for the phone's events (titles stay on the device). */
+#define CAL_LEAD_S 600
+static void check_calendar(int64_t now)
+{
+    static int64_t next_prune;
+    if (now >= next_prune) {
+        next_prune = now + 3600;
+        if (cal_prune(&s_app.cal, now)) {
+            s_app.cal_dirty = true;
+            ui_calendar_changed();
+        }
+    }
+    const cal_event_t *e = cal_due(&s_app.cal, now, CAL_LEAD_S);
+    if (!e) return;
+    s_app.cal_dirty = true;
+    const int mins = (int)((e->ts - now + 59) / 60);
+    char buf[CAL_TITLE + 48];
+    snprintf(buf, sizeof(buf), "%d минуттан кейін: %s", mins < 1 ? 1 : mins, e->title[0] ? e->title : "іс");
+    ui_wake_screen();
+    ui_go_home();
+    ui_react(PET_FACE_SURPRISED, 2500, SFX_REMINDER);
+    ui_say(buf, 6000);
+}
+
 static void check_helpers(int64_t now)
 {
+    check_calendar(now);
     if (s_app.timer_end && now >= s_app.timer_end) {
         s_app.timer_end = 0;
         s_app.timer_total_s = 0;
@@ -819,7 +848,7 @@ static void check_clock_events(int64_t now)
             s_app.alarm_started = now;
             hal_set_volume(alarm_volume(s_app.set.volume));   /* audible even with sounds off */
             ui_wake_screen();
-            ui_alarm_overlay(true, "Оятқыш", line_pick(L_ALARM, hal_random()));
+            ui_alarm_overlay(true, "Оятқыш", line_pick(L_ALARM, hal_rand()));
             hal_sfx(SFX_ALARM);
         }
     }
@@ -860,6 +889,17 @@ static void check_clock_events(int64_t now)
         morning_brief();
         app_ai_event("morning");
     }
+    if (s_app.prof.bday_m && s_app.bday_said_day != day && tm.tm_hour >= 8 && tm.tm_hour < 22 &&
+        profile_birthday(&s_app.prof, tm.tm_mon + 1, tm.tm_mday) && hal_time_valid()) {
+        s_app.bday_said_day = day;
+        char hb[96];
+        snprintf(hb, sizeof(hb), "Туған күніңмен, %s! Мен сенің досыңмын!", s_app.prof.owner[0] ? s_app.prof.owner : "досым");
+        ui_wake_screen();
+        ui_go_home();
+        ui_react(PET_FACE_HAPPY, 4000, SFX_EVOLVE);
+        ui_burst(FX_STAR, 14);
+        ui_say(hb, 7000);
+    }
     if (s_app.today.day != day) {
         memset(&s_app.today, 0, sizeof(s_app.today));
         s_app.today.day = day;
@@ -882,56 +922,21 @@ static void copy_text(char *dst, size_t cap, const char *src)
     dst[n] = 0;
 }
 
-static void cal_put(const gb_event_t *e)
-{
-    phone_t *ph = &s_app.phone;
-    int slot = -1;
-    for (int i = 0; i < ph->cal_n; i++)
-        if (ph->cal[i].id == e->id) slot = i;
-    if (slot < 0 && ph->cal_n < CAL_MAX) slot = ph->cal_n++;
-    if (slot < 0) {   /* full: replace the one furthest in the future, if this one is sooner */
-        slot = 0;
-        for (int i = 1; i < ph->cal_n; i++)
-            if (ph->cal[i].ts > ph->cal[slot].ts) slot = i;
-        if (ph->cal[slot].ts < e->ts) return;
-    }
-    cal_event_t *c = &ph->cal[slot];
-    c->id = e->id;
-    c->ts = e->ts;
-    c->dur_s = e->dur_s;
-    c->all_day = e->all_day;
-    copy_text(c->title, sizeof(c->title), e->title);
-}
-
-static void cal_del(int64_t id)
-{
-    phone_t *ph = &s_app.phone;
-    for (int i = 0; i < ph->cal_n; i++) {
-        if (ph->cal[i].id != id) continue;
-        ph->cal[i] = ph->cal[--ph->cal_n];
-        return;
-    }
-}
-
 /* Morning hello with the phone's weather and today's first event, when we have them. */
 static void morning_brief(void)
 {
     const phone_t *ph = &s_app.phone;
     char buf[300];
-    int n = snprintf(buf, sizeof(buf), "%s", line_pick(L_MORNING, hal_random()));
-    const int64_t now = hal_now();
+    int n = 0;
+    if (s_app.prof.owner[0]) n = snprintf(buf, sizeof(buf), "%s! ", s_app.prof.owner);
+    n += snprintf(buf + n, sizeof(buf) - (size_t)n, "%s", line_pick(L_MORNING, hal_rand()));
+    const int64_t now = hal_clock();
     if (ph->weather_ok && now - ph->weather_at < 12 * 3600 && n < (int)sizeof(buf))
         n += snprintf(buf + n, sizeof(buf) - (size_t)n, " %s: %+d°, %s.", ph->place, (int)ph->temp_c, ph->sky);
-    const int32_t today = app_local_day();
-    int count = 0;
-    const cal_event_t *first = NULL;
-    for (int i = 0; i < ph->cal_n; i++) {
-        const cal_event_t *c = &ph->cal[i];
-        if ((int32_t)((c->ts + s_app.set.utc_offset_min * 60) / 86400) != today) continue;
-        count++;
-        if (!first || c->ts < first->ts) first = c;
-    }
-    if (first && n < (int)sizeof(buf)) {
+    const cal_event_t *ev[CAL_MAX];
+    const int count = cal_on_day(&s_app.cal, app_local_day(), s_app.set.utc_offset_min, ev, CAL_MAX);
+    if (count && n < (int)sizeof(buf)) {
+        const cal_event_t *first = ev[0];
         time_t lt = (time_t)(first->ts + s_app.set.utc_offset_min * 60);
         struct tm tm;
         gmtime_r(&lt, &tm);
@@ -969,12 +974,21 @@ void app_phone_find_stop(void)
     ui_react(PET_FACE_HAPPY, 1500, SFX_HAPPY);
 }
 
+/* Our calendar ids, so Gadgetbridge can send the events we miss and delete the stale ones. */
+static void cal_send_ids(void)
+{
+    int64_t ids[CAL_MAX];
+    const int n = cal_ids(&s_app.cal, ids, CAL_MAX);
+    char l[CAL_MAX * 21 + 64];
+    if (gb_fmt_cal_sync(l, sizeof(l), ids, n)) phone_send(l);
+}
+
 void app_phone_event(const gb_event_t *e)
 {
     phone_t *ph = &s_app.phone;
     switch (e->type) {
     case GB_NOTIFY: {
-        const notif_t *n = notif_add(ph->notifs, e, hal_now());
+        const notif_t *n = notif_add(ph->notifs, e, hal_clock());
         ph->notif_ver++;
         if (!n) break;
         ui_wake_screen();
@@ -1008,7 +1022,7 @@ void app_phone_event(const gb_event_t *e)
     case GB_MUSIC_STATE: ph->playing = e->playing; break;
     case GB_WEATHER:
         ph->weather_ok = true;
-        ph->weather_at = hal_now();
+        ph->weather_at = hal_clock();
         copy_text(ph->place, sizeof(ph->place), e->title);
         copy_text(ph->sky, sizeof(ph->sky), e->body);
         ph->temp_c = e->temp_c;
@@ -1019,10 +1033,17 @@ void app_phone_event(const gb_event_t *e)
         if (e->on) find_start();
         else app_phone_find_stop();
         break;
-    case GB_CALENDAR: cal_put(e); break;
-    case GB_CALENDAR_DEL: cal_del(e->id); break;
+    case GB_CALENDAR:
+        if (cal_put(&s_app.cal, e->id, e->ts, e->dur_s, e->all_day, e->title)) s_app.cal_dirty = true;
+        ui_calendar_changed();
+        break;
+    case GB_CALENDAR_DEL:
+        if (cal_del(&s_app.cal, e->id)) s_app.cal_dirty = true;
+        ui_calendar_changed();
+        break;
+    case GB_CAL_SYNC: cal_send_ids(); break;
     case GB_TIME:
-        if (gb_should_set_clock(hal_time_valid(), hal_now(), e->ts)) hal_set_time(e->ts);
+        if (gb_should_set_clock(hal_time_valid(), hal_clock(), e->ts)) hal_set_time(e->ts);
         if (e->tz_min != s_app.set.utc_offset_min && e->tz_min >= -12 * 60 && e->tz_min <= 14 * 60) {
             s_app.set.utc_offset_min = (int16_t)e->tz_min;
             app_settings_changed();
@@ -1085,6 +1106,7 @@ static void phone_hello(void)
     phone_send(l);
     gb_fmt_status(l, sizeof(l), hal_battery_percent(), hal_charging());
     phone_send(l);
+    cal_send_ids();   /* Gadgetbridge drops what it deleted and sends what we miss (if calendar sync is on) */
 }
 
 /* Connection changes and the periodic battery / step reports. */
@@ -1099,13 +1121,13 @@ static void phone_link(int64_t now)
             ph->next_status = now + PHONE_STATUS_S;
             ph->next_steps = now + PHONE_STEPS_S;
             ph->steps_sent = s_app.today.steps;
-            ui_toast(line_pick(L_PHONE_ON, hal_random()));
+            ui_toast(line_pick(L_PHONE_ON, hal_rand()));
         } else if (ph->state == HAL_PHONE_CONNECTED) {
             if (ph->call_active) {
                 ph->call_active = false;
                 ui_phone_call(false);
             }
-            ui_toast(line_pick(L_PHONE_OFF, hal_random()));
+            ui_toast(line_pick(L_PHONE_OFF, hal_rand()));
         }
         ph->state = (uint8_t)st;
         ui_phone_changed();
@@ -1125,10 +1147,91 @@ static void phone_link(int64_t now)
     }
 }
 
+/* ---- the web page: profile and Wi-Fi over USB ------------------------------------------------ */
+static void profile_saved(unsigned changed)
+{
+    if (changed & PL_CHANGED_PROFILE) {
+        hal_store_save("prof", &s_app.prof, sizeof(s_app.prof));
+        snprintf(s_app.set.owner, sizeof(s_app.set.owner), "%s", s_app.prof.owner);
+        s_app.dirty = true;
+    }
+    ui_wake_screen();
+    if (changed & PL_CHANGED_NET) {
+        ui_react(PET_FACE_HAPPY, 2500, SFX_HAPPY);
+        ui_say("Wi-Fi сақталды. Қайта қосыламын...", 4000);
+        s_app.restart_at = hal_clock() + 4;
+    } else if (changed & PL_CHANGED_PROFILE) {
+        char hi[80];
+        if (s_app.prof.owner[0]) snprintf(hi, sizeof(hi), "Сақтадым! Сәлем, %s!", s_app.prof.owner);
+        else snprintf(hi, sizeof(hi), "Сақтадым!");
+        ui_go_home();
+        ui_react(PET_FACE_HAPPY, 2500, SFX_HAPPY);
+        ui_burst(FX_HEART, 6);
+        ui_say(hi, 4000);
+    }
+}
+
+static void serial_tick(void)
+{
+    static char line[PROFILE_LINE_MAX], out[PROFILE_LINE_MAX];   /* off the LVGL task stack */
+    static netcfg_t net;                                         /* holds the Wi-Fi password: never logged */
+    for (int i = 0; i < 2 && hal_serial_poll(line, sizeof(line)); i++) {
+        hal_net_get(&net);
+        unsigned changed = 0;
+        char err[24];
+        switch (profile_line(line, &s_app.prof, &net, &changed, err, sizeof(err))) {
+        case PL_QUERY:
+            if (profile_reply(&s_app.prof, &net, hal_version(), out, sizeof(out))) hal_serial_write(out);
+            break;
+        case PL_SAVED:
+            if ((changed & PL_CHANGED_NET) && !hal_net_save(&net)) {
+                hal_serial_write("EDITH ERR store");
+                break;
+            }
+            hal_serial_write("EDITH OK");
+            if (changed) profile_saved(changed);
+            break;
+        case PL_ERROR:
+            snprintf(out, sizeof(out), "EDITH ERR %s", err);
+            hal_serial_write(out);
+            break;
+        default: break;
+        }
+        memset(&net, 0, sizeof(net));
+        memset(line, 0, sizeof(line));   /* the line may carry the password too */
+    }
+}
+
+/* ---- power ------------------------------------------------------------------------------------- */
+static void power_off_cb(lv_timer_t *t)
+{
+    (void)t;
+    hal_power_off();
+}
+
+void app_power_off(void)
+{
+    s_app.cal_dirty = true;
+    app_save_now();
+    ui_go_home();
+    ui_react(PET_FACE_SLEEPY, 2000, SFX_SLEEP);
+    ui_say("Сау бол! Қосу үшін PWR батырмасын бас.", 2000);
+    lv_timer_t *t = lv_timer_create(power_off_cb, 1800, NULL);
+    lv_timer_set_repeat_count(t, 1);
+}
+
+void app_restart(void)
+{
+    s_app.restart_at = 0;
+    s_app.cal_dirty = true;
+    app_save_now();
+    hal_restart();
+}
+
 static void tick_1s(lv_timer_t *t)
 {
     (void)t;
-    const int64_t now = hal_now();
+    const int64_t now = hal_clock();
     uint32_t fresh = pet_tick(&s_app.pet, now, local_hour());
     if (s_app.alarm_ringing && alarm_timed_out(s_app.alarm_started, now)) alarm_stop();   /* nobody answered */
 
@@ -1161,8 +1264,9 @@ static void tick_1s(lv_timer_t *t)
 
     check_helpers(now);
     check_clock_events(now);
+    if (s_app.restart_at && now >= s_app.restart_at) app_restart();
 
-    if ((s_app.dirty && now - s_app.last_save >= SAVE_EVERY_S) || now - s_app.last_save >= 300) app_save_now();
+    if (((s_app.dirty || s_app.cal_dirty) && now - s_app.last_save >= SAVE_EVERY_S) || now - s_app.last_save >= 300) app_save_now();
     /* stats drift every minute, the egg cracks, the pet hatches or grows: keep the pages current */
     if (ui_screen_on()) ui_refresh();
     ui_tick_1s();
@@ -1175,7 +1279,8 @@ static void apply_time_jump(int64_t d)
     pet_time_shift(&s_app.pet, d);
     int64_t *ts[] = {&s_app.timer_end, &s_app.pomo_end, &s_app.next_water, &s_app.next_stand,
                      &s_app.last_save, &s_last_ai_event, &s_last_steps_at, &s_app.alarm_started,
-                     &s_app.phone.next_status, &s_app.phone.next_steps, &s_app.phone.weather_at};
+                     &s_app.phone.next_status, &s_app.phone.next_steps, &s_app.phone.weather_at,
+                     &s_app.restart_at};
     for (size_t i = 0; i < sizeof(ts) / sizeof(ts[0]); i++)
         if (*ts[i]) *ts[i] += d;
     s_app.dirty = true;
@@ -1195,16 +1300,17 @@ static void tick_fast(lv_timer_t *t)
     wake_tick(busy);
     if (s_app.alarm_ringing && !busy) hal_sfx(SFX_ALARM);
 
+    serial_tick();
     static gb_event_t ev;    /* ~800 bytes: off the stack too */
     for (int i = 0; i < 4 && hal_phone_poll(&ev); i++) app_phone_event(&ev);
-    phone_link(hal_now());
+    phone_link(hal_clock());
     phone_t *ph = &s_app.phone;
     if (ph->finding) {
         ui_activity();   /* keep the screen on */
         if (!busy && hal_millis() - ph->find_beep_ms >= FIND_BEEP_MS) {
             ph->find_beep_ms = hal_millis();
             hal_sfx(SFX_ALARM);
-            face_look_at(ui_face(), (int32_t)(hal_random() % UI_W), (int32_t)(hal_random() % UI_H));
+            face_look_at(ui_face(), (int32_t)(hal_rand() % UI_W), (int32_t)(hal_rand() % UI_H));
         }
     }
 }
@@ -1218,7 +1324,7 @@ void app_init(void)
     LV_ASSERT_MALLOC(notifs);
     notif_init(notifs);
     s_app.phone.notifs = notifs;
-    const int64_t now = hal_now();
+    const int64_t now = hal_clock();
     if (!hal_store_load("set", &s_app.set, sizeof(s_app.set)) || s_app.set.version != SETTINGS_VERSION) {
         /* A version 2 save (1.0/1.1) is the same layout without the fields from wake_word on. */
         static settings_t old;
@@ -1240,10 +1346,15 @@ void app_init(void)
             pet_migrate_v3(&s_app.pet, &old, pet_save_v3_size()))
             s_app.dirty = true;  /* write it back in the new layout */
         else
-            pet_init(&s_app.pet, now, hal_random());
+            pet_init(&s_app.pet, now, hal_rand());
     }
     if (pet_rename_default(&s_app.pet)) s_app.dirty = true;   /* an old default name (1.0-1.2) -> Эдит */
     if (!hal_store_load("day", &s_app.today, sizeof(s_app.today))) memset(&s_app.today, 0, sizeof(s_app.today));
+    if (!hal_store_load("cal", &s_app.cal, sizeof(s_app.cal)) || !cal_valid(&s_app.cal)) cal_init(&s_app.cal);
+    if (!hal_store_load("prof", &s_app.prof, sizeof(s_app.prof)) || !profile_valid(&s_app.prof))
+        profile_init(&s_app.prof);
+    if (s_app.prof.owner[0]) snprintf(s_app.set.owner, sizeof(s_app.set.owner), "%s", s_app.prof.owner);
+    sw_reset(&s_app.sw);
 
     /* Catch up on the time the device was off before the UI shows anything. */
     pet_tick(&s_app.pet, now, local_hour());
@@ -1258,6 +1369,7 @@ void app_init(void)
     s_app.next_water = s_app.set.water_min ? now + s_app.set.water_min * 60 : 0;
     s_app.next_stand = s_app.set.stand_min ? now + s_app.set.stand_min * 60 : 0;
     s_app.bedtime_said_day = -1;
+    s_app.bday_said_day = -1;
     s_app.greeted_day = app_local_day();      /* the hello below is enough for today's first boot */
 
     ui_init();
@@ -1268,6 +1380,12 @@ void app_init(void)
     else {
         ui_react(PET_FACE_HAPPY, 1800, SFX_HAPPY);
         say(L_HELLO);
+    }
+    const char *why = hal_reset_reason();
+    if (why[0]) {   /* crashed, froze or lost power: say so, the reason is in Settings too */
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Кенет қайта қосылдым: %s", why);
+        ui_toast(msg);
     }
     ui_refresh();
 }

@@ -25,7 +25,7 @@
 
 static const char *TAG = "ble_gb";
 
-#define DEVICE_NAME    "Bangle.js Joy"
+#define DEVICE_NAME    "Bangle.js Edith"
 #define EVENT_QUEUE    8
 #define TX_QUEUE       8
 #define TX_LINE_MAX    200

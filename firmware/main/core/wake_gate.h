@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// When the "Hi Joy" wake-word engine may listen, and when a hands-free utterance ends. Pure C.
+// When the "Edith" voice engine may listen, and when a hands-free utterance ends. Pure C.
 #pragma once
 
 #include <stdbool.h>
@@ -13,11 +13,11 @@ extern "C" {
 typedef struct {
     bool enabled, screen_on, audio_busy, recording, quiet_hours, charging;
     int battery;
-    bool ai_ready;
 } wake_inputs_t;
 
-/* True when the engine may run: switched on, the AI bridge is reachable, nothing is playing or
- * recording (so Joy's own voice cannot wake it), not quiet hours, and battery >= 20 % or charging. */
+/* True when the engine may run: switched on, nothing is playing or recording (so Edith's own voice
+ * cannot wake it), not quiet hours, and battery >= 20 % or charging. It needs no network: the
+ * commands are recognised on the device. */
 bool wake_gate(const wake_inputs_t *in);
 
 /* End of a hands-free utterance. */

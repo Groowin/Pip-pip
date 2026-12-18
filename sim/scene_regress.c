@@ -237,11 +237,15 @@ static void v2_settings_kept(void)
 
 static void wake_word_gate(void)
 {
+    sim_set_net(HAL_NET_OFF);           /* offline commands need no network */
+    sim_set_battery(80, false);
+    sim_run(200);
+    CHECK(sim_wake_enabled());
     sim_set_net(HAL_NET_AI_READY);
     sim_set_battery(80, false);
     sim_run(200);
     CHECK(sim_wake_enabled());
-    sim_set_audio_busy(true);           /* Joy's own voice must not wake it */
+    sim_set_audio_busy(true);           /* Edith's own voice must not wake it */
     sim_run(200);
     CHECK(!sim_wake_enabled());
     sim_set_audio_busy(false);
@@ -263,7 +267,7 @@ static void wake_word_hands_free(void)
 {
     CHECK(sim_wake_enabled());
     sim_set_mic_level(0.6f);
-    sim_wake_say();
+    CHECK(sim_voice_say("hey edith"));  /* the name alone with the AI reachable: talk to it */
     sim_run(100);
     CHECK(app()->listening);
     CHECK(!sim_wake_enabled());          /* no wake word while recording */
@@ -275,6 +279,90 @@ static void wake_word_hands_free(void)
     sim_run(400);
     CHECK(!app()->listening);            /* 900 ms of quiet after speech */
     sim_push_ai("happy", "Жақсы", "", "");   /* the reply ends "thinking" */
+    sim_run(200);
+}
+
+static bool said(const char *part) { return strstr(ui_said(), part) != NULL; }
+
+/* "Edith" works with no network: alone it waits for a command, or in one breath with it. */
+static void voice_offline_commands(void)
+{
+    ui_go_home();
+    sim_set_net(HAL_NET_OFF);
+    sim_set_mic_level(0.0f);
+    app_timer_stop();
+    sim_run(200);
+    CHECK(sim_wake_enabled());
+
+    /* a bare command out of nowhere (a TV, a chat) does nothing */
+    CHECK(sim_voice_say("set a timer for five minutes"));
+    sim_run(100);
+    CHECK(app_timer_left() == -1);
+
+    /* in one breath */
+    CHECK(sim_voice_say("edith set a timer for five minutes"));
+    sim_run(100);
+    CHECK(app_timer_left() >= 299 && app_timer_left() <= 300);
+    CHECK(said("5 минут"));
+
+    /* the name alone, then the command */
+    CHECK(sim_voice_say("edith"));
+    sim_run(100);
+    CHECK(!app()->listening);           /* no AI: it waits for a command instead */
+    CHECK(said("Иә"));
+    CHECK(sim_voice_say("what time is it"));
+    sim_run(100);
+    CHECK(said("Сағат"));
+
+    /* too late: the wait is over */
+    CHECK(sim_voice_say("edit"));       /* how «Эдит» sounds */
+    sim_run(6500);
+    CHECK(sim_voice_say("stop the timer"));
+    sim_run(100);
+    CHECK(app_timer_left() > 0);
+    CHECK(sim_voice_say("edith stop the timer"));
+    sim_run(100);
+    CHECK(app_timer_left() == -1);
+
+    /* not a phrase / not listening */
+    CHECK(!sim_voice_say("edith make me a sandwich"));
+    app()->set.wake_word = false;
+    sim_run(200);
+    CHECK(!sim_voice_say("edith set a timer for one minute"));
+    sim_run(100);
+    CHECK(app_timer_left() == -1);
+    app()->set.wake_word = true;
+    sim_run(200);
+
+    /* the AI needs the network */
+    CHECK(sim_voice_say("edith i have a question"));
+    sim_run(100);
+    CHECK(!app()->listening);
+
+    /* the phone, through Gadgetbridge */
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_run(300);                       /* let the hello lines go first */
+    CHECK(sim_voice_say("edith play music"));
+    sim_run(100);
+    CHECK(strstr(sim_phone_last_sent(), "\"play\"") != NULL);
+    CHECK(sim_voice_say("edith find my phone"));
+    sim_run(100);
+    CHECK(strstr(sim_phone_last_sent(), "findPhone") != NULL);
+    sim_phone_set_state(HAL_PHONE_OFF);
+
+    /* pomodoro, then good night turns the screen off */
+    CHECK(sim_voice_say("edith start pomodoro"));
+    sim_run(100);
+    CHECK(app_pomo_left() > 0);
+    app_pomo_stop();
+    CHECK(sim_voice_say("edith good night"));
+    sim_run(300);
+    CHECK(!ui_screen_on());
+    app_power_key();
+    sim_run(300);
+    CHECK(ui_screen_on());
+    sim_set_net(HAL_NET_AI_READY);
+    sim_set_mic_level(0.5f);
     sim_run(200);
 }
 
@@ -331,6 +419,7 @@ int scene_regress(void)
     wake_word_gate();
     wake_word_hands_free();
     double_tap_listens();
+    voice_offline_commands();
     idle_face_is_cheap();
     printf("regress: %d failures\n", failures);
     return failures;

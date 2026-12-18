@@ -265,7 +265,7 @@ static lv_obj_t *stat_cell(lv_obj_t *parent, const char *icon, lv_color_t col, c
 void page_stats_create(lv_obj_t *tile)
 {
     S.root = ui_page_root(tile);
-    S.name = ui_label(S.root, &font_bota_32, COL_ACCENT, "Джой");
+    S.name = ui_label(S.root, &font_bota_32, COL_ACCENT, "Эдит");
     lv_obj_align(S.name, LV_ALIGN_TOP_MID, 0, 30);
     S.stage = ui_label(S.root, &font_bota_18, COL_MUTED, "");
     lv_obj_align(S.stage, LV_ALIGN_TOP_MID, 0, 72);
@@ -341,7 +341,7 @@ static care_t C;
 static void care_cb(lv_event_t *e)
 {
     intptr_t what = (intptr_t)lv_event_get_user_data(e);
-    ui_go_page(PAGE_HOME, true);   /* watch Joy eat, wash, sleep ... */
+    ui_go_page(PAGE_HOME, true);   /* watch Edith eat, wash, sleep ... */
     switch (what) {
     case 0: app_feed(PET_FOOD_MEAL); break;
     case 1: app_feed(PET_FOOD_SNACK); break;
@@ -396,11 +396,11 @@ static void play_cb(lv_event_t *e)
     intptr_t g = (intptr_t)lv_event_get_user_data(e);
     pet_result_t r = pet_can_play(&app()->pet);
     if (r == PET_REFUSED_TIRED) {
-        ui_toast("Джой шаршады — әуелі ұйықтасын");
+        ui_toast("Эдит шаршады — әуелі ұйықтасын");
         return;
     }
     if (r == PET_REFUSED_ASLEEP) {
-        ui_toast("Джой ұйықтап жатыр");
+        ui_toast("Эдит ұйықтап жатыр");
         return;
     }
     if (r == PET_REFUSED_EGG) {

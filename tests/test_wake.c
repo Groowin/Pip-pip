@@ -18,7 +18,6 @@ static wake_inputs_t ready(void)
     wake_inputs_t in = {0};
     in.enabled = true;
     in.screen_on = true;
-    in.ai_ready = true;
     in.battery = 80;
     return in;
 }
@@ -29,8 +28,7 @@ static void test_gate(void)
     CHECK(wake_gate(&in));
 
     in = ready(); in.enabled = false;      CHECK(!wake_gate(&in));
-    in = ready(); in.ai_ready = false;     CHECK(!wake_gate(&in));
-    in = ready(); in.audio_busy = true;    CHECK(!wake_gate(&in));   /* Joy's own voice must not wake it */
+    in = ready(); in.audio_busy = true;    CHECK(!wake_gate(&in));   /* Edith's own voice must not wake it */
     in = ready(); in.recording = true;     CHECK(!wake_gate(&in));
     in = ready(); in.quiet_hours = true;   CHECK(!wake_gate(&in));
     in = ready(); in.screen_on = false;    CHECK(wake_gate(&in));    /* works with the screen off */

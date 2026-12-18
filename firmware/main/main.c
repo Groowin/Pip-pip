@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Bota: a pocket baby camel and helper for the Waveshare ESP32-S3-Touch-AMOLED-1.75C.
+// Edith: a pocket robot helper for the Waveshare ESP32-S3-Touch-AMOLED-1.75C.
 //
 // Tasks:
 //   LVGL (BSP adapter)  UI, pet logic, all app_* calls; drains board events every 20 ms
 //   sensors (50 Hz)     IMU -> gestures + steps, PMU key + battery, BOOT button
-//   audio               sound effects, voice replies, push-to-talk recording
+//   audio               sound effects, voice replies, push-to-talk recording, offline "Edith" phrases
 //   net                 Wi-Fi, SNTP, requests to the AI bridge
 //   nimble_host         Bluetooth link to the phone (Gadgetbridge)
 #include <sys/time.h>
@@ -44,8 +44,10 @@ static QueueHandle_t s_events;
  * can run dry: the panel shows stripes, shifted pieces and a missing
  * background. Two small buffers in internal DMA RAM avoid that, and the SPI
  * driver no longer copies every flush into a bounce buffer. The PSRAM buffers
- * stay allocated (the adapter still owns them); they are only 91 KB of 8 MB. */
-#define DRAW_ROWS 20 /* even: the CO5300 needs even-aligned rows */
+ * stay allocated (the adapter still owns them); they are only 91 KB of 8 MB.
+ * It is skipped when internal RAM is short: the radios and the voice engine need it more. */
+#define DRAW_ROWS        16           /* even: the CO5300 needs even-aligned rows */
+#define INTERNAL_RESERVE (96 * 1024)  /* left for Wi-Fi, Bluetooth, MultiNet and task stacks */
 
 static void use_internal_draw_buffers(lv_display_t *disp)
 {
@@ -53,6 +55,10 @@ static void use_internal_draw_buffers(lv_display_t *disp)
                                                   lv_display_get_color_format(disp));
     size_t bytes = (size_t)stride * DRAW_ROWS;
     const uint32_t caps = MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL;
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 2 * bytes + INTERNAL_RESERVE) {
+        ESP_LOGW(TAG, "internal RAM low, draw buffers stay in PSRAM");
+        return;
+    }
     void *a = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, bytes, caps);
     void *b = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, bytes, caps);
     if (!a || !b) {
@@ -196,5 +202,5 @@ void app_main(void)
     bsp_display_unlock();
 
     xTaskCreatePinnedToCore(sensor_task, "sensors", 4096, NULL, 5, NULL, 0);
-    ESP_LOGI(TAG, "Bota %s up", esp_app_get_description()->version);
+    ESP_LOGI(TAG, "Edith %s up", esp_app_get_description()->version);
 }

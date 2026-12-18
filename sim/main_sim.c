@@ -166,7 +166,7 @@ void scene_faces(void)
     lv_obj_delete(scr);
 }
 
-/* Джой: every face in every personality, the box, the legendary glow and a happy -> angry transition. */
+/* Edith: every face in every personality, the box, the legendary glow and a happy -> angry transition. */
 void scene_robot(void)
 {
     static const char *const ID[PET_SP_COUNT] = { "kind", "swift", "calm", "brave", "sly" };

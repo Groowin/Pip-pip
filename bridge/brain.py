@@ -1,4 +1,4 @@
-"""Joy's mind: builds the prompt, calls any OpenAI-compatible LLM, validates the JSON answer,
+"""Edith's mind: builds the prompt, calls any OpenAI-compatible LLM, validates the JSON answer,
 remembers small facts about the owner, and falls back to simple Kazakh rules when no LLM answers."""
 from __future__ import annotations
 
@@ -19,9 +19,9 @@ MAX_HEARD_BYTES = 300  # device reply_t.heard minus NUL
 MAX_FACTS = 24
 HISTORY_TURNS = 6
 
-# Джой is a small robot with one of five personalities; the box's secret decides which. The ids stay the
+# Edith is a small robot with one of five personalities; the box's secret decides which. The ids stay the
 # old species names ("camel", ...) because the device protocol sends them.
-ROBOT_NAME = "Джой"
+ROBOT_NAME = "Эдит"
 SPECIES = {
     "camel": ("Мейірімді", "kind and caring; you notice when your owner is tired and love warm words"),
     "foal": ("Жүйрік", "fast, bouncy and sporty; you cheer every step and love races"),

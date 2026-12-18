@@ -500,7 +500,7 @@ size_t gb_fmt_version(char *out, size_t n, const char *fw)
 {
     char v[32];
     json_escape(v, sizeof(v), fw);
-    return fit(snprintf(out, n, "\r\n{\"t\":\"ver\",\"fw\":\"%s\",\"hw\":\"Joy\"}\r\n", v), n);
+    return fit(snprintf(out, n, "\r\n{\"t\":\"ver\",\"fw\":\"%s\",\"hw\":\"Edith\"}\r\n", v), n);
 }
 
 bool gb_should_set_clock(bool valid, int64_t now, int64_t ts)

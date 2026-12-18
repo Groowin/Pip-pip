@@ -178,9 +178,14 @@ static void bubble_hide(void)
     s_bubble_timer = NULL;
 }
 
+static char s_said[160];
+
+const char *ui_said(void) { return s_said; }
+
 void ui_say(const char *text, uint32_t ms)
 {
     if (!text || !text[0]) return;
+    snprintf(s_said, sizeof(s_said), "%s", text);
     if (!home_visible()) {
         ui_toast(text);
         return;

@@ -109,9 +109,10 @@ static int32_t pct_if(const pet_t *p, pet_species_t sp, int32_t v, int32_t pct)
     return p->species == sp ? v * pct / 100 : v;
 }
 
-#define ROBOT_NAME "Джой"
-/* default names of firmware 1.0/1.1 (one per species), renamed by pet_rename_default() */
-static const char *const OLD_DEFAULT_NAME[PET_SP_COUNT] = { "Бота", "Құлыншақ", "Барысжан", "Қыран", "Түлкішек" };
+#define ROBOT_NAME "Эдит"
+/* default names of firmware 1.0/1.1 (one per species) and 1.2 (Джой), renamed by pet_rename_default() */
+static const char *const OLD_DEFAULT_NAME[] = { "Бота", "Құлыншақ", "Барысжан", "Қыран", "Түлкішек", "Джой" };
+#define OLD_DEFAULT_COUNT (int)(sizeof(OLD_DEFAULT_NAME) / sizeof(OLD_DEFAULT_NAME[0]))
 
 static void hatch(pet_t *p, int64_t t)
 {
@@ -172,7 +173,7 @@ static void step(pet_t *p, int64_t t, int32_t dt, int hour)
     if (p->sick) dh -= HEALTH_DROP_SICK;
     if (dh == 0 && p->fullness > LOW) dh = HEALTH_REGEN;
     apply_rate(p, C_HEALTH, &p->health, dh, dt);
-    if (p->health < 1) p->health = 1;            /* Joy never dies: it waits for you, very weak */
+    if (p->health < 1) p->health = 1;            /* Edith never dies: it waits for you, very weak */
 
     if (t - p->last_petted > LONELY_AFTER_S) apply_rate(p, C_BOND, &p->bond, -BOND_DROP, dt);
 
@@ -205,7 +206,7 @@ static void step(pet_t *p, int64_t t, int32_t dt, int hour)
         else if (p->energy >= 900 && day && hour >= 9) wake_up(p);
     }
 
-    /* Neglect turns into a care mistake (shapes what Joy grows into). */
+    /* Neglect turns into a care mistake (shapes what Edith grows into). */
     if (urgent_need(p)) {
         p->neglect_s += (uint32_t)dt;
         if (p->neglect_s >= NEGLECT_LIMIT_S) {
@@ -504,7 +505,7 @@ bool pet_face_from_name(const char *name, pet_face_t *out)
 
 const char *pet_stage_name_kk(pet_stage_t s)
 {
-    static const char *const N[PET_STAGE_COUNT] = { "Қорап", "Бөпе-бот", "Кіші бот", "Жас бот", "Джой" };
+    static const char *const N[PET_STAGE_COUNT] = { "Қорап", "Бөпе-бот", "Кіші бот", "Жас бот", "Эдит" };
     return (unsigned)s < PET_STAGE_COUNT ? N[s] : "?";
 }
 
@@ -567,7 +568,7 @@ const char *pet_form_name_kk(pet_form_t f)
 
 bool pet_rename_default(pet_t *p)
 {
-    for (int i = 0; i < PET_SP_COUNT; i++) {
+    for (int i = 0; i < OLD_DEFAULT_COUNT; i++) {
         if (strcmp(p->name, OLD_DEFAULT_NAME[i]) == 0) {
             memset(p->name, 0, sizeof(p->name));
             strncpy(p->name, ROBOT_NAME, PET_NAME_LEN - 1);

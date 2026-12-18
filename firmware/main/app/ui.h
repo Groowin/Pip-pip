@@ -48,6 +48,7 @@ void ui_tick_1s(void);                           /* clock, timers */
 
 /* Bota speaks: subtitle bubble on the home page for ms (0 = default by length). */
 void ui_say(const char *text, uint32_t ms);
+const char *ui_said(void);                       /* the last text given to ui_say() ("" before any) */
 void ui_react(pet_face_t face, uint32_t ms, sfx_id_t sfx);
 void ui_burst(face_fx_t fx, int count);
 void ui_sfx(sfx_id_t sfx);                       /* respects mute and quiet hours */

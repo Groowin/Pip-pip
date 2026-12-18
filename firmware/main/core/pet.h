@@ -38,7 +38,7 @@ typedef enum {
     PET_FORM_COUNT,
 } pet_form_t;
 
-/* Joy's personality (enum names kept from the steppe-animal version: saves and the bridge use them).
+/* Edith's personality (enum names kept from the steppe-animal version: saves and the bridge use them).
  * It depends on what the owner did with the box before it opened (see pet_mark_t). */
 typedef enum {
     PET_SP_CAMEL = 0,    /* Мейірімді: patient, gets hungry slower. Default when the box was left alone */
@@ -179,7 +179,7 @@ int64_t     pet_hatch_at(const pet_t *p);
 
 const char *pet_face_name(pet_face_t f);
 bool        pet_face_from_name(const char *name, pet_face_t *out);
-const char *pet_stage_name_kk(pet_stage_t s);          /* robot stages (Қорап ... Джой) */
+const char *pet_stage_name_kk(pet_stage_t s);          /* robot stages (Қорап ... Эдит) */
 /* Species the egg leans to right now (what would hatch). */
 pet_species_t pet_egg_leaning(const pet_t *p);
 const char *pet_species_name_kk(pet_species_t s);
@@ -187,7 +187,7 @@ const char *pet_species_id(pet_species_t s);           /* "camel", "foal" ... fo
 /* Name for what the pet is now: species stage name, or its legend name. */
 const char *pet_title_kk(const pet_t *p);
 const char *pet_legend_name_kk(pet_species_t s);
-/* Saves from firmware 1.0/1.1 carry an animal default name ("Бота", ...): rename it to "Джой".
+/* Saves from firmware 1.0-1.2 carry an old default name ("Бота", ..., "Джой"): rename it to "Эдит".
  * Returns true when the name changed. */
 bool pet_rename_default(pet_t *p);
 /* How to reach the legendary form, one short Kazakh sentence. */

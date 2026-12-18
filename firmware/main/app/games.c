@@ -163,7 +163,7 @@ static void catch_tick(lv_timer_t *t)
     (void)t;
     if (G.finished) return;
     G.t += 30;
-    /* move Joy with the tilt (or the finger, see catch_drag_cb) */
+    /* move Edith with the tilt (or the finger, see catch_drag_cb) */
     float tx, ty;
     hal_tilt(&tx, &ty);
     (void)ty;
@@ -371,7 +371,7 @@ void game_simon_open(void)
     lv_obj_align(G.face, LV_ALIGN_CENTER, 0, -22);
     G.info = ui_label(scr, &font_bota_18, COL_TEXT, "");
     lv_obj_align(G.info, LV_ALIGN_CENTER, 0, 92);
-    /* coloured ring behind everything; score under Joy */
+    /* coloured ring behind everything; score under Edith */
     for (int i = 3; i >= 0; i--) lv_obj_move_background(G.quad[i]);
     lv_obj_align(G.score_lbl, LV_ALIGN_CENTER, 0, 62);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
@@ -487,7 +487,7 @@ static void restart_cb(lv_event_t *e)
         G.over = NULL;
     }
     if (pet_can_play(&app()->pet) != PET_OK) {
-        ui_toast("Джой шаршады — демалсын");
+        ui_toast("Эдит шаршады — демалсын");
         ui_close_sub_screen();
         return;
     }

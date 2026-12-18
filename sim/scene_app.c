@@ -255,7 +255,7 @@ void scene_app(void)
     ui_close_sub_screen();
     sim_run(400);
 
-    /* hands-free: a double tap on the face (the same path as "Hi Joy") */
+    /* hands-free: a double tap on the face (the same path as "Edith") */
     ui_go_home();
     sim_run(400);
     lv_obj_send_event(ui_face(), LV_EVENT_DOUBLE_CLICKED, NULL);

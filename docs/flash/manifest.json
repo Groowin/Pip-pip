@@ -1,11 +1,11 @@
 {
-  "name": "Джой: робот-көмекші",
-  "version": "1.2.2",
+  "name": "Эдит: робот-көмекші",
+  "version": "1.3.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
-      "parts": [{ "path": "joy-1.2.2-merged.bin", "offset": 0 }]
+      "parts": [{ "path": "edith-1.3.0-merged.bin", "offset": 0 }]
     }
   ]
 }

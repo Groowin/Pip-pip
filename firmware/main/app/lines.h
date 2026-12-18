@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What Джой says without the AI bridge: short Kazakh lines per situation, picked at random.
+// What Edith says without the AI bridge: short Kazakh lines per situation, picked at random.
 #pragma once
 
 #include <stdint.h>

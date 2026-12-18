@@ -13,7 +13,7 @@
 #define CARD_SHOW_MS   8000
 #define CARD_CPS       35        /* typing speed, characters per second */
 #define CARD_CHARS     140       /* the card shows the start of the text; the list has it all */
-#define PHONE_NAME     "Bangle.js Joy"
+#define PHONE_NAME     "Bangle.js Edith"
 #define CARD_Y         (-96)     /* card bottom 96 px above the screen bottom */
 
 /* ---- utf-8 ------------------------------------------------------------------------------------- */

@@ -9,7 +9,7 @@ test_pet: test_pet.c $(CORE)/pet.c $(CORE)/pet.h
 test_motion: test_motion.c $(CORE)/motion.c $(CORE)/motion.h
 	$(CC) $(CFLAGS) -o $@ test_motion.c $(CORE)/motion.c -lm
 
-run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake
+run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice
 	./test_pet
 	./test_motion
 	./test_sfx
@@ -17,9 +17,10 @@ run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake
 	./test_eyes
 	./test_gb
 	./test_wake
+	./test_voice
 
 clean:
-	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake
+	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice
 
 .PHONY: all run clean
 
@@ -37,3 +38,6 @@ test_gb: test_gb.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/rules.c $(CORE)
 
 test_wake: test_wake.c $(CORE)/wake_gate.c $(CORE)/wake_gate.h
 	$(CC) $(CFLAGS) -o $@ test_wake.c $(CORE)/wake_gate.c
+
+test_voice: test_voice.c $(CORE)/voice_cmd.c $(CORE)/voice_cmd.h
+	$(CC) $(CFLAGS) -o $@ test_voice.c $(CORE)/voice_cmd.c

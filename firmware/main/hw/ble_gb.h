@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-/* Starts the NimBLE host. Advertises as "Bangle.js Joy" while pairing is open or a phone is bonded. */
+/* Starts the NimBLE host. Advertises as "Bangle.js Edith" while pairing is open or a phone is bonded. */
 esp_err_t ble_gb_init(void);
 
 #ifdef __cplusplus

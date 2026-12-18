@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Джой's eyes as numbers: a resting shape per face, smooth eased transitions and natural blinking.
+// Edith's eyes as numbers: a resting shape per face, smooth eased transitions and natural blinking.
 // Pure C (no LVGL), so the motion can be tested on the host; app/face.c draws the result.
 #pragma once
 

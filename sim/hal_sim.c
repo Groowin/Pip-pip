@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // hal.h for the PC simulator: a controllable clock, an in-memory store and scripted AI replies.
 #include "hal_sim.h"
+#include "voice_cmd.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -69,19 +70,33 @@ bool sim_take_alarm_heard(void)
     s_alarm_heard = false;
     return h;
 }
-static bool s_audio_busy, s_wake_on, s_wake_heard;
+static bool s_audio_busy, s_wake_on;
+static int s_voice_id = -1;
 static float s_mic = 0.5f;
 bool hal_audio_busy(void) { return s_audio_busy; }
 void sim_set_audio_busy(bool on) { s_audio_busy = on; }
 void sim_set_mic_level(float level) { s_mic = level; }
 void hal_wake_enable(bool on) { s_wake_on = on; }
 bool sim_wake_enabled(void) { return s_wake_on; }
-void sim_wake_say(void) { if (s_wake_on) s_wake_heard = true; }
-bool hal_wake_heard(void)
+bool sim_voice_say(const char *text)
 {
-    bool h = s_wake_heard;
-    s_wake_heard = false;
-    return h;
+    char buf[VCMD_PHRASE_MAX + 1];
+    for (int i = 0; i < vcmd_phrase_count(); i++) {
+        for (int pre = 0; pre < 2; pre++) {
+            if (vcmd_phrase_text(i, pre, buf, sizeof(buf)) > 0 && strcmp(buf, text) == 0) {
+                if (!s_wake_on) return false;
+                s_voice_id = vcmd_id(i, pre);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+int hal_voice_heard(void)
+{
+    int id = s_voice_id;
+    s_voice_id = -1;
+    return id;
 }
 
 void hal_set_brightness(int percent) { s_brightness = percent; }

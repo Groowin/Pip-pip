@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Джой's face: two glowing robot eyes drawn with LVGL vector primitives in a 400 x 400 design space.
+// Edith's face: two glowing robot eyes drawn with LVGL vector primitives in a 400 x 400 design space.
 // Eye shapes come from core/eyes.c and every expression change eases in over 220 ms. Each tick
 // measures what the next frame will draw and invalidates only the old and new areas, so a calm face
 // redraws two small rectangles, not the whole screen.
@@ -293,7 +293,7 @@ static lv_color_t eye_color(const face_t *f, pet_face_t ex)
     return c;
 }
 
-/* ---- the box (before Джой switches on) ---------------------------------------------------------- */
+/* ---- the box (before Edith switches on) ---------------------------------------------------------- */
 static void draw_box(const pen_t *p, const face_t *f)
 {
     unsigned lean = (unsigned)f->look.egg_lean < PET_SP_COUNT ? (unsigned)f->look.egg_lean : 0;

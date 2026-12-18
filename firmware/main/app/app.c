@@ -468,15 +468,127 @@ static bool quiet_now(void)
     return m >= 22 * 60 || m < 7 * 60;
 }
 
-/* Runs every fast tick: switches the wake-word engine with wake_gate() and ends hands-free listening. */
+/* ---- offline voice commands ("Edith, ...") ------------------------------------------------------- */
+static void voice_reply(pet_face_t face, const char *text)
+{
+    ui_react(face, 1500, SFX_NONE);   /* no sound: the microphone stays open for the next phrase */
+    ui_say(text, 0);
+}
+
+static bool phone_ready(void)
+{
+    if (hal_phone_state() == HAL_PHONE_CONNECTED) return true;
+    voice_reply(PET_FACE_SAD, "Телефон қосылмаған");
+    return false;
+}
+
+static void voice_volume(int step)
+{
+    if (hal_phone_state() == HAL_PHONE_CONNECTED && s_app.phone.playing) {
+        app_phone_music(step > 0 ? "volumeup" : "volumedown");
+        voice_reply(PET_FACE_HAPPY, step > 0 ? "Қаттырақ" : "Ақырынырақ");
+        return;
+    }
+    int v = (int)s_app.set.volume + step;
+    s_app.set.volume = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
+    s_app.set.sound = s_app.set.volume > 0;
+    hal_set_volume(s_app.set.sound ? s_app.set.volume : 0);
+    s_app.dirty = true;
+    char t[40];
+    snprintf(t, sizeof(t), "Дыбыс: %u%%", (unsigned)s_app.set.volume);
+    voice_reply(PET_FACE_HAPPY, t);
+}
+
+static void voice_run(vcmd_t c)
+{
+    if (c == VC_NONE) return;
+    ui_wake_screen();
+    char t[64];
+    const uint32_t secs = vcmd_timer_seconds(c);
+    if (secs) {
+        app_timer_start(secs);
+        snprintf(t, sizeof(t), "Таймер: %u минут", (unsigned)(secs / 60));
+        voice_reply(PET_FACE_HAPPY, t);
+        return;
+    }
+    switch (c) {
+    case VC_WAKE:
+        ui_go_home();
+        ui_react(PET_FACE_SURPRISED, 800, SFX_NONE);
+        ui_say("Иә? Тыңдап тұрмын", VLISTEN_ARM_MS);
+        break;
+    case VC_ASK:
+        app_listen_hands_free();   /* says so itself when the AI is not reachable */
+        break;
+    case VC_TIME: {
+        struct tm tm;
+        hal_local_time(&tm);
+        snprintf(t, sizeof(t), "Сағат %02d:%02d", tm.tm_hour, tm.tm_min);
+        voice_reply(PET_FACE_HAPPY, t);
+        break;
+    }
+    case VC_TIMER_STOP:
+        app_timer_stop();
+        voice_reply(PET_FACE_IDLE, "Таймер тоқтады");
+        break;
+    case VC_POMODORO:
+        app_pomo_start();
+        voice_reply(PET_FACE_HAPPY, "Помодоро: 25 минут жұмыс");
+        break;
+    case VC_MUSIC_PLAY:
+        if (phone_ready()) { app_phone_music("play"); voice_reply(PET_FACE_HAPPY, "Музыка"); }
+        break;
+    case VC_MUSIC_PAUSE:
+        if (phone_ready()) { app_phone_music("pause"); voice_reply(PET_FACE_IDLE, "Кідірттім"); }
+        break;
+    case VC_MUSIC_NEXT:
+        if (phone_ready()) { app_phone_music("next"); voice_reply(PET_FACE_HAPPY, "Келесі ән"); }
+        break;
+    case VC_MUSIC_PREV:
+        if (phone_ready()) { app_phone_music("previous"); voice_reply(PET_FACE_HAPPY, "Алдыңғы ән"); }
+        break;
+    case VC_VOLUME_UP: voice_volume(+10); break;
+    case VC_VOLUME_DOWN: voice_volume(-10); break;
+    case VC_FIND_PHONE:
+        if (phone_ready()) app_phone_ring();
+        break;
+    case VC_BREATHE:
+        helper_open_breath();
+        break;
+    case VC_GAME:
+        ui_go_page(PAGE_PLAY, true);
+        ui_toast("Ойнайық!");
+        break;
+    case VC_SLEEP:
+        ui_screen_off();
+        break;
+    case VC_HOW_ARE_YOU: {
+        uint32_t needs = pet_needs(&s_app.pet);
+        if (needs) {
+            alert_need(needs);
+            if (s_app.pet.asleep) voice_reply(PET_FACE_SLEEPY, "Ұйқым келеді...");
+        } else {
+            voice_reply(PET_FACE_HAPPY, "Керемет! Ал сен қалайсың?");
+        }
+        break;
+    }
+    case VC_LOVE:
+        ui_go_home();
+        app_cuddle();
+        break;
+    default:
+        break;
+    }
+}
+
+/* Runs every fast tick: switches the voice engine with wake_gate(), runs what was heard and ends
+ * hands-free listening. */
 static void wake_tick(bool audio_busy)
 {
-    if (hal_wake_heard()) {
-        s_app.wake_on = false;   /* the engine stops itself on a hit; say so, the gate below turns it back on */
-        hal_wake_enable(false);
-        ui_react(PET_FACE_SURPRISED, 400, SFX_NONE);
-        app_listen_hands_free();
-    }
+    const uint32_t now = hal_millis();
+    const int id = hal_voice_heard();
+    if (id >= 0) voice_run(vlisten_heard(&s_app.voice, id, now, ai_ready()));
+    vlisten_expired(&s_app.voice, now);   /* the bubble times out by itself */
     const wake_inputs_t in = {
         .enabled = s_app.set.wake_word && !s_app.phone.call_active && !s_app.alarm_ringing,
         .screen_on = ui_screen_on(),
@@ -485,15 +597,15 @@ static void wake_tick(bool audio_busy)
         .quiet_hours = quiet_now(),
         .charging = hal_charging(),
         .battery = hal_battery_percent(),
-        .ai_ready = ai_ready(),
     };
     const bool on = wake_gate(&in);
     if (on != s_app.wake_on) {
         s_app.wake_on = on;
         hal_wake_enable(on);
     }
+    if (!on && !audio_busy) vlisten_cancel(&s_app.voice);   /* a short sound only pauses it */
     if (s_app.listening && s_app.hands_free &&
-        vad_should_stop(&s_app.vad, hal_millis(), hal_mic_level() > WAKE_VOICE_LEVEL, WAKE_SILENCE_MS, WAKE_MAX_MS))
+        vad_should_stop(&s_app.vad, now, hal_mic_level() > WAKE_VOICE_LEVEL, WAKE_SILENCE_MS, WAKE_MAX_MS))
         app_listen_stop();
 }
 
@@ -1129,7 +1241,7 @@ void app_init(void)
         else
             pet_init(&s_app.pet, now, hal_random());
     }
-    if (pet_rename_default(&s_app.pet)) s_app.dirty = true;   /* 1.0/1.1 animal name -> Джой */
+    if (pet_rename_default(&s_app.pet)) s_app.dirty = true;   /* an old default name (1.0-1.2) -> Эдит */
     if (!hal_store_load("day", &s_app.today, sizeof(s_app.today))) memset(&s_app.today, 0, sizeof(s_app.today));
 
     /* Catch up on the time the device was off before the UI shows anything. */

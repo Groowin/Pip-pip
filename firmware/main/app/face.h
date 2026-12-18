@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Джой's face: two glowing robot eyes (colour by personality, glow when legendary) or, before it
+// Edith's face: two glowing robot eyes (colour by personality, glow when legendary) or, before it
 // switches on, a box with a loading bar. Vector drawing, no bitmaps, animated by its own 16 ms timer
 // that redraws only what moved.
 #pragma once
@@ -54,7 +54,7 @@ void face_set_talking(lv_obj_t *face, bool talking);
 /* Listening to the owner: eyes widen and lean toward the mic; level 0..1 makes them bob. */
 void face_set_listening(lv_obj_t *face, bool on);
 void face_set_mic_level(lv_obj_t *face, float level);
-/* Breathing exercise: 0..1 how "inflated" Джой is, eye scale 0.85..1.15 (overrides idle breath when >= 0). */
+/* Breathing exercise: 0..1 how "inflated" Edith is, eye scale 0.85..1.15 (overrides idle breath when >= 0). */
 void face_set_breath(lv_obj_t *face, float amount);
 /* Shake the eyes +-10 px for ms (dizzy, scared). */
 void face_wobble(lv_obj_t *face, uint32_t ms);

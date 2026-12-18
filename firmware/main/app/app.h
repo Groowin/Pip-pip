@@ -11,6 +11,7 @@
 #include "motion.h"
 #include "notif.h"
 #include "pet.h"
+#include "voice_cmd.h"
 #include "wake_gate.h"
 
 #ifdef __cplusplus
@@ -37,7 +38,7 @@ typedef struct {
     bool     ai_on;
     uint16_t step_goal;
     char     owner[24];
-    bool     wake_word;       /* listen for "Hi Joy" */
+    bool     wake_word;       /* listen for "Edith" */
 } settings_t;
 
 typedef struct {
@@ -111,9 +112,10 @@ typedef struct {
     /* AI */
     bool       listening;
     bool       thinking;
-    bool       hands_free;          /* started by "Hi Joy" or a double tap: ends on its own */
+    bool       hands_free;          /* started by "Edith" or a double tap: ends on its own */
     vad_end_t  vad;
     bool       wake_on;             /* what hal_wake_enable() was last told */
+    vlisten_t  voice;               /* "Edith" heard alone: waiting for a command */
 
     bool       dirty;
     int64_t    last_save;
@@ -169,7 +171,7 @@ void app_phone_music(const char *cmd);   /* "play", "pause", "next", "previous",
 void app_phone_ring(void);               /* «Телефонымды тап»: make the phone ring */
 void app_phone_dismiss(int64_t id);      /* swipe away: dismiss on the phone too */
 void app_phone_clear(void);
-void app_phone_find_stop(void);          /* the owner found Джой */
+void app_phone_find_stop(void);          /* the owner found Edith */
 
 /* JSON snapshot of the pet for the bridge (never contains notification text). */
 size_t app_state_json(char *buf, size_t len);

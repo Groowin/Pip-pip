@@ -87,9 +87,9 @@ enum {
 };
 
 typedef enum {
-    PET_FOOD_MEAL = 0,   /* бауырсақ + сүт: fills, little fun */
-    PET_FOOD_SNACK,      /* құрт / жеміс: fun, small fill, too many hurt health */
-    PET_FOOD_FRUIT,      /* healthy: fill + health */
+    PET_FOOD_MEAL = 0,   /* «Қуат»: a full charge, little fun */
+    PET_FOOD_SNACK,      /* «Сыйлық»: fun, small charge, too many hurt health */
+    PET_FOOD_FRUIT,      /* «Майлау» (3 coins): charge + health */
 } pet_food_t;
 
 /* Results of actions, for the UI to react (sound, face, text). */
@@ -179,7 +179,7 @@ int64_t     pet_hatch_at(const pet_t *p);
 
 const char *pet_face_name(pet_face_t f);
 bool        pet_face_from_name(const char *name, pet_face_t *out);
-const char *pet_stage_name_kk(pet_stage_t s);          /* robot stages (Қорап ... Эдит) */
+const char *pet_stage_name_kk(pet_stage_t s);          /* stages (Қорап, Жаңа дос ... Эдит) */
 /* Species the egg leans to right now (what would hatch). */
 pet_species_t pet_egg_leaning(const pet_t *p);
 const char *pet_species_name_kk(pet_species_t s);

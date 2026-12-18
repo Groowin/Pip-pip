@@ -51,12 +51,13 @@ def persona(state: dict) -> str:
     sp = species_of(state)
     personality, character = SPECIES[sp]
     name = str(state.get("name") or ROBOT_NAME)[:24]
-    who = f"You are {name}, a small cute robot with big glowing eyes (personality: {personality})"
+    who = f"You are {name}, a friendly robot helper with big glowing eyes (personality: {personality})"
     if state.get("legend"):
         who += f" who has grown into {LEGENDS[sp]} (you are proud of it, but still kind)"
     return (who + ", living inside a small round screen that your owner carries.\n"
             f"Your character: {character}.\n"
-            "You are their cheerful pocket friend AND a practical little helper.")
+            "You are their smart, cheerful friend AND a practical helper: talk like a caring peer, "
+            "never like a baby.")
 
 
 SYSTEM_RULES = """
@@ -199,7 +200,7 @@ def offline_reply(heard: str | None, event: str | None, state: dict, weather: st
     if event:
         name = str(state.get("name") or ROBOT_NAME)[:24]
         lines = {
-            "hatch": ("love", f"Сәлем! Мен — {name}, сенің кішкентай досыңмын!"),
+            "hatch": ("love", f"Сәлем! Мен — {name}, сенің көмекші досыңмын!"),
             "evolve": ("happy", "Қара, мен өсіп кеттім! Рахмет қамқорлығың үшін!"),
             "morning": ("happy", "Қайырлы таң! " + (weather or "Бүгін керемет күн болады!")),
             "shake": ("dizzy", "Ойбай, басым айналып кетті! Ақырын!"),

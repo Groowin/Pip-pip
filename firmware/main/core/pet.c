@@ -505,7 +505,7 @@ bool pet_face_from_name(const char *name, pet_face_t *out)
 
 const char *pet_stage_name_kk(pet_stage_t s)
 {
-    static const char *const N[PET_STAGE_COUNT] = { "Қорап", "Бөпе-бот", "Кіші бот", "Жас бот", "Эдит" };
+    static const char *const N[PET_STAGE_COUNT] = { "Қорап", "Жаңа дос", "Көмекші", "Серік", "Эдит" };
     return (unsigned)s < PET_STAGE_COUNT ? N[s] : "?";
 }
 

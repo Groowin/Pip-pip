@@ -134,5 +134,5 @@ def test_prompt_uses_species(tmp_path):
     msgs = Brain("http://x", "", "m", Memory(tmp_path / "m.json")).build_messages(
         None, "legend", {"name": "Эдит", "species": "eagle", "legend": True}, None)
     sys_msg = msgs[0]["content"]
-    assert sys_msg.startswith("You are Эдит, a small cute robot") and "Күн көзі" in sys_msg
+    assert sys_msg.startswith("You are Эдит, a friendly robot helper") and "Күн көзі" in sys_msg
     assert "JSON" in sys_msg and msgs[-1]["content"].startswith("[event: legend]")

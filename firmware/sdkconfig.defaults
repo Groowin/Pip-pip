@@ -38,6 +38,8 @@ CONFIG_LV_DEF_REFR_PERIOD=16
 CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_OBJ_STYLE_CACHE=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
+# draw threads at FreeRTOS priority 4 (default 3): above the idle-time work, so swipes stay smooth
+CONFIG_LV_DRAW_THREAD_PRIO=4
 # LVGL hot paths stay in flash/PSRAM (cached): with Bluetooth, 106 KB of LVGL in IRAM pushes the
 # debug exception handler out of jump range of its vector and the link fails.
 CONFIG_LV_FONT_MONTSERRAT_14=y

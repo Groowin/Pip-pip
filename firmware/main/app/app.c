@@ -594,6 +594,7 @@ static void wake_tick(bool audio_busy)
         .screen_on = ui_screen_on(),
         .audio_busy = audio_busy,
         .recording = s_app.listening || s_app.thinking,
+        .touching = ui_touching(),
         .quiet_hours = quiet_now(),
         .charging = hal_charging(),
         .battery = hal_battery_percent(),

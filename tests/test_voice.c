@@ -43,28 +43,41 @@ static void test_phrases(void)
 
         char buf[VCMD_PHRASE_MAX + 1];
         int m = vcmd_phrase_text(i, true, buf, sizeof(buf));
+        CHECK(p->lang == VC_EN || p->lang == VC_KK || p->lang == VC_RU);
         if (p->cmd == VC_WAKE) {
             CHECK(m == 0);                       /* "edith edith" makes no sense */
         } else {
-            CHECK(m > 0 && (size_t)m <= VCMD_PHRASE_MAX && strncmp(buf, "edith ", 6) == 0 &&
-                  strcmp(buf + 6, p->text) == 0);
+            /* the name as each speaker says it: "Edith" in English, «Эдит» in Kazakh and Russian */
+            const char *pre = p->lang == VC_EN ? "edith " : "edit ";
+            size_t pl = strlen(pre);
+            CHECK(m > 0 && (size_t)m <= VCMD_PHRASE_MAX && strncmp(buf, pre, pl) == 0 &&
+                  strcmp(buf + pl, p->text) == 0);
         }
         CHECK(vcmd_phrase_text(i, false, buf, sizeof(buf)) == (int)len && strcmp(buf, p->text) == 0);
         CHECK(vcmd_phrase_text(i, true, buf, 4) <= 0);   /* too small: nothing half-written */
     }
     for (int c = VC_NONE + 1; c < VC_COUNT; c++) CHECK(seen[c]);   /* every command can be said */
+    /* ... in English, Kazakh and Russian */
+    for (int c = VC_WAKE + 1; c < VC_COUNT; c++) {
+        bool lang[3] = { false, false, false };
+        for (int i = 0; i < n; i++)
+            if (vcmd_phrase(i)->cmd == (vcmd_t)c) lang[vcmd_phrase(i)->lang] = true;
+        if (!(lang[VC_EN] && lang[VC_KK] && lang[VC_RU])) fprintf(stderr, "command %d misses a language\n", c);
+        CHECK(lang[VC_EN] && lang[VC_KK] && lang[VC_RU]);
+    }
     CHECK(vcmd_phrase(-1) == NULL && vcmd_phrase(n) == NULL);
 
     /* the name itself, the way a Kazakh speaker says it too */
-    bool edith = false, hey = false, edit = false;
+    bool edith = false, hey = false, edit = false, edeet = false;
     for (int i = 0; i < n; i++) {
         const vcmd_phrase_t *p = vcmd_phrase(i);
         if (p->cmd != VC_WAKE) continue;
         edith |= strcmp(p->text, "edith") == 0;
         hey |= strcmp(p->text, "hey edith") == 0;
         edit |= strcmp(p->text, "edit") == 0;
+        edeet |= strcmp(p->text, "edeet") == 0;   /* «Эди́т», stressed the Russian way */
     }
-    CHECK(edith && hey && edit);
+    CHECK(edith && hey && edit && edeet);
 }
 
 static void test_ids(void)
@@ -132,6 +145,12 @@ static void test_listen(void)
     CHECK(vlisten_heard(&l, wake, UINT32_MAX - 100, false) == VC_WAKE);
     CHECK(!vlisten_expired(&l, 200));
     CHECK(vlisten_heard(&l, time_bare, 200, false) == VC_TIME);
+
+    /* «Эдит, сағат неше» */
+    int kk_time = -1;
+    for (int i = 0; i < vcmd_phrase_count(); i++)
+        if (vcmd_phrase(i)->cmd == VC_TIME && vcmd_phrase(i)->lang == VC_KK) kk_time = vcmd_id(i, true);
+    CHECK(kk_time >= 0 && vlisten_heard(&l, kk_time, 40000, false) == VC_TIME);
 
     /* vlisten_cancel forgets the wait */
     CHECK(vlisten_heard(&l, wake, 50000, false) == VC_WAKE);

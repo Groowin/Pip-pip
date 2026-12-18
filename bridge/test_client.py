@@ -19,7 +19,7 @@ import numpy as np
 from config import Config
 from voice import RATE, float_to_pcm, pcm_to_float, resample, wav_bytes
 
-STATE = {"name": "Эдит", "stage": "Кіші бот", "fullness": 70, "fun": 60, "energy": 80, "hygiene": 90,
+STATE = {"name": "Эдит", "stage": "Көмекші", "fullness": 70, "fun": 60, "energy": 80, "hygiene": 90,
          "health": 100, "bond": 50, "asleep": False, "time": "10:30", "timer_left": -1, "lang": "kk"}
 
 

@@ -6,7 +6,7 @@
 bool wake_gate(const wake_inputs_t *in)
 {
     if (!in->enabled) return false;
-    if (in->audio_busy || in->recording || in->quiet_hours) return false;
+    if (in->audio_busy || in->recording || in->touching || in->quiet_hours) return false;
     return in->battery < 0 || in->battery >= LOW_BATTERY || in->charging;
 }
 

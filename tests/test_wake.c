@@ -31,6 +31,7 @@ static void test_gate(void)
     in = ready(); in.audio_busy = true;    CHECK(!wake_gate(&in));   /* Edith's own voice must not wake it */
     in = ready(); in.recording = true;     CHECK(!wake_gate(&in));
     in = ready(); in.quiet_hours = true;   CHECK(!wake_gate(&in));
+    in = ready(); in.touching = true;      CHECK(!wake_gate(&in));   /* the UI gets the CPU while swiping */
     in = ready(); in.screen_on = false;    CHECK(wake_gate(&in));    /* works with the screen off */
 
     in = ready(); in.battery = 19;                     CHECK(!wake_gate(&in));

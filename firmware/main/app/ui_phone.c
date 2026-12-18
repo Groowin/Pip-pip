@@ -135,9 +135,9 @@ void ui_phone_notify(const notif_t *n)
     lv_obj_set_style_border_color(c, COL_AI, 0);
     lv_obj_set_style_pad_hor(c, 22, 0);
     lv_obj_set_style_pad_ver(c, 12, 0);
-    lv_obj_set_style_shadow_width(c, 30, 0);
-    lv_obj_set_style_shadow_color(c, COL_AI, 0);
-    lv_obj_set_style_shadow_opa(c, LV_OPA_30, 0);
+    lv_obj_set_style_outline_width(c, 5, 0);
+    lv_obj_set_style_outline_color(c, COL_AI, 0);
+    lv_obj_set_style_outline_opa(c, LV_OPA_30, 0);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(c, 2, 0);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);

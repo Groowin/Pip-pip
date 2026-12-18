@@ -32,9 +32,14 @@ typedef enum {
     VC_COUNT
 } vcmd_t;
 
+/* MultiNet only knows English sounds: Kazakh and Russian phrases are written the way English
+ * letter-to-sound rules read them ("sagat neshe" for «Сағат неше»). */
+typedef enum { VC_EN = 0, VC_KK, VC_RU } vcmd_lang_t;
+
 typedef struct {
     vcmd_t cmd;
-    const char *text;   /* lower-case English words, as MultiNet's g2p wants them */
+    const char *text;   /* lower-case Latin words, as MultiNet's g2p wants them */
+    vcmd_lang_t lang;   /* English phrases follow "edith", Kazakh and Russian ones "edit" («Эдит») */
 } vcmd_phrase_t;
 
 #define VCMD_PHRASE_MAX 63    /* MultiNet's ESP_MN_MAX_PHRASE_LEN */
@@ -43,7 +48,7 @@ typedef struct {
 
 int                  vcmd_phrase_count(void);
 const vcmd_phrase_t *vcmd_phrase(int i);   /* NULL when out of range */
-/* The text to register for phrase i, bare or as "edith <text>". Returns its length, 0 when that
+/* The text to register for phrase i, bare or after the name ("edith ..." / "edit ..."). Returns its length, 0 when that
  * form does not exist (the name has no prefixed form), -1 when out of range or it does not fit. */
 int  vcmd_phrase_text(int i, bool prefixed, char *out, size_t n);
 /* MultiNet command id for phrase i (bare or prefixed), -1 when that form does not exist. */

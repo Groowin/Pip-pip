@@ -68,9 +68,7 @@ lv_obj_t *ui_round_btn(lv_obj_t *parent, int32_t size, lv_color_t color, const c
     lv_obj_set_style_transform_scale(b, 230, LV_STATE_PRESSED);
     lv_obj_set_style_transform_pivot_x(b, size / 2, 0);
     lv_obj_set_style_transform_pivot_y(b, size / 2, 0);
-    lv_obj_set_style_shadow_width(b, 18, 0);
-    lv_obj_set_style_shadow_color(b, color, 0);
-    lv_obj_set_style_shadow_opa(b, LV_OPA_20, 0);
+    /* no shadow: it is blurred again for every band the display draws and made swipes stutter */
     lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
 
     lv_obj_t *col = lv_obj_create(b);
@@ -129,6 +127,8 @@ void ui_sfx(sfx_id_t sfx)
 bool ui_screen_on(void) { return s_screen_on; }
 
 void ui_activity(void) { s_last_activity = hal_millis(); }
+
+bool ui_touching(void) { return lv_display_get_inactive_time(NULL) < 700; }
 
 void ui_wake_screen(void)
 {
@@ -489,9 +489,9 @@ void ui_init(void)
     lv_obj_set_style_radius(s_bubble, 24, 0);
     lv_obj_set_style_pad_hor(s_bubble, 18, 0);
     lv_obj_set_style_pad_ver(s_bubble, 10, 0);
-    lv_obj_set_style_shadow_width(s_bubble, 24, 0);
-    lv_obj_set_style_shadow_opa(s_bubble, LV_OPA_40, 0);
-    lv_obj_set_style_shadow_color(s_bubble, COL_ACCENT, 0);
+    lv_obj_set_style_outline_width(s_bubble, 4, 0);
+    lv_obj_set_style_outline_opa(s_bubble, LV_OPA_40, 0);
+    lv_obj_set_style_outline_color(s_bubble, COL_ACCENT, 0);
     lv_obj_remove_flag(s_bubble, LV_OBJ_FLAG_CLICKABLE);
     s_bubble_lbl = ui_label(s_bubble, &font_bota_24, lv_color_hex(0x2A2238), "");
     lv_label_set_long_mode(s_bubble_lbl, LV_LABEL_LONG_MODE_WRAP);

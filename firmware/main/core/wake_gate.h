@@ -12,11 +12,13 @@ extern "C" {
 /* Inputs for the wake-word gate. battery < 0 means unknown (treated as fine). */
 typedef struct {
     bool enabled, screen_on, audio_busy, recording, quiet_hours, charging;
+    bool touching;   /* a finger is on the screen or a swipe is settling */
     int battery;
 } wake_inputs_t;
 
 /* True when the engine may run: switched on, nothing is playing or recording (so Edith's own voice
- * cannot wake it), not quiet hours, and battery >= 20 % or charging. It needs no network: the
+ * cannot wake it), nobody is touching the screen (the UI needs the CPU for a smooth swipe), not
+ * quiet hours, and battery >= 20 % or charging. It needs no network: the
  * commands are recognised on the device. */
 bool wake_gate(const wake_inputs_t *in);
 

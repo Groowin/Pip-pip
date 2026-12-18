@@ -3,12 +3,14 @@
 // -fsanitize=address,undefined and run: bota_sim OUT regress (exit code = number of failures).
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "app.h"
 #include "hal_sim.h"
 #include "ui.h"
 
 void sim_run(uint32_t ms);
+void sim_touch(int32_t x, int32_t y, uint32_t hold_ms);
 void sim_swipe(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
 
 static int failures;
@@ -261,6 +263,15 @@ static void wake_word_gate(void)
     app()->set.wake_word = true;
     sim_set_battery(80, false);
     sim_run(200);
+    /* a touch or swipe pauses it so the UI gets the CPU, and it comes back by itself */
+    ui_go_page(PAGE_STATS, false);
+    sim_run(100);
+    sim_touch(233, 440, 200);
+    CHECK(!sim_wake_enabled());
+    sim_run(1000);
+    CHECK(sim_wake_enabled());
+    ui_go_home();
+    sim_run(200);
 }
 
 static void wake_word_hands_free(void)
@@ -324,6 +335,19 @@ static void voice_offline_commands(void)
     sim_run(100);
     CHECK(app_timer_left() == -1);
 
+    /* in Kazakh and Russian, written the way the English model hears them */
+    CHECK(sim_voice_say("edit sagat neshe"));          /* «Эдит, сағат неше» */
+    sim_run(100);
+    CHECK(said("Сағат"));
+    CHECK(sim_voice_say("edit taymer na pyat minut"));  /* «Эдит, таймер на пять минут» */
+    sim_run(100);
+    CHECK(app_timer_left() >= 299 && app_timer_left() <= 300);
+    CHECK(sim_voice_say("edeet"));                      /* «Эди́т», then a bare Kazakh command */
+    sim_run(100);
+    CHECK(sim_voice_say("taymerdi toktat"));
+    sim_run(100);
+    CHECK(app_timer_left() == -1);
+
     /* not a phrase / not listening */
     CHECK(!sim_voice_say("edith make me a sandwich"));
     app()->set.wake_word = false;
@@ -379,6 +403,43 @@ static void double_tap_listens(void)
     sim_run(200);
 }
 
+/* Box shadows are blurred again for every 16-row band on the device: on a swipe they took two
+ * thirds of the CPU. The pages use outlines instead. */
+static int count_shadows(lv_obj_t *o)
+{
+    int n = lv_obj_get_style_shadow_width(o, LV_PART_MAIN) > 0 && lv_obj_get_style_shadow_opa(o, LV_PART_MAIN) > 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) n += count_shadows(lv_obj_get_child(o, (int32_t)i));
+    return n;
+}
+
+static void pages_have_no_shadows(void)
+{
+    ui_go_home();
+    ui_say("сынақ", 500);   /* the speech bubble too */
+    sim_run(100);
+    CHECK(count_shadows(lv_screen_active()) == 0);
+    CHECK(count_shadows(lv_layer_top()) == 0);
+    sim_run(600);
+}
+
+static bool tree_has_text(lv_obj_t *o, const char *text)
+{
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), text)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        if (tree_has_text(lv_obj_get_child(o, (int32_t)i), text)) return true;
+    return false;
+}
+
+/* Edith is a helper friend, not a baby: robot care words, no food, nappies or weight. */
+static void care_is_for_a_robot(void)
+{
+    lv_obj_t *scr = lv_screen_active();
+    static const char *const want[] = { "Қуат", "Сыйлық", "Майлау", "Тазалау", "Жаңарту", "Ұйқы" };
+    static const char *const gone[] = { "Тамақ", "Құрт", "Дәрі", "Жуу", "Салмағы", " кг" };
+    for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) CHECK(tree_has_text(scr, want[i]));
+    for (size_t i = 0; i < sizeof(gone) / sizeof(gone[0]); i++) CHECK(!tree_has_text(scr, gone[i]));
+}
+
 static int s_renders;
 static void count_render(lv_event_t *e) { (void)e; s_renders++; }
 
@@ -420,7 +481,33 @@ int scene_regress(void)
     wake_word_hands_free();
     double_tap_listens();
     voice_offline_commands();
+    pages_have_no_shadows();
+    care_is_for_a_robot();
     idle_face_is_cheap();
     printf("regress: %d failures\n", failures);
     return failures;
+}
+
+static int s_frames;
+static void count_frame(lv_event_t *e) { (void)e; s_frames++; }
+
+/* CPU time of swiping through every page and back: run it under valgrind --tool=callgrind to see
+ * what a swipe costs; the device has roughly 1/20 of this machine's speed. */
+void scene_perf(void)
+{
+    sim_set_now(1765929600 + 9 * 3600);
+    app_init();
+    sim_run(800);
+    sim_advance_wall(200);
+    sim_run(2000);
+    ui_go_page(PAGE_STATS, false);
+    sim_run(500);
+    lv_display_add_event_cb(lv_display_get_default(), count_frame, LV_EVENT_RENDER_READY, NULL);
+    clock_t t0 = clock();
+    for (int round = 0; round < 2; round++) {
+        for (int i = 0; i < PAGE_COUNT - 1; i++) sim_swipe(400, 233, 60, 233);
+        for (int i = 0; i < PAGE_COUNT - 1; i++) sim_swipe(60, 233, 400, 233);
+    }
+    double ms = (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC;
+    printf("perf: %d frames, %.1f ms CPU, %.3f ms per frame\n", s_frames, ms, s_frames ? ms / s_frames : 0);
 }

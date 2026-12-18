@@ -94,13 +94,14 @@ void scene_faces(void);
 void scene_robot(void);
 void scene_app(void);
 int scene_regress(void);
+void scene_perf(void);
 
 int main(int argc, char **argv)
 {
     if (argc > 1) s_out = argv[1];
     mkdir(s_out, 0755);
     const char *scene = argc > 2 ? argv[2] : "all";
-    static const char *const KNOWN[] = { "all", "faces", "robot", "app", "regress" };
+    static const char *const KNOWN[] = { "all", "faces", "robot", "app", "regress", "perf" };
     bool known = false;
     for (size_t i = 0; i < sizeof(KNOWN) / sizeof(KNOWN[0]); i++) known |= !strcmp(scene, KNOWN[i]);
     if (!known) {
@@ -111,7 +112,10 @@ int main(int argc, char **argv)
     lv_init();
     lv_display_t *d = lv_display_create(W, H);
     lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(d, s_draw_buf, NULL, sizeof(s_draw_buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    /* perf: the device's two 16-row buffers, so the per-frame work matches */
+    const bool perf = !strcmp(scene, "perf");
+    lv_display_set_buffers(d, s_draw_buf, perf ? s_draw_buf + W * 2 * 16 : NULL,
+                           perf ? W * 2 * 16 : sizeof(s_draw_buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(d, flush_cb);
     s_indev = lv_indev_create();
     lv_indev_set_type(s_indev, LV_INDEV_TYPE_POINTER);
@@ -121,6 +125,7 @@ int main(int argc, char **argv)
     if (!strcmp(scene, "robot") || !strcmp(scene, "all")) scene_robot();
     if (!strcmp(scene, "app") || !strcmp(scene, "all")) scene_app();
     if (!strcmp(scene, "regress")) return scene_regress();
+    if (perf) scene_perf();
     return 0;
 }
 

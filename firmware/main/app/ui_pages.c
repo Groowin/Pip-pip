@@ -124,6 +124,9 @@ void page_home_create(lv_obj_t *tile)
     H.mic = ui_round_btn(H.root, 56, COL_AI, ICON_MIC, NULL, NULL, NULL);
     /* right gap between the rings: hold to talk */
     lv_obj_align(H.mic, LV_ALIGN_RIGHT_MID, -12, 0);
+    lv_obj_set_style_outline_color(H.mic, COL_AI, 0);
+    lv_obj_set_style_outline_width(H.mic, 4, 0);
+    lv_obj_set_style_outline_opa(H.mic, LV_OPA_20, 0);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_PRESS_LOST, NULL);
@@ -135,8 +138,8 @@ void page_home_set_listening(bool on)
 {
     if (!H.mic) return;
     lv_obj_set_style_bg_color(H.mic, on ? COL_BAD : COL_PANEL2, 0);
-    lv_obj_set_style_shadow_opa(H.mic, on ? LV_OPA_70 : LV_OPA_20, 0);
-    lv_obj_set_style_shadow_width(H.mic, on ? 30 : 18, 0);
+    lv_obj_set_style_outline_opa(H.mic, on ? LV_OPA_70 : LV_OPA_20, 0);
+    lv_obj_set_style_outline_width(H.mic, on ? 8 : 4, 0);
 }
 
 void page_home_set_thinking(bool on)
@@ -298,7 +301,7 @@ void page_stats_create(lv_obj_t *tile)
     stat_cell(grid, ICON_HEART, COL_HEALTH, "Денсаулық", 0, true);
     stat_cell(grid, ICON_SMILE, COL_LOVE, "Достық", 1, true);
     stat_cell(grid, ICON_GIFT, COL_ACCENT, "Жасы", 2, false);
-    stat_cell(grid, ICON_APPLE, COL_GOOD, "Салмағы", 5, false);
+    stat_cell(grid, ICON_BOLT, COL_ENERGY, "Қуат", 5, true);
     stat_cell(grid, ICON_COINS, COL_COIN, "Тиын", 3, false);
     stat_cell(grid, ICON_WALK, COL_CLEAN, "Қадам", 4, true);
 }
@@ -325,7 +328,8 @@ void page_stats_refresh(void)
     lv_bar_set_value(S.bar[1], pet_percent(p->bond), LV_ANIM_OFF);
     uint32_t days = pet_age_days(p, hal_now());
     lv_label_set_text_fmt(S.val[2], "%u күн", (unsigned)days);
-    lv_label_set_text_fmt(S.val[5], "%u.%u кг", (unsigned)(p->weight_g10 / 100), (unsigned)((p->weight_g10 / 10) % 10));
+    lv_label_set_text_fmt(S.val[5], "%d%%", pet_percent(p->energy));
+    lv_bar_set_value(S.bar[5], pet_percent(p->energy), LV_ANIM_OFF);
     lv_label_set_text_fmt(S.val[3], "%u  %s %u", (unsigned)p->coins, ICON_TROPHY, (unsigned)p->games_won);
     uint32_t goal = app()->set.step_goal ? app()->set.step_goal : 6000;
     lv_label_set_text_fmt(S.val[4], "%u", (unsigned)app()->today.steps);
@@ -341,7 +345,7 @@ static care_t C;
 static void care_cb(lv_event_t *e)
 {
     intptr_t what = (intptr_t)lv_event_get_user_data(e);
-    ui_go_page(PAGE_HOME, true);   /* watch Edith eat, wash, sleep ... */
+    ui_go_page(PAGE_HOME, true);   /* watch Edith charge, get cleaned, sleep ... */
     switch (what) {
     case 0: app_feed(PET_FOOD_MEAL); break;
     case 1: app_feed(PET_FOOD_SNACK); break;
@@ -361,8 +365,9 @@ void page_care_create(lv_obj_t *tile)
     C.coins = ui_label(C.root, &font_bota_18, COL_COIN, "");
     lv_obj_align(C.coins, LV_ALIGN_CENTER, 0, 14);
 
-    static const char *const icons[6] = { ICON_FOOD, ICON_COOKIE, ICON_APPLE, ICON_SHOWER, ICON_MEDKIT, ICON_BED };
-    static const char *const caps[6] = { "Тамақ", "Құрт", "Алма", "Жуу", "Дәрі", "Ұйқы" };
+    /* a robot friend's care: power, a gift, oil, a wipe, a software update and sleep mode */
+    static const char *const icons[6] = { ICON_BOLT, ICON_GIFT, ICON_TINT, ICON_BROOM, ICON_SYNC, ICON_BED };
+    static const char *const caps[6] = { "Қуат", "Сыйлық", "Майлау", "Тазалау", "Жаңарту", "Ұйқы" };
     lv_color_t cols[6] = { COL_FOOD, COL_FUN, COL_GOOD, COL_CLEAN, COL_HEALTH, COL_ENERGY };
     for (int i = 0; i < 6; i++) {
         lv_obj_t *b = ui_round_btn(C.root, 104, cols[i], icons[i], caps[i], care_cb, (void *)(intptr_t)i);
@@ -380,7 +385,7 @@ void page_care_refresh(void)
 {
     if (!C.root) return;
     const pet_t *p = &app()->pet;
-    lv_label_set_text_fmt(C.coins, "%s %u   (алма = 3)", ICON_COINS, (unsigned)p->coins);
+    lv_label_set_text_fmt(C.coins, "%s %u   (майлау = 3)", ICON_COINS, (unsigned)p->coins);
     lv_label_set_text(C.sleep_cap, p->asleep ? "Ояту" : "Ұйқы");
     lv_label_set_text(C.sleep_icon, p->asleep ? ICON_SUN : ICON_BED);
 }

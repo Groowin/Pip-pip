@@ -58,6 +58,7 @@ int ui_fps(void);           /* frames per second of the last busy second (0 unti
 void ui_screen_off(void);   /* dim to black and pause the face; the next touch or key wakes it */
 void ui_activity(void);                          /* resets the screen-off countdown */
 bool ui_screen_on(void);
+bool ui_touching(void);    /* a finger is on the screen, or was in the last 0.7 s (a swipe settling) */
 void ui_go_page(ui_page_t page, bool anim);
 void ui_go_home(void);
 

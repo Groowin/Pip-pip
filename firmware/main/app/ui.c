@@ -406,10 +406,33 @@ void ui_tick_1s(void)
     }
 }
 
+/* ---- frame rate ------------------------------------------------------------------------------------ */
+/* Frames rendered per second during the last second in which something moved (>= 5 frames), so the
+ * value still means "how smooth is the face" when read from a still settings screen. */
+static uint32_t s_frames, s_fps_t0;
+static int s_fps;
+
+static void render_ready_cb(lv_event_t *e)
+{
+    (void)e;
+    s_frames++;
+    uint32_t now = lv_tick_get();
+    uint32_t el = now - s_fps_t0;
+    if (el >= 1000) {
+        if (s_frames >= 5) s_fps = (int)(s_frames * 1000 / el);
+        s_frames = 0;
+        s_fps_t0 = now;
+    }
+}
+
+int ui_fps(void) { return s_fps; }
+
 /* ---- init ----------------------------------------------------------------------------------------- */
 void ui_init(void)
 {
     lv_display_t *disp = lv_display_get_default();
+    s_fps_t0 = lv_tick_get();
+    lv_display_add_event_cb(disp, render_ready_cb, LV_EVENT_RENDER_READY, NULL);
     lv_theme_t *th = lv_theme_default_init(disp, COL_ACCENT, COL_AI, true, &font_bota_24);
     lv_display_set_theme(disp, th);
 

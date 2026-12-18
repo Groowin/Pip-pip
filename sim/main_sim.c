@@ -91,7 +91,7 @@ void sim_shot(const char *name)
 }
 
 void scene_faces(void);
-void scene_species(void);
+void scene_robot(void);
 void scene_app(void);
 int scene_regress(void);
 
@@ -100,6 +100,13 @@ int main(int argc, char **argv)
     if (argc > 1) s_out = argv[1];
     mkdir(s_out, 0755);
     const char *scene = argc > 2 ? argv[2] : "all";
+    static const char *const KNOWN[] = { "all", "faces", "robot", "app", "regress" };
+    bool known = false;
+    for (size_t i = 0; i < sizeof(KNOWN) / sizeof(KNOWN[0]); i++) known |= !strcmp(scene, KNOWN[i]);
+    if (!known) {
+        fprintf(stderr, "unknown scene: %s\n", scene);
+        return 2;
+    }
 
     lv_init();
     lv_display_t *d = lv_display_create(W, H);
@@ -111,7 +118,7 @@ int main(int argc, char **argv)
     lv_indev_set_read_cb(s_indev, read_cb);
 
     if (!strcmp(scene, "faces") || !strcmp(scene, "all")) scene_faces();
-    if (!strcmp(scene, "species") || !strcmp(scene, "all")) scene_species();
+    if (!strcmp(scene, "robot") || !strcmp(scene, "all")) scene_robot();
     if (!strcmp(scene, "app") || !strcmp(scene, "all")) scene_app();
     if (!strcmp(scene, "regress")) return scene_regress();
     return 0;
@@ -159,40 +166,56 @@ void scene_faces(void)
     lv_obj_delete(scr);
 }
 
-/* Every species: baby, everyday adult, star, rascal, legendary, and the egg that leans to it. */
-void scene_species(void)
+/* Джой: every face in every personality, the box, the legendary glow and a happy -> angry transition. */
+void scene_robot(void)
 {
-    static const char *const ID[PET_SP_COUNT] = { "camel", "foal", "leopard", "eagle", "fox" };
+    static const char *const ID[PET_SP_COUNT] = { "kind", "swift", "calm", "brave", "sly" };
     lv_obj_t *scr = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_screen_load(scr);
     lv_obj_t *face = face_create(scr, 340);
     lv_obj_center(face);
+    face_look_t look;
+    char name[64];
     for (int sp = 0; sp < PET_SP_COUNT; sp++) {
-        struct { pet_stage_t st; pet_form_t fm; pet_face_t ex; bool legend; const char *tag; } v[] = {
-            { PET_STAGE_EGG, PET_FORM_NONE, PET_FACE_IDLE, false, "0egg" },
-            { PET_STAGE_BABY, PET_FORM_NONE, PET_FACE_HAPPY, false, "1baby" },
-            { PET_STAGE_ADULT, PET_FORM_CLASSIC, PET_FACE_IDLE, false, "2classic" },
-            { PET_STAGE_ADULT, PET_FORM_STAR, PET_FACE_LOVE, false, "3star" },
-            { PET_STAGE_ADULT, PET_FORM_RASCAL, PET_FACE_ANGRY, false, "4rascal" },
-            { PET_STAGE_ADULT, PET_FORM_STAR, PET_FACE_HAPPY, true, "5legend" },
-        };
-        for (size_t i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
-            face_look_t look;
+        for (int i = 0; i < PET_FACE_COUNT; i++) {
             memset(&look, 0, sizeof(look));
-            look.stage = v[i].st;
-            look.form = v[i].fm;
-            look.rest = v[i].ex;
-            look.legend = v[i].legend;
+            look.stage = PET_STAGE_ADULT;
+            look.form = PET_FORM_CLASSIC;
+            look.rest = (pet_face_t)i;
             look.species = (pet_species_t)sp;
-            look.egg_lean = (pet_species_t)sp;
-            look.hatch = 0.5f;
             face_set_look(face, &look);
             sim_run(900);
-            char name[64];
-            snprintf(name, sizeof(name), "sp_%d%s_%s", sp, ID[sp], v[i].tag);
+            snprintf(name, sizeof(name), "robot_%d%s_%02d_%s", sp, ID[sp], i, pet_face_name((pet_face_t)i));
             sim_shot(name);
         }
+    }
+    memset(&look, 0, sizeof(look));
+    look.stage = PET_STAGE_EGG;
+    look.hatch = 0.3f;
+    look.egg_lean = PET_SP_FOX;
+    face_set_look(face, &look);
+    sim_run(900);
+    sim_shot("robot_box");
+    memset(&look, 0, sizeof(look));
+    look.stage = PET_STAGE_ADULT;
+    look.form = PET_FORM_STAR;
+    look.legend = true;
+    look.species = PET_SP_LEOPARD;
+    face_set_look(face, &look);
+    sim_run(900);
+    sim_shot("robot_legend");
+    look.legend = false;
+    look.species = PET_SP_CAMEL;
+    look.rest = PET_FACE_HAPPY;
+    face_set_look(face, &look);
+    sim_run(900);
+    look.rest = PET_FACE_ANGRY;
+    face_set_look(face, &look);
+    for (int i = 0; i < 6; i++) {
+        sim_run(48);
+        snprintf(name, sizeof(name), "robot_trans_%d", i);
+        sim_shot(name);
     }
     lv_obj_delete(scr);
 }

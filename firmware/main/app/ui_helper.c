@@ -648,7 +648,8 @@ void helper_open_settings(void)
     default: break;
     }
     lv_obj_t *info = ui_label(col, &font_bota_18, COL_MUTED, "");
-    lv_label_set_text_fmt(info, "%s %s\n%s  ·  v%s", ICON_WIFI, net, hal_net_ip(), hal_version());
+    lv_label_set_text_fmt(info, "%s %s\n%s  ·  v%s\nАнимация: %d кадр/с", ICON_WIFI, net, hal_net_ip(), hal_version(),
+                          ui_fps());
     lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *rb = ui_pill_btn(col, 220, 50, COL_BAD, ICON_REFRESH "  Жаңадан бастау", reset_cb, NULL);
     (void)rb;

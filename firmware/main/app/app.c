@@ -65,6 +65,7 @@ static void settings_default(settings_t *s)
     s->quiet_night = true;
     s->ai_on = true;
     s->step_goal = 6000;
+    s->wake_word = true;
 }
 
 void app_save_now(void)
@@ -456,6 +457,46 @@ void app_alarm_dismiss(void)
 /* ---- AI ------------------------------------------------------------------------------------------- */
 static bool ai_ready(void) { return s_app.set.ai_on && hal_net_state() == HAL_NET_AI_READY; }
 
+#define WAKE_SILENCE_MS   900
+#define WAKE_MAX_MS       8000
+#define WAKE_VOICE_LEVEL  0.12f   /* hal_mic_level() above this counts as speech */
+
+static bool quiet_now(void)
+{
+    if (!s_app.set.quiet_night) return false;
+    int m = app_local_minutes();
+    return m >= 22 * 60 || m < 7 * 60;
+}
+
+/* Runs every fast tick: switches the wake-word engine with wake_gate() and ends hands-free listening. */
+static void wake_tick(bool audio_busy)
+{
+    if (hal_wake_heard()) {
+        s_app.wake_on = false;   /* the engine stops itself on a hit; say so, the gate below turns it back on */
+        hal_wake_enable(false);
+        ui_react(PET_FACE_SURPRISED, 400, SFX_NONE);
+        app_listen_hands_free();
+    }
+    const wake_inputs_t in = {
+        .enabled = s_app.set.wake_word && !s_app.phone.call_active && !s_app.alarm_ringing,
+        .screen_on = ui_screen_on(),
+        .audio_busy = audio_busy,
+        .recording = s_app.listening || s_app.thinking,
+        .quiet_hours = quiet_now(),
+        .charging = hal_charging(),
+        .battery = hal_battery_percent(),
+        .ai_ready = ai_ready(),
+    };
+    const bool on = wake_gate(&in);
+    if (on != s_app.wake_on) {
+        s_app.wake_on = on;
+        hal_wake_enable(on);
+    }
+    if (s_app.listening && s_app.hands_free &&
+        vad_should_stop(&s_app.vad, hal_millis(), hal_mic_level() > WAKE_VOICE_LEVEL, WAKE_SILENCE_MS, WAKE_MAX_MS))
+        app_listen_stop();
+}
+
 size_t app_state_json(char *buf, size_t len)
 {
     const pet_t *p = &s_app.pet;
@@ -513,10 +554,19 @@ void app_listen_start(void)
     say(L_LISTENING);
 }
 
+void app_listen_hands_free(void)
+{
+    app_listen_start();
+    if (!s_app.listening) return;
+    s_app.hands_free = true;
+    vad_end_start(&s_app.vad, hal_millis());
+}
+
 void app_listen_stop(void)
 {
     if (!s_app.listening) return;
     s_app.listening = false;
+    s_app.hands_free = false;
     ui_set_listening(false);
     ui_sfx(SFX_LISTEN_STOP);
     char json[840];
@@ -1029,6 +1079,7 @@ static void tick_fast(lv_timer_t *t)
     if (s_ai_talking && !busy) s_ai_talking = false;
     ui_set_talking(s_ai_talking && busy);
     if (s_app.listening) face_set_mic_level(ui_face(), hal_mic_level());
+    wake_tick(busy);
     if (s_app.alarm_ringing && !busy) hal_sfx(SFX_ALARM);
 
     static gb_event_t ev;    /* ~800 bytes: off the stack too */
@@ -1055,8 +1106,19 @@ void app_init(void)
     notif_init(notifs);
     s_app.phone.notifs = notifs;
     const int64_t now = hal_now();
-    if (!hal_store_load("set", &s_app.set, sizeof(s_app.set)) || s_app.set.version != SETTINGS_VERSION)
-        settings_default(&s_app.set);
+    if (!hal_store_load("set", &s_app.set, sizeof(s_app.set)) || s_app.set.version != SETTINGS_VERSION) {
+        /* A version 2 save (1.0/1.1) is the same layout without the fields from wake_word on. */
+        static settings_t old;
+        memset(&old, 0, sizeof(old));
+        if (hal_store_load("set", &old, offsetof(settings_t, wake_word)) && old.version == 2) {
+            settings_default(&s_app.set);
+            memcpy(&s_app.set, &old, offsetof(settings_t, wake_word));
+            s_app.set.version = SETTINGS_VERSION;
+            hal_store_save("set", &s_app.set, sizeof(s_app.set));
+        } else {
+            settings_default(&s_app.set);
+        }
+    }
     s_app.set.owner[sizeof(s_app.set.owner) - 1] = 0;
     if (!hal_store_load("pet", &s_app.pet, sizeof(s_app.pet)) || !pet_validate(&s_app.pet)) {
         /* A 1.0.0 save is smaller than pet_t: read it into the same buffer and convert it. */

@@ -2,6 +2,7 @@
 // One audio task owns the I2S bus: it plays synthesized sound effects, streams the bridge's voice
 // reply and records push-to-talk clips. Both codecs run at 16 kHz, 16 bit, 2 slots (as Waveshare's
 // examples do); we write the mono signal to both slots and average the two microphones.
+// When nothing plays or records and the app allows it, the microphone feeds the "Hi Joy" detector.
 #include "board.h"
 
 #include <math.h>
@@ -14,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "wake.h"
 
 static const char *TAG = "audio";
 
@@ -36,6 +38,10 @@ static volatile float s_level;
 static int16_t *s_rec;
 static volatile size_t s_rec_n;
 static int s_volume = 70;
+static bool s_wake_ok;                 /* model loaded */
+static volatile bool s_wake_on, s_wake_heard;
+static int16_t *s_wake_buf;            /* one WakeNet chunk of mono samples */
+static int s_wake_n;
 
 static void wake(void)
 {
@@ -71,6 +77,29 @@ static void record_chunk(void)
     if (lvl > 1) lvl = 1;
     s_level = s_level * 0.6f + lvl * 0.4f;
     if (s_rec_n >= REC_SAMPLES) s_recording = false; /* full: hal_ai_listen_stop() still sends it */
+}
+
+/* 20 ms of microphone into the wake-word detector. */
+static void wake_listen_chunk(void)
+{
+    static int16_t st[320 * 2];
+    if (esp_codec_dev_read(s_mic, st, sizeof(st)) != ESP_CODEC_DEV_OK) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+        return;
+    }
+    const int chunk = wake_chunk_samples();
+    for (int i = 0; i < 320; i++) {
+        s_wake_buf[s_wake_n++] = (int16_t)(((int32_t)st[2 * i] + st[2 * i + 1]) / 2);
+        if (s_wake_n == chunk) {
+            s_wake_n = 0;
+            if (wake_detect(s_wake_buf)) {
+                s_wake_on = false;   /* the app turns it back on when listening is over */
+                s_wake_heard = true;
+                wake_reset();
+                return;
+            }
+        }
+    }
 }
 
 static void audio_task(void *arg)
@@ -125,6 +154,14 @@ static void audio_task(void *arg)
             }
             continue;
         }
+        if (s_wake_on) {
+            wake_listen_chunk();
+            continue;
+        }
+        if (s_wake_n) {   /* stopped mid-chunk: start clean next time */
+            s_wake_n = 0;
+            wake_reset();
+        }
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
     }
 }
@@ -152,7 +189,12 @@ esp_err_t audio_init(void)
     s_rec = heap_caps_malloc(REC_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     s_voice = xStreamBufferCreateWithCaps(VOICE_BUF, 1, MALLOC_CAP_SPIRAM);
     if (!s_rec || !s_voice) return ESP_ERR_NO_MEM;
-    if (xTaskCreatePinnedToCore(audio_task, "audio", 4096, NULL, 6, &s_task, 1) != pdPASS) return ESP_ERR_NO_MEM;
+    if (wake_init() == ESP_OK) {
+        s_wake_buf = heap_caps_malloc(wake_chunk_samples() * sizeof(int16_t), MALLOC_CAP_INTERNAL);
+        s_wake_ok = s_wake_buf != NULL;
+    }
+    /* WakeNet needs a bigger stack than the player alone */
+    if (xTaskCreatePinnedToCore(audio_task, "audio", 8192, NULL, 6, &s_task, 1) != pdPASS) return ESP_ERR_NO_MEM;
     ESP_LOGI(TAG, "ready");
     return ESP_OK;
 }
@@ -238,3 +280,16 @@ const int16_t *audio_rec_stop(size_t *samples)
 }
 
 float audio_mic_level(void) { return s_level; }
+
+void audio_wake_enable(bool on)
+{
+    s_wake_on = on && s_wake_ok;
+    wake();
+}
+
+bool audio_wake_heard(void)
+{
+    bool h = s_wake_heard;
+    s_wake_heard = false;
+    return h;
+}

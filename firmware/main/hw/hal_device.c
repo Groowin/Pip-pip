@@ -149,6 +149,8 @@ void hal_ai_listen_stop(const char *state_json)
 }
 
 float hal_mic_level(void) { return audio_mic_level(); }
+void hal_wake_enable(bool on) { audio_wake_enable(on); }
+bool hal_wake_heard(void) { return audio_wake_heard(); }
 
 bool hal_ai_event(const char *event, const char *state_json) { return net_event(event, state_json); }
 

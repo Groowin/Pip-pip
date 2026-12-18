@@ -60,6 +60,9 @@ const char     *hal_net_ip(void);
 bool hal_ai_listen_start(void);
 void hal_ai_listen_stop(const char *state_json);
 float hal_mic_level(void);                    /* 0..1 recent loudness, for the listening animation */
+/* "Hi Joy" wake word: run the engine only while enabled (see wake_gate); heard is a one-shot flag. */
+void hal_wake_enable(bool on);
+bool hal_wake_heard(void);
 
 /* Ask the bridge to react to an event (hatched, evolved, morning, shake ...). Non-blocking. */
 bool hal_ai_event(const char *event, const char *state_json);

@@ -551,6 +551,7 @@ static void set_switch_cb(lv_event_t *e)
     if (what == 0) app()->set.sound = on;
     else if (what == 1) app()->set.quiet_night = on;
     else if (what == 2) app()->set.ai_on = on;
+    else if (what == 3) app()->set.wake_word = on;
     app_settings_changed();
 }
 
@@ -677,6 +678,8 @@ void helper_open_settings(void)
     row_dropdown(r, TZ_OPTS, ti, set_dd_cb, 1);
     r = setting_row(col, ICON_BRAIN, COL_AI, "AI көмекші");
     row_switch(r, s->ai_on, set_switch_cb, (void *)2);
+    r = setting_row(col, ICON_MIC, COL_AI, "Hi Joy тыңдау");
+    row_switch(r, s->wake_word, set_switch_cb, (void *)3);
     action_row(col, ICON_PHONE, COL_AI, "Телефон қосу", pair_row_cb);
     action_row(col, ICON_TRASH, COL_BAD, "Телефонды ұмыту", forget_row_cb);
 

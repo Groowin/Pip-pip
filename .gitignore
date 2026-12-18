@@ -12,6 +12,7 @@ tests/test_sfx
 tests/test_rules
 tests/test_eyes
 tests/test_gb
+tests/test_wake
 bridge/.venv/
 bridge/cache/
 bridge/models/

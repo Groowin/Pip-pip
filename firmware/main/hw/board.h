@@ -55,6 +55,9 @@ bool      audio_rec_start(void);
 /* Stops recording and returns the clip (mono s16le). The buffer stays valid until the next start. */
 const int16_t *audio_rec_stop(size_t *samples);
 float     audio_mic_level(void);
+/* "Hi Joy": listen while on (and idle); heard is a one-shot flag that also switches listening off. */
+void      audio_wake_enable(bool on);
+bool      audio_wake_heard(void);
 
 /* ---- Wi-Fi, time sync and the AI bridge ---- */
 void      net_init(void);

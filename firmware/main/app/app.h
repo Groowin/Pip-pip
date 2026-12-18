@@ -11,12 +11,13 @@
 #include "motion.h"
 #include "notif.h"
 #include "pet.h"
+#include "wake_gate.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define SETTINGS_VERSION 2
+#define SETTINGS_VERSION 3   /* 3 added wake_word; a version 2 save is converted on load */
 
 typedef struct {
     uint16_t version;
@@ -36,6 +37,7 @@ typedef struct {
     bool     ai_on;
     uint16_t step_goal;
     char     owner[24];
+    bool     wake_word;       /* listen for "Hi Joy" */
 } settings_t;
 
 typedef struct {
@@ -109,6 +111,9 @@ typedef struct {
     /* AI */
     bool       listening;
     bool       thinking;
+    bool       hands_free;          /* started by "Hi Joy" or a double tap: ends on its own */
+    vad_end_t  vad;
+    bool       wake_on;             /* what hal_wake_enable() was last told */
 
     bool       dirty;
     int64_t    last_save;
@@ -152,6 +157,8 @@ void app_alarm_dismiss(void);
 /* AI helper. */
 void app_listen_start(void);
 void app_listen_stop(void);
+/* Listening that stops by itself after a pause (wake word, double tap on the face). */
+void app_listen_hands_free(void);
 void app_ai_event(const char *event);
 
 /* Phone (Gadgetbridge). */

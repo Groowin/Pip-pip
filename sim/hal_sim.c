@@ -69,7 +69,20 @@ bool sim_take_alarm_heard(void)
     s_alarm_heard = false;
     return h;
 }
-bool hal_audio_busy(void) { return false; }
+static bool s_audio_busy, s_wake_on, s_wake_heard;
+static float s_mic = 0.5f;
+bool hal_audio_busy(void) { return s_audio_busy; }
+void sim_set_audio_busy(bool on) { s_audio_busy = on; }
+void sim_set_mic_level(float level) { s_mic = level; }
+void hal_wake_enable(bool on) { s_wake_on = on; }
+bool sim_wake_enabled(void) { return s_wake_on; }
+void sim_wake_say(void) { if (s_wake_on) s_wake_heard = true; }
+bool hal_wake_heard(void)
+{
+    bool h = s_wake_heard;
+    s_wake_heard = false;
+    return h;
+}
 
 void hal_set_brightness(int percent) { s_brightness = percent; }
 int hal_battery_percent(void) { return s_battery; }
@@ -118,7 +131,7 @@ hal_net_state_t hal_net_state(void) { return s_net; }
 const char *hal_net_ip(void) { return "192.168.1.42"; }
 bool hal_ai_listen_start(void) { return s_net == HAL_NET_AI_READY; }
 void hal_ai_listen_stop(const char *state_json) { (void)state_json; }
-float hal_mic_level(void) { return 0.5f; }
+float hal_mic_level(void) { return s_mic; }
 bool hal_ai_event(const char *event, const char *state_json)
 {
     (void)event;

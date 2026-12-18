@@ -36,6 +36,7 @@ static void face_event_cb(lv_event_t *e)
     lv_indev_t *in = lv_indev_active();
     if (in) lv_indev_get_point(in, &p);
     if (c == LV_EVENT_SHORT_CLICKED) app_poke(p.x, p.y);
+    else if (c == LV_EVENT_DOUBLE_CLICKED) app_listen_hands_free();
     else if (c == LV_EVENT_LONG_PRESSED || c == LV_EVENT_LONG_PRESSED_REPEAT) app_cuddle();
     else if (c == LV_EVENT_PRESSING) face_look_at(H.face, p.x, p.y);
 }
@@ -98,6 +99,7 @@ void page_home_create(lv_obj_t *tile)
     H.face = face_create(H.root, 300);
     lv_obj_align(H.face, LV_ALIGN_CENTER, 0, 10);
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_DOUBLE_CLICKED, NULL);
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_LONG_PRESSED_REPEAT, NULL);
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_PRESSING, NULL);

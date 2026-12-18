@@ -9,16 +9,17 @@ test_pet: test_pet.c $(CORE)/pet.c $(CORE)/pet.h
 test_motion: test_motion.c $(CORE)/motion.c $(CORE)/motion.h
 	$(CC) $(CFLAGS) -o $@ test_motion.c $(CORE)/motion.c -lm
 
-run: test_pet test_motion test_sfx test_rules test_eyes test_gb
+run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake
 	./test_pet
 	./test_motion
 	./test_sfx
 	./test_rules
 	./test_eyes
 	./test_gb
+	./test_wake
 
 clean:
-	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_eyes
+	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake
 
 .PHONY: all run clean
 
@@ -33,3 +34,6 @@ test_eyes: test_eyes.c $(CORE)/eyes.c $(CORE)/eyes.h $(CORE)/pet.h
 
 test_gb: test_gb.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/rules.c $(CORE)/notif.c $(CORE)/notif.h
 	$(CC) $(CFLAGS) -o $@ test_gb.c $(CORE)/gb_proto.c $(CORE)/rules.c $(CORE)/notif.c -lm
+
+test_wake: test_wake.c $(CORE)/wake_gate.c $(CORE)/wake_gate.h
+	$(CC) $(CFLAGS) -o $@ test_wake.c $(CORE)/wake_gate.c

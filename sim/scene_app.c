@@ -254,4 +254,15 @@ void scene_app(void)
     sim_shot("app_34_pairing");
     ui_close_sub_screen();
     sim_run(400);
+
+    /* hands-free: a double tap on the face (the same path as "Hi Joy") */
+    ui_go_home();
+    sim_run(400);
+    lv_obj_send_event(ui_face(), LV_EVENT_DOUBLE_CLICKED, NULL);
+    sim_run(600);
+    if (!app()->listening) printf("FAIL: double tap did not start listening\n");
+    sim_shot("app_35_double_tap_listening");
+    app_listen_stop();
+    sim_push_ai("happy", "Тыңдап тұрмын!", "", "");
+    sim_run(600);
 }

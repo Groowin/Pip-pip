@@ -10,6 +10,10 @@ void sim_advance_wall(int64_t s);
 void sim_set_now(int64_t epoch);
 void sim_set_battery(int pct, bool charging);
 void sim_set_net(hal_net_state_t st);
+void sim_set_audio_busy(bool on);
+void sim_set_mic_level(float level);
+bool sim_wake_enabled(void);   /* what the app last passed to hal_wake_enable() */
+void sim_wake_say(void);       /* someone says "Hi Joy" (heard only while enabled) */
 void sim_set_tilt(float x, float y);
 void sim_push_ai(const char *face, const char *text, const char *heard, const char *action);
 int sim_brightness(void);

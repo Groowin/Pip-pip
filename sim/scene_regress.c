@@ -196,10 +196,107 @@ static void phone_time(void)
     sim_run(300);
 }
 
+/* The 1.1 settings layout (SETTINGS_VERSION 2), as saved by existing devices. */
+typedef struct {
+    uint16_t version;
+    uint8_t volume, brightness, screen_off_s;
+    bool sound;
+    int16_t utc_offset_min;
+    bool alarm_on;
+    uint8_t alarm_h, alarm_m, alarm_days, water_min, stand_min;
+    bool bedtime_on;
+    uint8_t bed_h, bed_m;
+    bool quiet_night, ai_on;
+    uint16_t step_goal;
+    char owner[24];
+} settings_v2_t;
+
+static void save_v2_settings(void)
+{
+    settings_v2_t old;
+    memset(&old, 0, sizeof(old));
+    old.version = 2;
+    old.volume = 33;
+    old.brightness = 80;
+    old.sound = true;
+    old.utc_offset_min = 300;
+    old.quiet_night = true;
+    old.ai_on = true;
+    old.step_goal = 7000;
+    strcpy(old.owner, "Ali");
+    hal_store_save("set", &old, sizeof(old));
+}
+
+static void v2_settings_kept(void)
+{
+    CHECK(app()->set.version == SETTINGS_VERSION);
+    CHECK(app()->set.volume == 33 && app()->set.step_goal == 7000);
+    CHECK(strcmp(app()->set.owner, "Ali") == 0);
+    CHECK(app()->set.wake_word);   /* new setting: on by default */
+}
+
+static void wake_word_gate(void)
+{
+    sim_set_net(HAL_NET_AI_READY);
+    sim_set_battery(80, false);
+    sim_run(200);
+    CHECK(sim_wake_enabled());
+    sim_set_audio_busy(true);           /* Joy's own voice must not wake it */
+    sim_run(200);
+    CHECK(!sim_wake_enabled());
+    sim_set_audio_busy(false);
+    sim_set_battery(15, false);
+    sim_run(200);
+    CHECK(!sim_wake_enabled());
+    sim_set_battery(15, true);
+    sim_run(200);
+    CHECK(sim_wake_enabled());
+    app()->set.wake_word = false;
+    sim_run(200);
+    CHECK(!sim_wake_enabled());
+    app()->set.wake_word = true;
+    sim_set_battery(80, false);
+    sim_run(200);
+}
+
+static void wake_word_hands_free(void)
+{
+    CHECK(sim_wake_enabled());
+    sim_set_mic_level(0.6f);
+    sim_wake_say();
+    sim_run(100);
+    CHECK(app()->listening);
+    CHECK(!sim_wake_enabled());          /* no wake word while recording */
+    sim_run(1000);                       /* talking */
+    CHECK(app()->listening);
+    sim_set_mic_level(0.0f);
+    sim_run(700);
+    CHECK(app()->listening);             /* a short pause does not end it */
+    sim_run(400);
+    CHECK(!app()->listening);            /* 900 ms of quiet after speech */
+    sim_push_ai("happy", "Жақсы", "", "");   /* the reply ends "thinking" */
+    sim_run(200);
+}
+
+static void double_tap_listens(void)
+{
+    sim_set_mic_level(0.0f);
+    lv_obj_send_event(ui_face(), LV_EVENT_DOUBLE_CLICKED, NULL);
+    sim_run(100);
+    CHECK(app()->listening);
+    sim_run(8100);                       /* nobody talks: stops at 8 s */
+    CHECK(!app()->listening);
+    sim_push_ai("happy", "Жақсы", "", "");   /* the reply ends "thinking" */
+    sim_set_mic_level(0.5f);
+    sim_run(200);
+}
+
 int scene_regress(void)
 {
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);
+    save_v2_settings();
     app_init();
+    v2_settings_kept();
     sim_run(800);
     sim_advance_wall(200);   /* hatch so games are allowed */
     sim_run(2000);
@@ -213,6 +310,9 @@ int scene_regress(void)
     pairing_only_on_screen();
     notification_card();
     phone_time();
+    wake_word_gate();
+    wake_word_hands_free();
+    double_tap_listens();
     printf("regress: %d failures\n", failures);
     return failures;
 }

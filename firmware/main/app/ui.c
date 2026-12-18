@@ -393,12 +393,14 @@ void ui_refresh(void)
     page_stats_refresh();
     page_care_refresh();
     page_play_refresh();
+    page_phone_refresh();
 }
 
 void ui_tick_1s(void)
 {
     uint8_t off = app()->set.screen_off_s;
-    bool busy = app()->alarm_ringing || app()->listening || app()->thinking || hal_audio_busy();
+    bool busy = app()->alarm_ringing || app()->listening || app()->thinking || hal_audio_busy() ||
+                app()->phone.call_active || app()->phone.finding;
     if (off && s_screen_on && !busy && hal_millis() - s_last_activity > (uint32_t)off * 1000u) ui_screen_off();
     if (s_screen_on) {
         page_home_tick();
@@ -453,6 +455,7 @@ void ui_init(void)
     page_care_create(s_tiles[PAGE_CARE]);
     page_play_create(s_tiles[PAGE_PLAY]);
     page_helper_create(s_tiles[PAGE_HELPER]);
+    page_phone_create(s_tiles[PAGE_PHONE]);
     lv_obj_add_event_cb(s_tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     /* page dots */

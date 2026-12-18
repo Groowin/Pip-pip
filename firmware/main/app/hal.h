@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <time.h>
 
+#include "gb_proto.h"
 #include "sfx.h"
 
 #ifdef __cplusplus
@@ -85,6 +86,21 @@ typedef struct {
 
 /* Returns true and fills msg when there is a new message for the UI. */
 bool hal_ai_poll(hal_ai_msg_t *msg);
+
+/* ---- phone: Gadgetbridge (Bangle.js protocol) over BLE ---- */
+typedef enum {
+    HAL_PHONE_OFF = 0,       /* no phone paired and pairing closed: not advertising */
+    HAL_PHONE_WAITING,       /* a bonded phone may connect */
+    HAL_PHONE_PAIRING,       /* «Телефон қосу» is open: a new phone may pair */
+    HAL_PHONE_CONNECTED,     /* a bonded, encrypted phone is connected */
+} hal_phone_state_t;
+
+hal_phone_state_t hal_phone_state(void);
+void hal_phone_pairing(bool open);            /* «Телефон қосу» screen open/closed */
+bool hal_phone_send(const char *line);        /* queued, chunked by MTU-3; false when not connected */
+bool hal_phone_poll(gb_event_t *out);         /* next parsed event from the phone */
+void hal_phone_forget(void);                  /* delete bonds (and drop the connection) */
+void hal_set_time(int64_t epoch);             /* time from the phone: clock + RTC; reported as a jump */
 
 /* ---- misc ---- */
 uint32_t hal_random(void);

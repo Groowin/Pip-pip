@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What Bota says without the AI bridge: short Kazakh lines per situation, picked at random.
+// What Джой says without the AI bridge: short Kazakh lines per situation, picked at random.
 #pragma once
 
 #include <stdint.h>
@@ -20,6 +20,7 @@ typedef enum {
     L_BREATH_IN, L_BREATH_HOLD, L_BREATH_OUT, L_BREATH_DONE,
     L_MAGIC, L_EGG,
     L_EGG_INTRO, L_EGG_ROCK, L_EGG_DARK, L_EGG_TAP, L_EGG_SHAKE, L_LEGEND,
+    L_PHONE_ON, L_PHONE_OFF, L_FIND, L_NOTIF,
     L_COUNT,
 } line_id_t;
 

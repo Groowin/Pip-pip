@@ -14,3 +14,9 @@ void sim_set_tilt(float x, float y);
 void sim_push_ai(const char *face, const char *text, const char *heard, const char *action);
 int sim_brightness(void);
 bool sim_take_alarm_heard(void);  /* an audible alarm sound was played since the last call */
+
+/* phone: scripted Gadgetbridge lines and connection state */
+void sim_phone_set_state(hal_phone_state_t st);
+bool sim_phone_push(const char *gb_line);     /* parsed like the device does; false if ignored */
+const char *sim_phone_last_sent(void);        /* last line the app sent ("" if none) */
+bool sim_phone_pairing_open(void);

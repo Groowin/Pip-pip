@@ -209,4 +209,49 @@ void scene_app(void)
     ui_refresh();
     sim_run(1200);
     sim_shot("app_29_tulpar_home");
+
+    /* phone (Gadgetbridge): notification card, list, call, music, pairing */
+    app()->pet.legend = false;
+    app()->pet.species = PET_SP_CAMEL;
+    ui_refresh();
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_run(5500);   /* "connected" toast goes away */
+    ui_go_home();
+    sim_phone_push("GB({\"t\":\"notify\",\"id\":5,\"src\":\"WhatsApp\",\"title\":\"\\u04d8\\u043a\\u0435\\u043c\","
+                   "\"body\":\"\\u041d\\u0430\\u043d \\u0430\\u043b\\u044b\\u043f \\u043a\\u0435\\u043b\"})");
+    sim_run(300);
+    sim_phone_push("GB({\"t\":\"notify\",\"id\":7,\"src\":\"Telegram\",\"title\":\"\\u0410\\u0439\\u0433\\u0435\\u0440\\u0456\\u043c\","
+                   "\"body\":\"\\u0421\\u04d9\\u043b\\u0435\\u043c! \\u041a\\u0435\\u0448\\u043a\\u0435 \\u043a\\u0438\\u043d\\u043e"
+                   " \\u043a\\u04e9\\u0440\\u0435\\u043c\\u0456\\u0437 \\u0431\\u0435? 19:00-\\u0434\\u0435 \\u043a\\u0435\\u0437\\u0434\\u0435\\u0441\\u0435\\u0439\\u0456\\u043a.\"})");
+    sim_run(1800);
+    sim_shot("app_30_notification");
+    sim_run(8000);
+    ui_go_page(PAGE_PHONE, false);
+    sim_run(600);
+    sim_shot("app_31_phone_list");
+
+    sim_phone_push("GB({\"t\":\"call\",\"cmd\":\"incoming\",\"name\":\"\\u0410\\u043d\\u0430\\u043c\",\"number\":\"+7 701 123 45 67\"})");
+    sim_run(600);
+    sim_shot("app_32_call");
+    sim_phone_set_state(HAL_PHONE_WAITING);   /* phone drops while ringing: the call screen must go */
+    sim_run(400);
+    if (ui_phone_call_visible() || app_phone_call_active()) printf("FAIL: call overlay stayed after disconnect\n");
+
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_run(5500);
+    sim_phone_push("GB({\"t\":\"musicinfo\",\"artist\":\"Ninety One\",\"track\":\"Kaida\",\"dur\":201})");
+    sim_phone_push("GB({\"t\":\"musicstate\",\"state\":\"play\",\"position\":40})");
+    sim_run(300);
+    phone_open_music();
+    sim_run(700);
+    sim_shot("app_33_music");
+    ui_close_sub_screen();
+    sim_run(400);
+    sim_phone_set_state(HAL_PHONE_WAITING);
+    sim_run(300);
+    phone_open_pairing();
+    sim_run(700);
+    sim_shot("app_34_pairing");
+    ui_close_sub_screen();
+    sim_run(400);
 }

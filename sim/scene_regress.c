@@ -9,6 +9,7 @@
 #include "ui.h"
 
 void sim_run(uint32_t ms);
+void sim_swipe(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
 
 static int failures;
 #define CHECK(c)                                                       \
@@ -114,6 +115,87 @@ static void state_json_escapes(void)
     memcpy(app()->pet.name, saved, sizeof(saved));
 }
 
+static bool has_text(lv_obj_t *o, const char *t)
+{
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), t)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        if (has_text(lv_obj_get_child(o, (int32_t)i), t)) return true;
+    return false;
+}
+
+/* The phone hangs up or drops while the call screen is up: the overlay goes away. */
+static void call_closes_on_disconnect(void)
+{
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_run(300);
+    CHECK(sim_phone_push("GB({\"t\":\"call\",\"cmd\":\"incoming\",\"name\":\"\\u0410\\u043d\\u0430\\u043c\",\"number\":\"+77011234567\"})"));
+    sim_run(300);
+    CHECK(ui_phone_call_visible() && app_phone_call_active());
+    sim_phone_set_state(HAL_PHONE_WAITING);
+    sim_run(300);
+    CHECK(!ui_phone_call_visible() && !app_phone_call_active());
+    CHECK(!has_text(lv_layer_top(), "Қабылдау"));
+}
+
+/* Music remote without a phone says so. */
+static void music_offline(void)
+{
+    sim_phone_set_state(HAL_PHONE_WAITING);
+    phone_open_music();
+    sim_run(400);
+    CHECK(has_text(lv_screen_active(), "Телефон қосылмаған"));
+    ui_close_sub_screen();
+    sim_run(400);
+}
+
+/* New phones may pair only while «Телефон қосу» is open. */
+static void pairing_only_on_screen(void)
+{
+    CHECK(!sim_phone_pairing_open());
+    phone_open_pairing();
+    sim_run(300);
+    CHECK(sim_phone_pairing_open());
+    ui_close_sub_screen();
+    sim_run(600);
+    CHECK(!sim_phone_pairing_open());
+}
+
+/* A notification card: swipe down dismisses it on the phone; its text never reaches the bridge JSON. */
+static void notification_card(void)
+{
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_run(300);
+    ui_go_home();
+    CHECK(sim_phone_push("GB({\"t\":\"notify\",\"id\":99,\"src\":\"SMS\",\"title\":\"\\u0411\\u0430\\u043d\\u043a\",\"body\":\"\\u041a\\u043e\\u0434: \\u0421\\u0415\\u041a\\u0420\\u0415\\u0422-123\"})"));
+    sim_run(600);
+    CHECK(app()->phone.notifs->count == 1);
+    char buf[840];
+    app_state_json(buf, sizeof(buf));
+    CHECK(strstr(buf, "СЕКРЕТ") == NULL && strstr(buf, "Банк") == NULL);
+    CHECK(has_text(lv_layer_top(), "Банк"));
+    sim_swipe(233, 330, 233, 460);
+    sim_run(400);
+    CHECK(strstr(sim_phone_last_sent(), "\"dismiss\"") != NULL);
+    CHECK(app()->phone.notifs->count == 0);
+    CHECK(!has_text(lv_layer_top(), "Банк"));
+}
+
+/* Phone time: set when ours is more than 2 s off, and the zone follows the phone. */
+static void phone_time(void)
+{
+    int64_t t = hal_now() + 3600;
+    char line[96];
+    snprintf(line, sizeof(line), "\x10setTime(%lld);E.setTimeZone(6);", (long long)t);
+    CHECK(sim_phone_push(line));
+    sim_run(300);
+    CHECK(hal_now() >= t && hal_now() < t + 5);
+    CHECK(app()->set.utc_offset_min == 360);
+    app()->set.utc_offset_min = 300;
+    app_settings_changed();
+    sim_phone_set_state(HAL_PHONE_WAITING);
+    sim_run(300);
+}
+
 int scene_regress(void)
 {
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);
@@ -126,6 +208,11 @@ int scene_regress(void)
     quick_game_switch();
     alarm_audible_and_stops();
     state_json_escapes();
+    call_closes_on_disconnect();
+    music_offline();
+    pairing_only_on_screen();
+    notification_card();
+    phone_time();
     printf("regress: %d failures\n", failures);
     return failures;
 }

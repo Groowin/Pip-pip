@@ -54,6 +54,7 @@ void board_time_stepped(int64_t delta)
 /* ---- time ---------------------------------------------------------------------------------------- */
 int64_t hal_now(void) { return (int64_t)time(NULL); }
 uint32_t hal_millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+void hal_set_time(int64_t epoch) { net_set_time(epoch); }
 bool hal_time_valid(void) { return hal_now() > VALID_AFTER; }
 
 void hal_local_time(struct tm *out)

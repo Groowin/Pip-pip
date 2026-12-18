@@ -12,6 +12,9 @@
 
 #define SAVE_EVERY_S   30
 #define AI_EVENT_GAP_S 20
+#define PHONE_STATUS_S (5 * 60)    /* battery report to the phone */
+#define PHONE_STEPS_S  (10 * 60)   /* step report to the phone */
+#define FIND_BEEP_MS   2000
 
 static app_t s_app;
 static uint32_t s_poke_count;
@@ -38,6 +41,7 @@ static int local_hour(void)
     return app_local_minutes() / 60;
 }
 
+static void morning_brief(void);
 static void say(line_id_t id) { ui_say(line_pick(id, hal_random()), 0); }
 
 /* ---- persistence --------------------------------------------------------------------------------- */
@@ -461,13 +465,22 @@ size_t app_state_json(char *buf, size_t len)
     char name[2 * sizeof(p->name)], owner[2 * sizeof(s_app.set.owner)];   /* typed by the owner: escape */
     json_escape(name, sizeof(name), p->name);
     json_escape(owner, sizeof(owner), s_app.set.owner);
+    /* the phone's weather, when fresh (place and sky come from the phone: escape) */
+    char weather[200] = "";
+    const phone_t *ph = &s_app.phone;
+    if (ph->weather_ok && hal_now() - ph->weather_at < 6 * 3600) {
+        char w[128], we[160];
+        snprintf(w, sizeof(w), "%s %+d°C %s", ph->place, (int)ph->temp_c, ph->sky);
+        json_escape(we, sizeof(we), w);
+        snprintf(weather, sizeof(weather), ",\"weather\":\"%s\"", we);
+    }
     if (!len) return 0;
     int n = snprintf(buf, len,
                      "{\"name\":\"%s\",\"owner\":\"%s\",\"species\":\"%s\",\"legend\":%s,\"stage\":\"%s\",\"form\":\"%s\",\"age_days\":%u,"
                      "\"level\":%u,\"fullness\":%d,\"fun\":%d,\"energy\":%d,\"hygiene\":%d,\"health\":%d,"
                      "\"bond\":%d,\"asleep\":%s,\"sick\":%s,\"poop\":%u,\"coins\":%u,\"steps_today\":%u,"
                      "\"needs\":%u,\"face\":\"%s\",\"time\":\"%02d:%02d\",\"weekday\":%d,"
-                     "\"timer_left\":%d,\"alarm\":\"%s%02d:%02d\",\"lang\":\"kk\"}",
+                     "\"timer_left\":%d,\"alarm\":\"%s%02d:%02d\"%s,\"lang\":\"kk\"}",
                      name, owner, pet_species_id((pet_species_t)p->species), p->legend ? "true" : "false",
                      pet_title_kk(p), pet_form_name_kk((pet_form_t)p->form),
                      (unsigned)pet_age_days(p, hal_now()), (unsigned)pet_level(p), pet_percent(p->fullness),
@@ -475,7 +488,7 @@ size_t app_state_json(char *buf, size_t len)
                      pet_percent(p->bond), p->asleep ? "true" : "false", p->sick ? "true" : "false", p->poop,
                      (unsigned)p->coins, (unsigned)s_app.today.steps, (unsigned)needs, pet_face_name(pet_face(p)),
                      tm.tm_hour, tm.tm_min, tm.tm_wday, app_timer_left(), s_app.set.alarm_on ? "" : "off ",
-                     s_app.set.alarm_h, s_app.set.alarm_m);
+                     s_app.set.alarm_h, s_app.set.alarm_m, weather);
     if (n < 0) return 0;
     return (size_t)n < len ? (size_t)n : len - 1;   /* truncated: report what is in buf */
 }
@@ -506,7 +519,7 @@ void app_listen_stop(void)
     s_app.listening = false;
     ui_set_listening(false);
     ui_sfx(SFX_LISTEN_STOP);
-    char json[640];
+    char json[840];
     app_state_json(json, sizeof(json));
     hal_ai_listen_stop(json);
     s_app.thinking = true;
@@ -522,7 +535,7 @@ void app_ai_event(const char *event)
         strcmp(event, "evolve") != 0 && strcmp(event, "legend") != 0)
         return;
     s_last_ai_event = now;
-    char json[640];
+    char json[840];
     app_state_json(json, sizeof(json));
     hal_ai_event(event, json);
 }
@@ -681,13 +694,271 @@ static void check_clock_events(int64_t now)
         !pet_is_egg(&s_app.pet) && !s_app.pet.asleep) {
         s_app.greeted_day = day;
         ui_react(PET_FACE_HAPPY, 2000, SFX_HAPPY);
-        say(L_MORNING);
+        morning_brief();
         app_ai_event("morning");
     }
     if (s_app.today.day != day) {
         memset(&s_app.today, 0, sizeof(s_app.today));
         s_app.today.day = day;
         s_app.dirty = true;
+    }
+}
+
+/* ---- phone ------------------------------------------------------------------------------------- */
+static bool phone_send(const char *line) { return hal_phone_send(line); }
+
+/* Copies src into dst, cut on a UTF-8 character boundary when it does not fit. */
+static void copy_text(char *dst, size_t cap, const char *src)
+{
+    size_t n = strlen(src);
+    if (n >= cap) {
+        n = cap - 1;
+        while (n && ((unsigned char)src[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
+static void cal_put(const gb_event_t *e)
+{
+    phone_t *ph = &s_app.phone;
+    int slot = -1;
+    for (int i = 0; i < ph->cal_n; i++)
+        if (ph->cal[i].id == e->id) slot = i;
+    if (slot < 0 && ph->cal_n < CAL_MAX) slot = ph->cal_n++;
+    if (slot < 0) {   /* full: replace the one furthest in the future, if this one is sooner */
+        slot = 0;
+        for (int i = 1; i < ph->cal_n; i++)
+            if (ph->cal[i].ts > ph->cal[slot].ts) slot = i;
+        if (ph->cal[slot].ts < e->ts) return;
+    }
+    cal_event_t *c = &ph->cal[slot];
+    c->id = e->id;
+    c->ts = e->ts;
+    c->dur_s = e->dur_s;
+    c->all_day = e->all_day;
+    copy_text(c->title, sizeof(c->title), e->title);
+}
+
+static void cal_del(int64_t id)
+{
+    phone_t *ph = &s_app.phone;
+    for (int i = 0; i < ph->cal_n; i++) {
+        if (ph->cal[i].id != id) continue;
+        ph->cal[i] = ph->cal[--ph->cal_n];
+        return;
+    }
+}
+
+/* Morning hello with the phone's weather and today's first event, when we have them. */
+static void morning_brief(void)
+{
+    const phone_t *ph = &s_app.phone;
+    char buf[300];
+    int n = snprintf(buf, sizeof(buf), "%s", line_pick(L_MORNING, hal_random()));
+    const int64_t now = hal_now();
+    if (ph->weather_ok && now - ph->weather_at < 12 * 3600 && n < (int)sizeof(buf))
+        n += snprintf(buf + n, sizeof(buf) - (size_t)n, " %s: %+d°, %s.", ph->place, (int)ph->temp_c, ph->sky);
+    const int32_t today = app_local_day();
+    int count = 0;
+    const cal_event_t *first = NULL;
+    for (int i = 0; i < ph->cal_n; i++) {
+        const cal_event_t *c = &ph->cal[i];
+        if ((int32_t)((c->ts + s_app.set.utc_offset_min * 60) / 86400) != today) continue;
+        count++;
+        if (!first || c->ts < first->ts) first = c;
+    }
+    if (first && n < (int)sizeof(buf)) {
+        time_t lt = (time_t)(first->ts + s_app.set.utc_offset_min * 60);
+        struct tm tm;
+        gmtime_r(&lt, &tm);
+        if (first->all_day)
+            n += snprintf(buf + n, sizeof(buf) - (size_t)n, " Бүгін %d іс: %s.", count, first->title);
+        else
+            n += snprintf(buf + n, sizeof(buf) - (size_t)n, " Бүгін %d іс: %02d:%02d %s.", count, tm.tm_hour,
+                          tm.tm_min, first->title);
+    }
+    (void)n;
+    ui_say(buf, 7000);
+}
+
+static void find_start(void)
+{
+    phone_t *ph = &s_app.phone;
+    if (ph->finding) return;
+    ph->finding = true;
+    ph->find_beep_ms = hal_millis() - FIND_BEEP_MS;   /* beep right away */
+    hal_set_volume(alarm_volume(s_app.set.volume));    /* audible even with sounds off */
+    ui_wake_screen();
+    ui_go_home();
+    ui_react(PET_FACE_SURPRISED, 2500, SFX_NONE);
+    say(L_FIND);
+    ui_phone_find(true);
+}
+
+void app_phone_find_stop(void)
+{
+    phone_t *ph = &s_app.phone;
+    if (!ph->finding) return;
+    ph->finding = false;
+    hal_set_volume(s_app.set.sound ? s_app.set.volume : 0);
+    ui_phone_find(false);
+    ui_react(PET_FACE_HAPPY, 1500, SFX_HAPPY);
+}
+
+void app_phone_event(const gb_event_t *e)
+{
+    phone_t *ph = &s_app.phone;
+    switch (e->type) {
+    case GB_NOTIFY: {
+        const notif_t *n = notif_add(ph->notifs, e, hal_now());
+        ph->notif_ver++;
+        if (!n) break;
+        ui_wake_screen();
+        if (!ph->call_active) {
+            ui_react(PET_FACE_SURPRISED, 600, SFX_ALERT);
+            ui_phone_notify(n);
+        }
+        break;
+    }
+    case GB_NOTIFY_DEL:
+        if (notif_remove(ph->notifs, e->id)) ph->notif_ver++;
+        ui_phone_notify_gone(e->id);
+        break;
+    case GB_CALL:
+        if (e->call == GB_CALL_INCOMING) {
+            ph->call_active = true;
+            copy_text(ph->caller, sizeof(ph->caller), e->title);
+            copy_text(ph->number, sizeof(ph->number), e->sender);
+            ui_wake_screen();
+            ui_phone_call(true);
+            ui_react(PET_FACE_SURPRISED, 1500, SFX_ALERT);
+        } else if (ph->call_active) {
+            ph->call_active = false;
+            ui_phone_call(false);
+        }
+        break;
+    case GB_MUSIC_INFO:
+        copy_text(ph->track, sizeof(ph->track), e->title);
+        copy_text(ph->artist, sizeof(ph->artist), e->sender);
+        break;
+    case GB_MUSIC_STATE: ph->playing = e->playing; break;
+    case GB_WEATHER:
+        ph->weather_ok = true;
+        ph->weather_at = hal_now();
+        copy_text(ph->place, sizeof(ph->place), e->title);
+        copy_text(ph->sky, sizeof(ph->sky), e->body);
+        ph->temp_c = e->temp_c;
+        ph->hi_c = e->hi_c;
+        ph->lo_c = e->lo_c;
+        break;
+    case GB_FIND:
+        if (e->on) find_start();
+        else app_phone_find_stop();
+        break;
+    case GB_CALENDAR: cal_put(e); break;
+    case GB_CALENDAR_DEL: cal_del(e->id); break;
+    case GB_TIME:
+        if (gb_should_set_clock(hal_time_valid(), hal_now(), e->ts)) hal_set_time(e->ts);
+        if (e->tz_min != s_app.set.utc_offset_min && e->tz_min >= -12 * 60 && e->tz_min <= 14 * 60) {
+            s_app.set.utc_offset_min = (int16_t)e->tz_min;
+            app_settings_changed();
+        }
+        break;
+    default: break;
+    }
+    ui_phone_changed();
+}
+
+bool app_phone_call_active(void) { return s_app.phone.call_active; }
+
+void app_phone_call_answer(bool accept)
+{
+    char l[64];
+    gb_fmt_call(l, sizeof(l), accept ? "accept" : "reject");
+    phone_send(l);
+    s_app.phone.call_active = false;
+    ui_phone_call(false);
+}
+
+void app_phone_music(const char *cmd)
+{
+    char l[64];
+    gb_fmt_music(l, sizeof(l), cmd);
+    if (!phone_send(l)) return;
+    if (!strcmp(cmd, "play")) s_app.phone.playing = true;
+    else if (!strcmp(cmd, "pause")) s_app.phone.playing = false;
+    ui_phone_changed();
+}
+
+void app_phone_ring(void)
+{
+    char l[64];
+    gb_fmt_find_phone(l, sizeof(l), true);
+    if (phone_send(l)) ui_toast("Телефон шырылдап жатыр");
+    else ui_toast("Телефон қосылмаған");
+}
+
+void app_phone_dismiss(int64_t id)
+{
+    char l[80];
+    gb_fmt_notify(l, sizeof(l), "dismiss", id);
+    phone_send(l);
+    if (notif_remove(s_app.phone.notifs, id)) s_app.phone.notif_ver++;
+    ui_phone_changed();
+}
+
+void app_phone_clear(void)
+{
+    notif_clear(s_app.phone.notifs);
+    s_app.phone.notif_ver++;
+    ui_phone_changed();
+}
+
+static void phone_hello(void)
+{
+    char l[96];
+    gb_fmt_version(l, sizeof(l), hal_version());
+    phone_send(l);
+    gb_fmt_status(l, sizeof(l), hal_battery_percent(), hal_charging());
+    phone_send(l);
+}
+
+/* Connection changes and the periodic battery / step reports. */
+static void phone_link(int64_t now)
+{
+    phone_t *ph = &s_app.phone;
+    const hal_phone_state_t st = hal_phone_state();
+    if (st != (hal_phone_state_t)ph->state) {
+        if (st == HAL_PHONE_CONNECTED) {
+            phone_hello();
+            ph->charging = hal_charging();
+            ph->next_status = now + PHONE_STATUS_S;
+            ph->next_steps = now + PHONE_STEPS_S;
+            ph->steps_sent = s_app.today.steps;
+            ui_toast(line_pick(L_PHONE_ON, hal_random()));
+        } else if (ph->state == HAL_PHONE_CONNECTED) {
+            if (ph->call_active) {
+                ph->call_active = false;
+                ui_phone_call(false);
+            }
+            ui_toast(line_pick(L_PHONE_OFF, hal_random()));
+        }
+        ph->state = (uint8_t)st;
+        ui_phone_changed();
+    }
+    if (st != HAL_PHONE_CONNECTED) return;
+    char l[96];
+    if (now >= ph->next_status || hal_charging() != ph->charging) {
+        ph->charging = hal_charging();
+        ph->next_status = now + PHONE_STATUS_S;
+        gb_fmt_status(l, sizeof(l), hal_battery_percent(), ph->charging);
+        phone_send(l);
+    }
+    if (now >= ph->next_steps) {
+        ph->next_steps = now + PHONE_STEPS_S;
+        if (gb_steps_report(ph->steps_sent, s_app.today.steps, l, sizeof(l)) && phone_send(l))
+            ph->steps_sent = s_app.today.steps;
     }
 }
 
@@ -740,7 +1011,8 @@ static void apply_time_jump(int64_t d)
 {
     pet_time_shift(&s_app.pet, d);
     int64_t *ts[] = {&s_app.timer_end, &s_app.pomo_end, &s_app.next_water, &s_app.next_stand,
-                     &s_app.last_save, &s_last_ai_event, &s_last_steps_at, &s_app.alarm_started};
+                     &s_app.last_save, &s_last_ai_event, &s_last_steps_at, &s_app.alarm_started,
+                     &s_app.phone.next_status, &s_app.phone.next_steps, &s_app.phone.weather_at};
     for (size_t i = 0; i < sizeof(ts) / sizeof(ts[0]); i++)
         if (*ts[i]) *ts[i] += d;
     s_app.dirty = true;
@@ -758,12 +1030,30 @@ static void tick_fast(lv_timer_t *t)
     ui_set_talking(s_ai_talking && busy);
     if (s_app.listening) face_set_mic_level(ui_face(), hal_mic_level());
     if (s_app.alarm_ringing && !busy) hal_sfx(SFX_ALARM);
+
+    static gb_event_t ev;    /* ~800 bytes: off the stack too */
+    for (int i = 0; i < 4 && hal_phone_poll(&ev); i++) app_phone_event(&ev);
+    phone_link(hal_now());
+    phone_t *ph = &s_app.phone;
+    if (ph->finding) {
+        ui_activity();   /* keep the screen on */
+        if (!busy && hal_millis() - ph->find_beep_ms >= FIND_BEEP_MS) {
+            ph->find_beep_ms = hal_millis();
+            hal_sfx(SFX_ALARM);
+            face_look_at(ui_face(), (int32_t)(hal_random() % UI_W), (int32_t)(hal_random() % UI_H));
+        }
+    }
 }
 
 /* ---- init ----------------------------------------------------------------------------------------- */
 void app_init(void)
 {
     memset(&s_app, 0, sizeof(s_app));
+    static notif_store_t *notifs;   /* ~14 KB: heap, which puts it in PSRAM on the device */
+    if (!notifs) notifs = lv_malloc(sizeof(notif_store_t));
+    LV_ASSERT_MALLOC(notifs);
+    notif_init(notifs);
+    s_app.phone.notifs = notifs;
     const int64_t now = hal_now();
     if (!hal_store_load("set", &s_app.set, sizeof(s_app.set)) || s_app.set.version != SETTINGS_VERSION)
         settings_default(&s_app.set);

@@ -307,8 +307,29 @@ static void test_store(void)
     CHECK(!notif_remove(&st, 42));
 }
 
+static void test_helpers(void)
+{
+    /* clock: set when ours is not valid, or off by more than 2 s */
+    CHECK(gb_should_set_clock(false, 1000, 1000));
+    CHECK(!gb_should_set_clock(true, 1000, 1002));
+    CHECK(!gb_should_set_clock(true, 1002, 1000));
+    CHECK(gb_should_set_clock(true, 1000, 1003));
+    CHECK(gb_should_set_clock(true, 1003, 1000));
+
+    /* steps: nothing when unchanged, else the delta (or the new total after a daily reset) */
+    char out[96];
+    CHECK(gb_steps_report(500, 500, out, sizeof(out)) == 0);
+    size_t n = gb_steps_report(500, 620, out, sizeof(out));
+    CHECK(n > 0 && n == strlen(out));
+    CHECK(!strcmp(out, "\r\n{\"t\":\"act\",\"stp\":120,\"rt\":1}\r\n"));
+    gb_steps_report(9000, 40, out, sizeof(out));
+    CHECK(!strcmp(out, "\r\n{\"t\":\"act\",\"stp\":40,\"rt\":1}\r\n"));
+    CHECK(gb_steps_report(1, 2, out, 4) < 4 && strlen(out) < 4);
+}
+
 int main(void)
 {
+    test_helpers();
     test_store();
     test_garbage();
     test_notify_text();

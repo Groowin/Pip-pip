@@ -6,9 +6,11 @@
 //   sensors (50 Hz)     IMU -> gestures + steps, PMU key + battery, BOOT button
 //   audio               sound effects, voice replies, push-to-talk recording
 //   net                 Wi-Fi, SNTP, requests to the AI bridge
+//   nimble_host         Bluetooth link to the phone (Gadgetbridge)
 #include <sys/time.h>
 
 #include "app.h"
+#include "ble_gb.h"
 #include "board.h"
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
@@ -154,6 +156,7 @@ void app_main(void)
 
     if (audio_init() != ESP_OK) ESP_LOGW(TAG, "audio unavailable");
     net_init();
+    if (ble_gb_init() != ESP_OK) ESP_LOGW(TAG, "Bluetooth unavailable");
 
     s_events = xQueueCreate(16, sizeof(board_ev_t));
     bsp_display_lock((uint32_t)-1); /* -1: wait forever */

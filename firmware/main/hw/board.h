@@ -64,6 +64,8 @@ bool      net_talk(const int16_t *pcm, size_t samples, const char *state_json);
 bool      net_event(const char *event, const char *state_json);
 bool      net_busy(void);                /* a request is queued or in flight */
 bool      net_streaming(void);           /* busy, but only playing the voice reply */
+/* Sets the system clock and the RTC (time from the phone); reports a step like SNTP does. */
+void      net_set_time(int64_t epoch);
 
 /* ---- glue (hal_device.c) ---- */
 /* Thread-safe: post a reply for hal_ai_poll(). */

@@ -53,6 +53,12 @@ size_t gb_fmt_find_phone(char *out, size_t n, bool on);
 size_t gb_fmt_steps(char *out, size_t n, uint32_t steps);
 size_t gb_fmt_version(char *out, size_t n, const char *fw);
 
+/* Set our clock from the phone's time ts? Yes when ours is not valid or differs by more than 2 s. */
+bool   gb_should_set_clock(bool valid, int64_t now, int64_t ts);
+/* Step report since the last one: 0 (out = "") when unchanged, else an act line with the delta
+ * (the whole new total when the counter went back, e.g. after the daily reset). */
+size_t gb_steps_report(uint32_t last_sent, uint32_t now_total, char *out, size_t n);
+
 #ifdef __cplusplus
 }
 #endif

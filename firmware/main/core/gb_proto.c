@@ -502,3 +502,17 @@ size_t gb_fmt_version(char *out, size_t n, const char *fw)
     json_escape(v, sizeof(v), fw);
     return fit(snprintf(out, n, "\r\n{\"t\":\"ver\",\"fw\":\"%s\",\"hw\":\"Joy\"}\r\n", v), n);
 }
+
+bool gb_should_set_clock(bool valid, int64_t now, int64_t ts)
+{
+    int64_t d = now - ts;
+    return !valid || d > 2 || d < -2;
+}
+
+size_t gb_steps_report(uint32_t last_sent, uint32_t now_total, char *out, size_t n)
+{
+    if (n) out[0] = 0;
+    if (now_total == last_sent) return 0;
+    uint32_t delta = now_total > last_sent ? now_total - last_sent : now_total;
+    return gb_fmt_steps(out, n, delta);
+}

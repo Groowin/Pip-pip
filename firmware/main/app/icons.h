@@ -43,6 +43,9 @@
 #define ICON_SETTINGS       "\xEF\x80\x93"   /* U+F013 */
 #define ICON_OK             "\xEF\x80\x8C"   /* U+F00C */
 #define ICON_CLOSE          "\xEF\x80\x8D"   /* U+F00D */
+#define ICON_PHONE          "\xEF\x82\x95"   /* U+F095 */
+#define ICON_PREV           "\xEF\x81\x88"   /* U+F048 */
+#define ICON_NEXT           "\xEF\x81\x91"   /* U+F051 */
 #define ICON_PLAY           "\xEF\x81\x8B"   /* U+F04B */
 #define ICON_PAUSE          "\xEF\x81\x8C"   /* U+F04C */
 #define ICON_STOP           "\xEF\x81\x8D"   /* U+F04D */

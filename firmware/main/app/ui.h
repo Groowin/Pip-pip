@@ -7,6 +7,7 @@
 
 #include "face.h"
 #include "lvgl.h"
+#include "notif.h"
 #include "sfx.h"
 
 #ifdef __cplusplus
@@ -39,7 +40,7 @@ LV_FONT_DECLARE(font_bota_72)
 #define COL_BAD       lv_color_hex(0xFF4757)
 #define COL_AI        lv_color_hex(0x8C7CFF)
 
-typedef enum { PAGE_STATS = 0, PAGE_HOME, PAGE_CARE, PAGE_PLAY, PAGE_HELPER, PAGE_COUNT } ui_page_t;
+typedef enum { PAGE_STATS = 0, PAGE_HOME, PAGE_CARE, PAGE_PLAY, PAGE_HELPER, PAGE_PHONE, PAGE_COUNT } ui_page_t;
 
 void ui_init(void);
 void ui_refresh(void);                           /* pet/settings changed: update all visible values */
@@ -96,6 +97,18 @@ void helper_open_reminders(void);
 void helper_open_breath(void);
 void helper_open_magic(void);
 void helper_open_settings(void);
+
+/* Phone (ui_phone.c). */
+void page_phone_create(lv_obj_t *tile);
+void page_phone_refresh(void);
+void ui_phone_changed(void);                     /* phone state, list or music changed */
+void ui_phone_notify(const notif_t *n);          /* new notification card */
+void ui_phone_notify_gone(int64_t id);           /* removed on the phone: hide its card */
+void ui_phone_call(bool show);                   /* incoming call overlay (from app()->phone) */
+void ui_phone_find(bool on);                     /* "find my device": tap anywhere to stop */
+bool ui_phone_call_visible(void);
+void phone_open_music(void);
+void phone_open_pairing(void);
 
 void game_catch_open(void);
 void game_simon_open(void);

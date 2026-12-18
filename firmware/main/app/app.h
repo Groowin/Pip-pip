@@ -7,7 +7,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "gb_proto.h"
 #include "motion.h"
+#include "notif.h"
 #include "pet.h"
 
 #ifdef __cplusplus
@@ -46,6 +48,43 @@ typedef struct {
 
 typedef enum { POMO_IDLE = 0, POMO_WORK, POMO_BREAK } pomo_phase_t;
 
+#define CAL_MAX 8
+
+typedef struct {
+    int64_t id, ts;
+    int32_t dur_s;
+    bool    all_day;
+    char    title[64];
+} cal_event_t;
+
+/* Everything the phone told us. RAM only: notification text is never saved or sent anywhere. */
+typedef struct {
+    notif_store_t *notifs;    /* last NOTIF_MAX, heap (PSRAM on the device) */
+    uint32_t notif_ver;       /* bumped on every change, so lists rebuild only when needed */
+    uint8_t  state;           /* hal_phone_state_t seen last */
+    /* weather from Gadgetbridge */
+    bool     weather_ok;
+    int64_t  weather_at;
+    char     place[48], sky[64];
+    int32_t  temp_c, hi_c, lo_c;
+    /* today's calendar */
+    cal_event_t cal[CAL_MAX];
+    int      cal_n;
+    /* music */
+    char     track[96], artist[64];
+    bool     playing;
+    /* call */
+    bool     call_active;
+    char     caller[96], number[64];
+    /* "find my device" from the phone */
+    bool     finding;
+    uint32_t find_beep_ms;
+    /* periodic reports */
+    int64_t  next_status, next_steps;
+    uint32_t steps_sent;
+    bool     charging;
+} phone_t;
+
 typedef struct {
     pet_t      pet;
     settings_t set;
@@ -75,6 +114,8 @@ typedef struct {
     int64_t    last_save;
     uint8_t    last_stage;
     bool       last_legend;
+
+    phone_t    phone;
 } app_t;
 
 app_t *app(void);
@@ -113,7 +154,17 @@ void app_listen_start(void);
 void app_listen_stop(void);
 void app_ai_event(const char *event);
 
-/* JSON snapshot of the pet for the bridge. */
+/* Phone (Gadgetbridge). */
+void app_phone_event(const gb_event_t *e);
+bool app_phone_call_active(void);
+void app_phone_call_answer(bool accept);
+void app_phone_music(const char *cmd);   /* "play", "pause", "next", "previous", "volumeup", "volumedown" */
+void app_phone_ring(void);               /* «Телефонымды тап»: make the phone ring */
+void app_phone_dismiss(int64_t id);      /* swipe away: dismiss on the phone too */
+void app_phone_clear(void);
+void app_phone_find_stop(void);          /* the owner found Джой */
+
+/* JSON snapshot of the pet for the bridge (never contains notification text). */
 size_t app_state_json(char *buf, size_t len);
 
 /* Local time helpers. */

@@ -145,3 +145,49 @@ uint32_t hal_random(void)
 void hal_restart(void) { printf("[sim] restart requested\n"); }
 const char *hal_version(void) { return "1.0.0-sim"; }
 int64_t hal_take_time_jump(void) { return 0; }
+
+/* ---- phone ---- */
+static hal_phone_state_t s_phone = HAL_PHONE_OFF;
+static bool s_pairing;
+static gb_event_t s_phone_q[8];
+static int s_phone_n;
+static char s_phone_sent[256];
+
+void sim_phone_set_state(hal_phone_state_t st) { s_phone = st; }
+bool sim_phone_pairing_open(void) { return s_pairing; }
+const char *sim_phone_last_sent(void) { return s_phone_sent; }
+
+bool sim_phone_push(const char *gb_line)
+{
+    if (s_phone_n >= 8) return false;
+    if (!gb_parse_line(gb_line, &s_phone_q[s_phone_n])) return false;
+    s_phone_n++;
+    return true;
+}
+
+hal_phone_state_t hal_phone_state(void) { return s_phone; }
+void hal_phone_pairing(bool open)
+{
+    s_pairing = open;
+    if (open && s_phone != HAL_PHONE_CONNECTED) s_phone = HAL_PHONE_PAIRING;
+    if (!open && s_phone == HAL_PHONE_PAIRING) s_phone = HAL_PHONE_WAITING;
+}
+
+bool hal_phone_send(const char *line)
+{
+    if (s_phone != HAL_PHONE_CONNECTED) return false;
+    snprintf(s_phone_sent, sizeof(s_phone_sent), "%s", line);
+    return true;
+}
+
+bool hal_phone_poll(gb_event_t *out)
+{
+    if (!s_phone_n) return false;
+    *out = s_phone_q[0];
+    memmove(&s_phone_q[0], &s_phone_q[1], sizeof(s_phone_q[0]) * (size_t)(s_phone_n - 1));
+    s_phone_n--;
+    return true;
+}
+
+void hal_phone_forget(void) { s_phone = s_pairing ? HAL_PHONE_PAIRING : HAL_PHONE_OFF; }
+void hal_set_time(int64_t epoch) { s_now = epoch; }

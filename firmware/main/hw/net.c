@@ -88,6 +88,17 @@ static void on_time_sync(struct timeval *tv)
     if (delta > 120 || delta < -120) board_time_stepped(delta);
 }
 
+void net_set_time(int64_t epoch)
+{
+    const int64_t delta = epoch - (int64_t)time(NULL);
+    struct timeval tv = {.tv_sec = (time_t)epoch};
+    settimeofday(&tv, NULL);
+    s_wall_base = epoch - uptime_s();
+    extrtc_set((time_t)epoch);
+    ESP_LOGI(TAG, "time from phone (step %lld s)", (long long)delta);
+    if (delta > 120 || delta < -120) board_time_stepped(delta);
+}
+
 static void start_sntp(void)
 {
     if (s_sntp_started) return;

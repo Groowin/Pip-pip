@@ -615,6 +615,44 @@ static lv_obj_t *slider_row(lv_obj_t *col, const char *icon, lv_color_t c, const
     return s;
 }
 
+static void pair_row_cb(lv_event_t *e)
+{
+    (void)e;
+    phone_open_pairing();
+}
+
+static void forget_confirm_cb(lv_event_t *e)
+{
+    lv_obj_t *mb = lv_event_get_user_data(e);
+    hal_phone_forget();
+    lv_msgbox_close(mb);
+    ui_toast("Телефон ұмытылды");
+}
+
+static void forget_row_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_obj_t *mb = lv_msgbox_create(NULL);
+    lv_obj_set_width(mb, 320);
+    lv_obj_set_style_bg_color(mb, COL_PANEL, 0);
+    lv_obj_set_style_text_font(mb, &font_bota_18, 0);
+    lv_msgbox_add_title(mb, "Телефонды ұмыту?");
+    lv_msgbox_add_text(mb, "Қайта қосу үшін «Телефон қосу» керек болады.");
+    lv_obj_t *ok = lv_msgbox_add_footer_button(mb, "Иә");
+    lv_obj_add_event_cb(ok, forget_confirm_cb, LV_EVENT_CLICKED, mb);
+    lv_msgbox_add_close_button(mb);
+}
+
+static void action_row(lv_obj_t *col, const char *icon, lv_color_t c, const char *title, lv_event_cb_t cb)
+{
+    lv_obj_t *r = setting_row(col, icon, c, title);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(r, COL_PANEL2, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *arrow = ui_label(r, &font_bota_18, COL_MUTED, ICON_RIGHT);
+    lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -16, 0);
+}
+
 void helper_open_settings(void)
 {
     lv_obj_t *scr = open_tool("Баптаулар", COL_MUTED, 7);
@@ -639,6 +677,8 @@ void helper_open_settings(void)
     row_dropdown(r, TZ_OPTS, ti, set_dd_cb, 1);
     r = setting_row(col, ICON_BRAIN, COL_AI, "AI көмекші");
     row_switch(r, s->ai_on, set_switch_cb, (void *)2);
+    action_row(col, ICON_PHONE, COL_AI, "Телефон қосу", pair_row_cb);
+    action_row(col, ICON_TRASH, COL_BAD, "Телефонды ұмыту", forget_row_cb);
 
     const char *net = "Wi-Fi жоқ";
     switch (hal_net_state()) {

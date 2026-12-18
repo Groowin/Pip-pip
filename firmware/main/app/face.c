@@ -14,7 +14,7 @@
 LV_FONT_DECLARE(font_bota_24)
 LV_FONT_DECLARE(font_bota_32)
 
-#define TICK_MS   16
+#define TICK_MS   33        /* 30 fps: smooth on a watch, half the CPU of 60 */
 #define MAX_FX    16
 #define PI_F      3.14159265f
 #define EXPR_MS   220       /* expression change */
@@ -77,6 +77,7 @@ typedef struct {
     bool dirty_all;
     bool have_drawn;
     lv_area_t drawn;      /* screen area the last frame covered */
+    uint32_t drawn_sig;   /* what it looked like (pen_t.sig) */
     fx_t fx[MAX_FX];
 } face_t;
 
@@ -88,14 +89,26 @@ typedef struct {
     float kx, ky;     /* scale */
     lv_opa_t opa;     /* global (lights off dims everything) */
     lv_color_t bg;    /* colour behind the face, for eyelids */
+    uint32_t *sig;    /* measuring: hash of everything drawn, to skip frames that look the same */
 } pen_t;
 
 static int32_t PX(const pen_t *p, float x) { return (int32_t)lroundf(p->ox + x * p->kx); }
 static int32_t PY(const pen_t *p, float y) { return (int32_t)lroundf(p->oy + y * p->ky); }
 static lv_opa_t mix_opa(const pen_t *p, lv_opa_t o) { return (lv_opa_t)((uint32_t)o * p->opa / 255); }
 
+static void sig_mix(const pen_t *p, uint32_t v)
+{
+    if (p->sig) *p->sig = (*p->sig ^ v) * 16777619u;   /* FNV-1a */
+}
+
+static uint32_t col_key(lv_color_t c) { return ((uint32_t)c.red << 16) | ((uint32_t)c.green << 8) | c.blue; }
+
 static void cover(const pen_t *p, int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 {
+    sig_mix(p, (uint32_t)x1);
+    sig_mix(p, (uint32_t)y1);
+    sig_mix(p, (uint32_t)x2);
+    sig_mix(p, (uint32_t)y2);
     lv_area_t *b = p->box;
     if (!b || x2 < x1 || y2 < y1) return;
     if (b->x2 < b->x1) {
@@ -117,6 +130,9 @@ static void rrect2(const pen_t *p, float x, float y, float w, float h, float rad
     if (a.x2 < a.x1) a.x2 = a.x1;
     if (a.y2 < a.y1) a.y2 = a.y1;
     cover(p, a.x1, a.y1, a.x2, a.y2);
+    sig_mix(p, col_key(top));
+    sig_mix(p, col_key(bot) ^ ((uint32_t)(solid ? opa : mix_opa(p, opa)) << 24));
+    sig_mix(p, (uint32_t)lroundf(radius));
     if (!p->layer) return;
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
@@ -153,6 +169,8 @@ static void arc(const pen_t *p, float x, float y, float r, float a0, float a1, f
     int32_t rad = (int32_t)lroundf(r * p->kx);
     if (rad <= 0) return;
     cover(p, cx - rad, cy - rad, cx + rad, cy + rad);
+    sig_mix(p, (uint32_t)lroundf(a0) << 16 ^ (uint32_t)lroundf(a1));
+    sig_mix(p, (uint32_t)lroundf(width * p->kx) ^ col_key(c) << 8 ^ (uint32_t)solid);
     if (!p->layer) return;
     lv_draw_arc_dsc_t d;
     lv_draw_arc_dsc_init(&d);
@@ -174,6 +192,10 @@ static void tri(const pen_t *p, float x1, float y1, float x2, float y2, float x3
 {
     int32_t ax = PX(p, x1), ay = PY(p, y1), bx = PX(p, x2), by = PY(p, y2), qx = PX(p, x3), qy = PY(p, y3);
     cover(p, LV_MIN3(ax, bx, qx), LV_MIN3(ay, by, qy), LV_MAX3(ax, bx, qx), LV_MAX3(ay, by, qy));
+    sig_mix(p, (uint32_t)ax << 16 ^ (uint32_t)ay);
+    sig_mix(p, (uint32_t)bx << 16 ^ (uint32_t)by);
+    sig_mix(p, (uint32_t)qx << 16 ^ (uint32_t)qy);
+    sig_mix(p, col_key(c) ^ (uint32_t)solid << 24);
     if (!p->layer) return;
     lv_draw_triangle_dsc_t d;
     lv_draw_triangle_dsc_init(&d);
@@ -194,6 +216,8 @@ static void glyph(const pen_t *p, float x, float y, const char *txt, const lv_fo
     int32_t cx = PX(p, x), cy = PY(p, y);
     lv_area_t a = { cx - 30, cy - h / 2, cx + 30, cy + h / 2 };
     cover(p, a.x1, a.y1, a.x2, a.y2);
+    for (const char *c = txt; *c; c++) sig_mix(p, (uint8_t)*c);
+    sig_mix(p, col_key(c) ^ (uint32_t)mix_opa(p, opa) << 24 ^ (uint32_t)(uintptr_t)font);
     if (!p->layer) return;
     lv_draw_label_dsc_t d;
     lv_draw_label_dsc_init(&d);
@@ -375,19 +399,25 @@ static void render(const face_t *f, const pen_t *world)
     eye_shape_t e = eye_anim_at(&f->anim, f->t);
     const lv_color_t col = eye_color(f, ex);
 
-    /* whole-face motion */
+    /* whole-face motion; slow idle motion moves in 200 ms steps so a calm face repaints ~5 times a
+     * second instead of every frame (sub-pixel drift of many edges changed some pixel every frame) */
+    const float slow = (float)(f->t - f->t % 200);
     float sc = stage_scale(f->look.stage);
     if (f->breath_override >= 0) sc *= 0.85f + 0.30f * clampf(f->breath_override, 0, 1);
-    else sc *= 1 + 0.012f * sinf(t / (sleeping ? 1100.0f : 700.0f));
+    else sc *= 1 + 0.012f * sinf(slow / (sleeping ? 1100.0f : 700.0f));
     float sq = 0;
     if (f->squash_amp > 0) {
         float u = (float)(f->t - f->squash_start);
         sq = f->squash_amp * expf(-u / 220.0f) * cosf(u / 50.0f);
     }
-    float bx = 0, by = 3 * sinf(t / 900.0f);
+    float bx = 0, by = 3 * sinf(slow / 900.0f);
     if (f->wobble_until && f->t < f->wobble_until) bx += sinf(t / 28.0f) * 10;
     if (ex == PET_FACE_DIZZY) bx += sinf(t / 200.0f) * 8;
-    if (ex == PET_FACE_HAPPY || ex == PET_FACE_LOVE) by -= fabsf(sinf(t / 170.0f)) * 10;
+    if (ex == PET_FACE_HAPPY || ex == PET_FACE_LOVE) {
+        /* two little hops every 4 s, calm in between (a non-stop bounce repaints every frame) */
+        float ph = (float)(f->t % 4000);
+        if (ph < 170.0f * 2 * PI_F) by -= fabsf(sinf(ph / 170.0f)) * 10;
+    }
     if (f->talking && !sleeping) {
         float lvl = f->mic_level > 0 ? f->mic_level : 1;
         by -= 6 * lvl * fabsf(sinf(t / 110.0f));
@@ -520,13 +550,21 @@ static void draw_cb(lv_event_t *e)
 
 static void ext_size_cb(lv_event_t *e) { lv_event_set_ext_draw_size(e, EXT_DRAW); }
 
-/* Invalidate what the last frame covered and what the next one will. */
+/* Invalidate what the last frame covered and what the next one will, but only when the next frame
+ * differs from the last one in whole pixels, colour or opacity: slow idle motion (breathing, bobbing)
+ * then repaints a few times a second instead of every frame. */
 static void invalidate_moving(lv_obj_t *obj, face_t *f)
 {
     lv_area_t box = { 1, 1, 0, 0 };
+    uint32_t sig = 2166136261u;
     pen_t p = world_pen(obj, f, NULL, &box);
+    p.sig = &sig;
     render(f, &p);
     if (box.x2 >= box.x1) lv_area_increase(&box, 2, 2);   /* antialiased edges */
+    if (!f->dirty_all && f->have_drawn && sig == f->drawn_sig &&
+        box.x1 == f->drawn.x1 && box.y1 == f->drawn.y1 && box.x2 == f->drawn.x2 && box.y2 == f->drawn.y2)
+        return;
+    f->drawn_sig = sig;
     if (f->dirty_all) {
         lv_obj_invalidate(obj);
         f->dirty_all = false;

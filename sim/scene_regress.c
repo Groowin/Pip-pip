@@ -291,6 +291,24 @@ static void double_tap_listens(void)
     sim_run(200);
 }
 
+static int s_renders;
+static void count_render(lv_event_t *e) { (void)e; s_renders++; }
+
+/* A calm face must not repaint every frame: that keeps the CPU at 100 % and the UI lags. */
+static void idle_face_is_cheap(void)
+{
+    ui_go_home();
+    app()->pet.fullness = app()->pet.fun = app()->pet.energy = 900;
+    sim_run(3000);
+    lv_display_t *d = lv_display_get_default();
+    lv_display_add_event_cb(d, count_render, LV_EVENT_RENDER_READY, NULL);
+    s_renders = 0;
+    sim_run(4000);
+    lv_display_remove_event_cb_with_user_data(d, count_render, NULL);
+    printf("idle home: %d frames in 4 s\n", s_renders);
+    CHECK(s_renders <= 4 * 20);   /* at most ~20 repaints per second on average */
+}
+
 int scene_regress(void)
 {
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);
@@ -313,6 +331,7 @@ int scene_regress(void)
     wake_word_gate();
     wake_word_hands_free();
     double_tap_listens();
+    idle_face_is_cheap();
     printf("regress: %d failures\n", failures);
     return failures;
 }

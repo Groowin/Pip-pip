@@ -1,0 +1,13 @@
+# The few LVGL software-render files that run per pixel go to IRAM (no flash/PSRAM cache misses).
+# CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is off: all of LVGL's fast-mem code (~106 KB) next to the
+# Bluetooth controller pushed the debug exception handler out of jump range and the link failed.
+[mapping:joy_lvgl_iram]
+archive: liblvgl__lvgl.a
+entries:
+    lv_draw_sw_blend_to_rgb565 (noflash)
+    lv_draw_sw_blend (noflash)
+    lv_draw_sw_mask (noflash)
+    lv_draw_sw_mask_rect (noflash)
+    lv_draw_sw_fill (noflash)
+    lv_draw_sw_arc (noflash)
+    lv_draw_sw_border (noflash)

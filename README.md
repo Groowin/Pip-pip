@@ -112,7 +112,7 @@ idf.py -p PORT flash monitor
 
 **Ең оңай жол: браузерден.** Құрылғыны Type-C арқылы жалғап, Chrome не Edge-те
 [groowin.github.io/Pip-pip/flash](https://groowin.github.io/Pip-pip/flash/) бетін ашыңыз да, «Құрылғыға орнату» батырмасын басыңыз.
-Файлдың өзі: [`docs/flash/joy-1.2.0-merged.bin`](https://github.com/Groowin/Pip-pip/raw/main/docs/flash/joy-1.2.0-merged.bin).
+Файлдың өзі: [`docs/flash/joy-1.2.1-merged.bin`](https://github.com/Groowin/Pip-pip/raw/main/docs/flash/joy-1.2.1-merged.bin).
 Бұл нұсқада Wi-Fi жоқ: тамагочи, телефон және «Hi Joy» моделі бар, ал AI үшін төмендегі 2-бөлімді орындаңыз.
 
 **ESP-IDF орнатпай жүктеу.** Біріктірілген бинарь керек: оны `idf.py merge-bin` командасы жасайды, немесе дайын `joy-…-merged.bin` файлын қолданыңыз.

@@ -15,6 +15,7 @@
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -37,6 +38,35 @@ typedef struct {
 
 volatile float g_tilt_x, g_tilt_y;
 static QueueHandle_t s_events;
+
+/* The BSP gives LVGL two 50-line draw buffers in PSRAM. The QSPI panel DMA then
+ * reads PSRAM while the CPU also runs code from PSRAM (XIP), and the SPI FIFO
+ * can run dry: the panel shows stripes, shifted pieces and a missing
+ * background. Two small buffers in internal DMA RAM avoid that, and the SPI
+ * driver no longer copies every flush into a bounce buffer. The PSRAM buffers
+ * stay allocated (the adapter still owns them); they are only 91 KB of 8 MB. */
+#define DRAW_ROWS 20 /* even: the CO5300 needs even-aligned rows */
+
+static void use_internal_draw_buffers(lv_display_t *disp)
+{
+    uint32_t stride = lv_draw_buf_width_to_stride(lv_display_get_horizontal_resolution(disp),
+                                                  lv_display_get_color_format(disp));
+    size_t bytes = (size_t)stride * DRAW_ROWS;
+    const uint32_t caps = MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL;
+    void *a = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, bytes, caps);
+    void *b = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, bytes, caps);
+    if (!a || !b) {
+        heap_caps_free(a);
+        heap_caps_free(b);
+        ESP_LOGW(TAG, "no internal RAM for draw buffers, staying on PSRAM");
+        return;
+    }
+    bsp_display_lock((uint32_t)-1);
+    lv_display_set_buffers(disp, a, b, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    bsp_display_unlock();
+    ESP_LOGI(TAG, "draw buffers: 2 x %u B internal, %u B internal left", (unsigned)bytes,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+}
 
 static void post(ev_kind_t kind, uint32_t value)
 {
@@ -153,6 +183,7 @@ void app_main(void)
         return;
     }
     bsp_display_brightness_set(0); /* stay dark until the first frame is ready */
+    use_internal_draw_buffers(disp);
 
     if (audio_init() != ESP_OK) ESP_LOGW(TAG, "audio unavailable");
     net_init();

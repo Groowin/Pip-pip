@@ -264,7 +264,7 @@ static void wake_word_gate(void)
     sim_set_battery(80, false);
     sim_run(200);
     /* a touch or swipe pauses it so the UI gets the CPU, and it comes back by itself */
-    ui_go_page(PAGE_STATS, false);
+    ui_go_page(PAGE_PET, false);
     sim_run(100);
     sim_touch(233, 440, 200);
     CHECK(!sim_wake_enabled());
@@ -433,11 +433,18 @@ static bool tree_has_text(lv_obj_t *o, const char *text)
 /* Edith is a helper friend, not a baby: robot care words, no food, nappies or weight. */
 static void care_is_for_a_robot(void)
 {
-    lv_obj_t *scr = lv_screen_active();
-    static const char *const want[] = { "Қуат", "Сыйлық", "Майлау", "Тазалау", "Жаңарту", "Ұйқы" };
+    static const char *const page[] = { "Қуаттау", "Ойнау", "Ұйықтату", "Тазалау" };
+    static const char *const more[] = { "Сыйлық", "Майлау", "Жаңарту", "Денсаулық", "Достық" };
     static const char *const gone[] = { "Тамақ", "Құрт", "Дәрі", "Жуу", "Салмағы", " кг" };
-    for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) CHECK(tree_has_text(scr, want[i]));
-    for (size_t i = 0; i < sizeof(gone) / sizeof(gone[0]); i++) CHECK(!tree_has_text(scr, gone[i]));
+    lv_obj_t *scr = lv_screen_active();
+    for (size_t i = 0; i < sizeof(page) / sizeof(page[0]); i++) CHECK(tree_has_text(scr, page[i]));
+    helper_open_care();
+    sim_run(400);
+    lv_obj_t *sub = lv_screen_active();
+    for (size_t i = 0; i < sizeof(more) / sizeof(more[0]); i++) CHECK(tree_has_text(sub, more[i]));
+    for (size_t i = 0; i < sizeof(gone) / sizeof(gone[0]); i++) CHECK(!tree_has_text(scr, gone[i]) && !tree_has_text(sub, gone[i]));
+    ui_close_sub_screen();
+    sim_run(400);
 }
 
 static int s_renders;
@@ -488,7 +495,7 @@ static void vertical_swipes(void)
     sim_swipe(233, 150, 233, 440);              /* down: closes it */
     sim_run(300);
     CHECK(ui_sub_active() == NULL);
-    ui_go_page(PAGE_HELPER, false);
+    ui_go_page(PAGE_TODAY, false);
     sim_run(200);
     sim_swipe(233, 100, 233, 400);              /* from another page too */
     CHECK(sub_has("Түнгі"));
@@ -503,10 +510,10 @@ static void quick_panel_toggles(void)
     ui_open_quick();
     sim_run(400);
     const bool before = app()->set.sound;
-    /* the sound toggle: first of four 68 px buttons, top row */
-    sim_touch(233 - 3 * 46, 108 + 32, 60);
+    /* the sound toggle: first of four 76 px buttons, top row */
+    sim_touch(233 - 3 * 47, 98 + 38, 60);
     CHECK(app()->set.sound != before);
-    sim_touch(233 - 3 * 46, 108 + 32, 60);
+    sim_touch(233 - 3 * 47, 98 + 38, 60);
     CHECK(app()->set.sound == before);
     ui_close_sub_screen();
     sim_run(400);
@@ -517,13 +524,13 @@ static void stopwatch_runs_and_laps(void)
     helper_open_stopwatch();
     sim_run(400);
     CHECK(sub_has("Бастау"));
-    sim_touch(233 + 80, 196 + 28, 60);          /* start */
+    sim_touch(233 + 88, 190 + 30, 60);          /* start */
     CHECK(app()->sw.running);
     sim_run(1500);
-    sim_touch(233 - 80, 196 + 28, 60);          /* lap */
+    sim_touch(233 - 88, 190 + 30, 60);          /* lap */
     CHECK(app()->sw.nlaps == 1);
     CHECK(sub_has("1.   00:01"));
-    sim_touch(233 + 80, 196 + 28, 60);          /* stop */
+    sim_touch(233 + 88, 190 + 30, 60);          /* stop */
     CHECK(!app()->sw.running);
     const uint32_t t = sw_elapsed(&app()->sw, hal_millis());
     CHECK(t >= 1500 && t < 2500);
@@ -533,7 +540,7 @@ static void stopwatch_runs_and_laps(void)
     helper_open_stopwatch();
     sim_run(400);
     CHECK(sub_has("Жалғастыр"));
-    sim_touch(233 - 80, 196 + 28, 60);          /* reset */
+    sim_touch(233 - 88, 190 + 30, 60);          /* reset */
     CHECK(sw_elapsed(&app()->sw, hal_millis()) == 0 && app()->sw.nlaps == 0);
     ui_close_sub_screen();
     sim_run(400);
@@ -658,6 +665,106 @@ static void power_off_saves_and_cuts(void)
     CHECK(hal_store_load("pet", &saved, sizeof(saved)) && saved.coins == 4321);
 }
 
+/* ---- 2.0.0 ------------------------------------------------------------------------------------------ */
+static void first_run_hints(void)
+{
+    CHECK(tree_has_text(lv_layer_top(), "Түсінікті"));
+    sim_touch(233, 233 + 44, 60);
+    sim_run(200);
+    CHECK(!tree_has_text(lv_layer_top(), "Түсінікті") && app()->set.tips_seen);
+}
+
+static void settings_upgrade_paths(void)
+{
+    settings_t s;
+    uint8_t v3[48];
+    memset(v3, 0xAA, sizeof(v3));                /* the padding byte must not become dock_clock */
+    settings_v2_t old = { .version = 3, .volume = 21, .brightness = 55, .step_goal = 9000 };
+    strcpy(old.owner, "Ali");
+    memcpy(v3, &old, sizeof(old));
+    v3[46] = 0;                                  /* wake_word off */
+    CHECK(app_settings_upgrade(v3, sizeof(v3), &s));
+    CHECK(s.version == SETTINGS_VERSION && s.volume == 21 && s.step_goal == 9000 && !strcmp(s.owner, "Ali"));
+    CHECK(!s.wake_word && s.dock_clock && s.water_goal == 8 && !s.tips_seen);
+    settings_t same;
+    CHECK(app_settings_upgrade(&s, sizeof(s), &same) && !memcmp(&s, &same, sizeof(s)));
+    CHECK(!app_settings_upgrade(v3, 20, &s));    /* truncated */
+    v3[0] = 9;
+    CHECK(!app_settings_upgrade(v3, sizeof(v3), &s));
+}
+
+/* The one line on the home screen opens what it is about. */
+static void now_line_opens_its_screen(void)
+{
+    ui_go_home();
+    sim_run(6000);                               /* the bubble goes away */
+    app_timer_start(300);
+    sim_run(1200);
+    CHECK(has_text(lv_screen_active(), "05:00") || has_text(lv_screen_active(), "04:5"));
+    sim_touch(233, 466 - 46 - 27, 60);
+    sim_run(400);
+    CHECK(sub_has("Таймер"));
+    sim_touch(233, 44, 60);                      /* the title is the back button */
+    sim_run(400);
+    CHECK(ui_sub_active() == NULL);
+    app_timer_stop();
+}
+
+static void water_is_logged_by_hand(void)
+{
+    ui_go_page(PAGE_TODAY, false);
+    sim_run(200);
+    const uint16_t before = app()->today.water;
+    sim_touch(233, 300, 60);
+    CHECK(app()->today.water == before + 1);
+    ui_go_home();
+    sim_run(300);
+}
+
+/* On the charger the screen turns into a dim clock; off it, or after "good night", it goes dark. */
+static void night_clock(void)
+{
+    ui_wake_screen();
+    sim_set_battery(80, true);
+    ui_idle();
+    sim_run(1100);
+    CHECK(ui_docked() && !ui_screen_on() && sim_brightness() > 0 && sim_brightness() <= 10);
+    CHECK(!has_text(lv_layer_sys(), "Дәрігер") && !has_text(lv_layer_sys(), "Алмас"));   /* nothing private */
+    sim_set_battery(80, false);
+    sim_run(1100);
+    CHECK(!ui_docked() && sim_brightness() == 0);
+    sim_set_battery(80, true);
+    sim_run(1100);
+    CHECK(ui_docked());
+    sim_touch(233, 233, 60);
+    sim_run(300);
+    CHECK(ui_screen_on() && !ui_docked());
+    ui_screen_off();
+    sim_run(2200);
+    CHECK(!ui_docked() && sim_brightness() == 0);
+    ui_wake_screen();
+    sim_set_battery(80, false);
+    sim_run(300);
+}
+
+/* Every tool opens, survives being replaced at once by the next one, and gives the light back. */
+static void tools_open_and_switch(void)
+{
+    void (*const open[])(void) = { helper_open_torch, helper_open_level, helper_open_toss, helper_open_voice_help,
+                                   helper_open_games, helper_open_care, helper_open_reminders, helper_open_alarm,
+                                   helper_open_magic, helper_open_settings, helper_open_torch };
+    const int light = sim_brightness();
+    for (size_t i = 0; i < sizeof(open) / sizeof(open[0]); i++) {
+        open[i]();
+        CHECK(ui_sub_active() != NULL);
+        sim_run(i % 2 ? 60 : 500);
+    }
+    CHECK(sim_brightness() == 100);              /* the torch */
+    ui_close_sub_screen();
+    sim_run(500);
+    CHECK(sim_brightness() == light && ui_sub_active() == NULL);
+}
+
 int scene_regress(void)
 {
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);
@@ -666,7 +773,9 @@ int scene_regress(void)
     app_init();
     v2_settings_kept();
     sim_run(800);
+    first_run_hints();
     unexpected_reset_is_told();
+    settings_upgrade_paths();
     sim_advance_wall(200);   /* hatch so games are allowed */
     sim_run(2000);
     toasts_back_to_back();
@@ -692,6 +801,10 @@ int scene_regress(void)
     calendar_sync_and_remind();
     pairing_has_qr();
     profile_from_web_page();
+    now_line_opens_its_screen();
+    water_is_logged_by_hand();
+    night_clock();
+    tools_open_and_switch();
     power_off_saves_and_cuts();
     printf("regress: %d failures\n", failures);
     return failures;
@@ -709,7 +822,7 @@ void scene_perf(void)
     sim_run(800);
     sim_advance_wall(200);
     sim_run(2000);
-    ui_go_page(PAGE_STATS, false);
+    ui_go_page(PAGE_PET, false);
     sim_run(500);
     lv_display_add_event_cb(lv_display_get_default(), count_frame, LV_EVENT_RENDER_READY, NULL);
     clock_t t0 = clock();

@@ -80,12 +80,12 @@ static void finish(bool won, const char *headline, const char *detail)
     lv_obj_set_style_bg_color(G.over, lv_color_hex(0x0B0912), 0);
     lv_obj_set_style_bg_opa(G.over, LV_OPA_80, 0);
     lv_obj_add_flag(G.over, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *t = ui_label(G.over, &font_bota_32, won ? COL_COIN : COL_TEXT, headline);
+    lv_obj_t *t = ui_label(G.over, &font_edith_l, won ? COL_COIN : COL_TEXT, headline);
     lv_obj_align(t, LV_ALIGN_CENTER, 0, -86);
-    lv_obj_t *d = ui_label(G.over, &font_bota_24, COL_TEXT, detail);
+    lv_obj_t *d = ui_label(G.over, &font_edith_m, COL_TEXT, detail);
     lv_obj_set_style_text_align(d, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(d, LV_ALIGN_CENTER, 0, -36);
-    lv_obj_t *c = ui_label(G.over, &font_bota_24, COL_COIN, "");
+    lv_obj_t *c = ui_label(G.over, &font_edith_m, COL_COIN, "");
     lv_label_set_text_fmt(c, "%s +%u", ICON_COINS, (unsigned)earned);
     lv_obj_align(c, LV_ALIGN_CENTER, 0, 6);
     lv_obj_t *again = ui_pill_btn(G.over, 150, 54, COL_GOOD, ICON_REFRESH "  Қайта", restart_cb, NULL);
@@ -115,7 +115,7 @@ static lv_obj_t *game_screen(const char *title, lv_color_t col, int kind)
     G.kind = kind;
     G.scr = scr;
     lv_obj_add_event_cb(scr, game_deleted_cb, LV_EVENT_DELETE, NULL);
-    G.score_lbl = ui_label(scr, &font_bota_24, COL_TEXT, "");
+    G.score_lbl = ui_label(scr, &font_edith_m, COL_TEXT, "");
     lv_obj_align(G.score_lbl, LV_ALIGN_TOP_MID, 0, 66);
     return scr;
 }
@@ -142,7 +142,7 @@ static void catch_spawn(void)
         it->vy = 2.2f + G.score * 0.12f + (float)(hal_rand() % 100) / 100.0f;
         if (it->vy > 7.5f) it->vy = 7.5f;
         if (!it->obj) {
-            it->obj = ui_label(G.scr, &font_bota_32, COL_BAD, ICON_APPLE);
+            it->obj = ui_label(G.scr, &font_edith_l, COL_BAD, ICON_APPLE);
         }
         lv_label_set_text(it->obj, it->bad ? ICON_BOMB : ICON_APPLE);
         lv_obj_set_style_text_color(it->obj, it->bad ? lv_color_hex(0x8E8A99) : (hal_rand() & 1 ? COL_BAD : COL_GOOD), 0);
@@ -244,7 +244,7 @@ void game_catch_open(void)
     lv_obj_t *scr = game_screen("Алма аулау", COL_GOOD, 1);
     lv_label_set_recolor(G.score_lbl, true);
     G.face = mini_face(scr, 110);
-    lv_obj_t *hint = ui_label(scr, &font_bota_18, COL_MUTED, "Еңкейт немесе саусақпен жүргіз");
+    lv_obj_t *hint = ui_label(scr, &font_edith_s, COL_MUTED, "Еңкейт немесе саусақпен жүргіз");
     lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 100);
     lv_obj_fade_out(hint, 600, 2500);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
@@ -368,12 +368,12 @@ void game_simon_open(void)
         G.quad[i] = a;
     }
     G.face = mini_face(scr, 140);
-    lv_obj_align(G.face, LV_ALIGN_CENTER, 0, -22);
-    G.info = ui_label(scr, &font_bota_18, COL_TEXT, "");
-    lv_obj_align(G.info, LV_ALIGN_CENTER, 0, 92);
+    lv_obj_align(G.face, LV_ALIGN_CENTER, 0, -36);
+    G.info = ui_label(scr, &font_edith_s, COL_TEXT, "");
+    lv_obj_align(G.info, LV_ALIGN_CENTER, 0, 64);
     /* coloured ring behind everything; score under Edith */
     for (int i = 3; i >= 0; i--) lv_obj_move_background(G.quad[i]);
-    lv_obj_align(G.score_lbl, LV_ALIGN_CENTER, 0, 62);
+    lv_obj_align(G.score_lbl, LV_ALIGN_CENTER, 0, 96);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, simon_press_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(scr, simon_press_cb, LV_EVENT_CLICKED, NULL);
@@ -461,8 +461,8 @@ static void reflex_start(void)
 
 void game_reflex_open(void)
 {
-    lv_obj_t *scr = game_screen("Жылдам саусақ", COL_FUN, 3);
-    G.info = ui_label(scr, &font_bota_18, COL_MUTED, "");
+    lv_obj_t *scr = game_screen("Реакция", COL_FUN, 3);
+    G.info = ui_label(scr, &font_edith_s, COL_MUTED, "");
     lv_obj_align(G.info, LV_ALIGN_BOTTOM_MID, 0, -60);
     G.star = lv_button_create(scr);
     lv_obj_remove_style_all(G.star);
@@ -470,7 +470,7 @@ void game_reflex_open(void)
     lv_obj_set_style_radius(G.star, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(G.star, COL_FUN, 0);
     lv_obj_set_style_bg_opa(G.star, LV_OPA_20, 0);
-    lv_obj_t *s = ui_label(G.star, &font_bota_32, COL_FUN, ICON_STAR);
+    lv_obj_t *s = ui_label(G.star, &font_edith_l, COL_FUN, ICON_STAR);
     lv_obj_center(s);
     lv_obj_add_event_cb(G.star, reflex_star_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);

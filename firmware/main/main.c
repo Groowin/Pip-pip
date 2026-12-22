@@ -4,6 +4,8 @@
 // Tasks:
 //   LVGL (BSP adapter)  UI, pet logic, all app_* calls; drains board events every 20 ms
 //   sensors (50 Hz)     IMU -> gestures + steps, PMU key + battery, BOOT button
+//   touch               the touch chip (its own task: a stuck bus cannot stop the screen)
+//   worker              saves to flash, hands recordings to the bridge
 //   audio               sound effects, voice replies, push-to-talk recording, offline "Edith" phrases
 //   net                 Wi-Fi, SNTP, requests to the AI bridge
 //   nimble_host         Bluetooth link to the phone (Gadgetbridge)
@@ -191,6 +193,7 @@ void app_main(void)
     }
     bsp_display_brightness_set(0); /* stay dark until the first frame is ready */
     use_internal_draw_buffers(disp);
+    if (touch_take_over() != ESP_OK) ESP_LOGW(TAG, "touch stays on the stock driver");
 
     if (audio_init() != ESP_OK) ESP_LOGW(TAG, "audio unavailable");
     net_init();
@@ -200,6 +203,7 @@ void app_main(void)
     bsp_display_lock((uint32_t)-1); /* -1: wait forever */
     app_init(); /* builds the UI and sets the saved brightness */
     lv_timer_create(drain_events, 20, NULL);
+    health_watch_ui();
     bsp_display_unlock();
 
     xTaskCreatePinnedToCore(sensor_task, "sensors", 4096, NULL, 5, NULL, 0);

@@ -41,6 +41,7 @@ bool hal_usb_power(void);
 void hal_tilt(float *x, float *y);            /* -1..1 for tilt games */
 
 /* ---- storage (small blobs in NVS) ---- */
+/* save copies the blob and returns; it is written in the background, and before a restart or power off */
 bool hal_store_load(const char *key, void *buf, size_t len);
 bool hal_store_save(const char *key, const void *buf, size_t len);
 void hal_store_erase(const char *key);
@@ -116,6 +117,14 @@ const char *hal_reset_reason(void);
 /* The last saved crash (panic text, task) and how many unexpected resets happened; "" / 0 if none. */
 const char *hal_crash_info(void);
 uint32_t    hal_crash_count(void);
+/* Which screen is open (a fixed title, never the owner's data): saved with a crash. */
+void        hal_breadcrumb(const char *where);
+typedef struct {
+    uint32_t ui_stall_ms;    /* the longest the screen stood still since boot */
+    uint32_t ram_kb, ram_min_kb;   /* internal RAM free now / at the worst moment */
+    uint32_t touch_errors;   /* failed touch reads (recovered by themselves) */
+} hal_health_t;
+void        hal_health(hal_health_t *out);
 
 /* ---- USB serial: the web page writes the profile and Wi-Fi (profile.h protocol) ---- */
 bool hal_serial_poll(char *line, size_t n);   /* next complete line from the computer */

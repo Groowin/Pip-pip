@@ -66,6 +66,58 @@ static void settings_default(settings_t *s)
     s->ai_on = true;
     s->step_goal = 6000;
     s->wake_word = true;
+    s->dock_clock = true;
+    s->water_goal = 8;
+}
+
+/* Saves only ever grew at the end, so an old one is a prefix. Version 3 was 48 bytes: 47 used, one
+ * of padding, where dock_clock is now. */
+#define SETTINGS_V2_SIZE offsetof(settings_t, wake_word)
+#define SETTINGS_V3_USED offsetof(settings_t, dock_clock)
+#define SETTINGS_V3_SIZE 48
+_Static_assert(SETTINGS_V2_SIZE == 46 && SETTINGS_V3_USED == 47, "settings_t: append new fields only");
+
+bool app_settings_upgrade(const void *blob, size_t len, settings_t *out)
+{
+    uint16_t v;
+    memcpy(&v, blob, sizeof(v));
+    size_t used;
+    if (v == SETTINGS_VERSION && len == sizeof(*out)) used = len;
+    else if (v == 3 && len == SETTINGS_V3_SIZE) used = SETTINGS_V3_USED;
+    else if (v == 2 && len == SETTINGS_V2_SIZE) used = SETTINGS_V2_SIZE;
+    else return false;
+    settings_default(out);
+    memcpy(out, blob, used);
+    out->version = SETTINGS_VERSION;
+    out->owner[sizeof(out->owner) - 1] = 0;
+    if (!out->water_goal || out->water_goal > 20) out->water_goal = 8;
+    return true;
+}
+
+static void settings_load(settings_t *s)
+{
+    static uint8_t blob[sizeof(settings_t)];
+    static const size_t len[] = { sizeof(settings_t), SETTINGS_V3_SIZE, SETTINGS_V2_SIZE };
+    for (size_t i = 0; i < sizeof(len) / sizeof(len[0]); i++)
+        if (hal_store_load("set", blob, len[i]) && app_settings_upgrade(blob, len[i], s)) return;
+    settings_default(s);
+}
+
+void app_water_add(void)
+{
+    s_app.today.water++;
+    s_app.dirty = true;
+    if (s_app.set.water_min) s_app.next_water = hal_clock() + s_app.set.water_min * 60;
+    char b[48];
+    if (s_app.today.water == s_app.set.water_goal) {
+        snprintf(b, sizeof(b), "Су мақсаты орындалды!");
+        ui_sfx(SFX_WIN);
+    } else {
+        snprintf(b, sizeof(b), "Су: %u / %u стақан", s_app.today.water, s_app.set.water_goal);
+        ui_sfx(SFX_POKE);
+    }
+    ui_toast(b);
+    ui_refresh();
 }
 
 void app_save_now(void)
@@ -560,8 +612,7 @@ static void voice_run(vcmd_t c)
         helper_open_breath();
         break;
     case VC_GAME:
-        ui_go_page(PAGE_PLAY, true);
-        ui_toast("Ойнайық!");
+        helper_open_games();
         break;
     case VC_SLEEP:
         ui_screen_off();
@@ -862,7 +913,6 @@ static void check_clock_events(int64_t now)
             ui_react(PET_FACE_HAPPY, 2000, SFX_REMINDER);
             ui_burst(FX_BUBBLE, 6);
             say(L_WATER);
-            s_app.today.water++;
         }
     }
     if (s_app.set.stand_min && s_app.next_stand && now >= s_app.next_stand) {
@@ -1325,20 +1375,7 @@ void app_init(void)
     notif_init(notifs);
     s_app.phone.notifs = notifs;
     const int64_t now = hal_clock();
-    if (!hal_store_load("set", &s_app.set, sizeof(s_app.set)) || s_app.set.version != SETTINGS_VERSION) {
-        /* A version 2 save (1.0/1.1) is the same layout without the fields from wake_word on. */
-        static settings_t old;
-        memset(&old, 0, sizeof(old));
-        if (hal_store_load("set", &old, offsetof(settings_t, wake_word)) && old.version == 2) {
-            settings_default(&s_app.set);
-            memcpy(&s_app.set, &old, offsetof(settings_t, wake_word));
-            s_app.set.version = SETTINGS_VERSION;
-            hal_store_save("set", &s_app.set, sizeof(s_app.set));
-        } else {
-            settings_default(&s_app.set);
-        }
-    }
-    s_app.set.owner[sizeof(s_app.set.owner) - 1] = 0;
+    settings_load(&s_app.set);
     if (!hal_store_load("pet", &s_app.pet, sizeof(s_app.pet)) || !pet_validate(&s_app.pet)) {
         /* A 1.0.0 save is smaller than pet_t: read it into the same buffer and convert it. */
         static pet_t old;
@@ -1387,5 +1424,6 @@ void app_init(void)
         snprintf(msg, sizeof(msg), "Кенет қайта қосылдым: %s", why);
         ui_toast(msg);
     }
+    if (!s_app.set.tips_seen) ui_tips_open();
     ui_refresh();
 }

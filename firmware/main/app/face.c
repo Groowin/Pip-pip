@@ -11,8 +11,8 @@
 #include "eyes.h"
 #include "icons.h"
 
-LV_FONT_DECLARE(font_bota_24)
-LV_FONT_DECLARE(font_bota_32)
+LV_FONT_DECLARE(font_edith_m)
+LV_FONT_DECLARE(font_edith_l)
 
 #define TICK_MS   33        /* 30 fps: smooth on a watch, half the CPU of 60 */
 #define MAX_FX    16
@@ -344,11 +344,11 @@ static void draw_fx(const pen_t *p, const face_t *f)
         float u = (float)e->life / e->max;          /* 1 -> 0 */
         lv_opa_t o = (lv_opa_t)(u < 0.3f ? 255 * u / 0.3f : 255);
         switch (e->kind) {
-        case FX_HEART: glyph(p, e->x, e->y, ICON_HEART, &font_bota_32, lv_color_hex(0xFF5C8A), o); break;
-        case FX_STAR: glyph(p, e->x, e->y, ICON_STAR, &font_bota_24, lv_color_hex(0xFFD54A), o); break;
-        case FX_SPARKLE: glyph(p, e->x, e->y, ICON_STAR, &font_bota_24, lv_color_hex(0xFFFFFF), o); break;
-        case FX_NOTE: glyph(p, e->x, e->y, ICON_MUSIC, &font_bota_24, lv_color_hex(0x7FE3FF), o); break;
-        case FX_ZZZ: glyph(p, e->x, e->y, e->size > 1.1f ? "Z" : "z", &font_bota_32, lv_color_hex(0xB9A8FF), o); break;
+        case FX_HEART: glyph(p, e->x, e->y, ICON_HEART, &font_edith_l, lv_color_hex(0xFF5C8A), o); break;
+        case FX_STAR: glyph(p, e->x, e->y, ICON_STAR, &font_edith_m, lv_color_hex(0xFFD54A), o); break;
+        case FX_SPARKLE: glyph(p, e->x, e->y, ICON_STAR, &font_edith_m, lv_color_hex(0xFFFFFF), o); break;
+        case FX_NOTE: glyph(p, e->x, e->y, ICON_MUSIC, &font_edith_m, lv_color_hex(0x7FE3FF), o); break;
+        case FX_ZZZ: glyph(p, e->x, e->y, e->size > 1.1f ? "Z" : "z", &font_edith_l, lv_color_hex(0xB9A8FF), o); break;
         case FX_CRUMB: blob(p, e->x, e->y, 10 * e->size, 9 * e->size, lv_color_hex(0xC98A4B), o); break;
         case FX_TEAR: blob(p, e->x, e->y, 12, 18, C_TEAR, o); break;
         case FX_BUBBLE: arc(p, e->x, e->y, 10 * e->size, 0, 360, 3, lv_color_hex(0xBDEBFF), false); break;
@@ -515,7 +515,7 @@ static void render(const face_t *f, const pen_t *world)
     }
     if (ex == PET_FACE_SICK) blob(&p, e.gap / 2 + 76, EYE_Y - 70 + 3 * sinf(t / 250.0f), 16, 24, C_TEAR, LV_OPA_COVER);
     if ((f->look.form == PET_FORM_STAR || f->look.legend) && !sleeping)
-        glyph(&p, 0, EYE_Y - e.h / 2 - 34, ICON_STAR, &font_bota_32, f->look.legend ? col : lv_color_hex(0xFFF6C2), 255);
+        glyph(&p, 0, EYE_Y - e.h / 2 - 34, ICON_STAR, &font_edith_l, f->look.legend ? col : lv_color_hex(0xFFF6C2), 255);
 
     draw_fx(world, f);
 }

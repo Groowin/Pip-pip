@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // app/hal.h on the real board.
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 
 #include "board.h"
 #include "bsp/esp-bsp.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_sleep.h"
@@ -14,9 +16,11 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "hal.h"
 #include "nvs.h"
+#include "storeq.h"
 
 static const char *TAG = "hal";
 
@@ -35,7 +39,7 @@ extern volatile float g_tilt_x, g_tilt_y;
 /* ---- glue ---------------------------------------------------------------------------------------- */
 void board_post_ai(int kind, const char *face, const char *text, const char *heard, const char *action)
 {
-    if (!s_ai_q) s_ai_q = xQueueCreate(4, sizeof(hal_ai_msg_t));
+    if (!s_ai_q) return;
     hal_ai_msg_t m;
     memset(&m, 0, sizeof(m));
     m.kind = (hal_ai_kind_t)kind;
@@ -99,18 +103,18 @@ void hal_tilt(float *x, float *y)
     *y = g_tilt_y;
 }
 
-/* ---- storage ------------------------------------------------------------------------------------- */
-bool hal_store_load(const char *key, void *buf, size_t len)
-{
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
-    size_t got = len;
-    esp_err_t err = nvs_get_blob(h, key, buf, &got);
-    nvs_close(h);
-    return err == ESP_OK && got == len;
-}
+/* ---- background worker --------------------------------------------------------------------------- */
+/* The LVGL task never waits for flash or for the network: saves are copied (storeq.h) and written
+ * here, and a finished recording is handed to the bridge here. */
+static storeq_t s_sq;
+static SemaphoreHandle_t s_sq_lock;
+static TaskHandle_t s_worker;
+static char *s_talk_json;              /* a recording to send (heap), taken by the worker */
+static volatile bool s_talk_pending;
 
-bool hal_store_save(const char *key, const void *buf, size_t len)
+static void *psram_alloc(size_t n) { return heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_INTERNAL); }
+
+bool board_store_now(const char *key, const void *buf, size_t len)
 {
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return false;
@@ -121,13 +125,110 @@ bool hal_store_save(const char *key, const void *buf, size_t len)
     return err == ESP_OK;
 }
 
+/* Writes one waiting blob; false when there was none or it failed. */
+static bool store_one(void)
+{
+    char key[SQ_KEY];
+    void *copy = NULL;
+    size_t len = 0;
+    xSemaphoreTake(s_sq_lock, portMAX_DELAY);
+    const int i = sq_take(&s_sq);
+    if (i >= 0) {
+        len = s_sq.slot[i].len;
+        memcpy(key, s_sq.slot[i].key, sizeof(key));
+        copy = psram_alloc(len);
+        if (copy) memcpy(copy, s_sq.slot[i].data, len);
+    }
+    xSemaphoreGive(s_sq_lock);
+    if (i < 0) return false;
+    const bool ok = copy && board_store_now(key, copy, len);   /* outside the lock: this is the slow part */
+    free(copy);
+    if (!ok) {
+        xSemaphoreTake(s_sq_lock, portMAX_DELAY);
+        sq_failed(&s_sq, i);
+        xSemaphoreGive(s_sq_lock);
+    }
+    return ok;
+}
+
+static void send_talk(void)
+{
+    char *json = s_talk_json;
+    s_talk_json = NULL;
+    size_t n = 0;
+    const int16_t *pcm = audio_rec_stop(&n);
+    /* the interrupted reply's stream winds down as soon as the voice stops; give it a moment */
+    for (int i = 0; i < 20 && net_busy(); i++) vTaskDelay(pdMS_TO_TICKS(50));
+    if (n < MIN_CLIP || !net_talk(pcm, n, json ? json : "{}")) board_post_ai(HAL_AI_ERROR, "", "", "", "");
+    free(json);
+    s_talk_pending = false;
+}
+
+static void worker_task(void *arg)
+{
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000));   /* the timeout retries a failed write */
+        if (s_talk_pending) send_talk();
+        while (store_one())
+            if (s_talk_pending) send_talk();
+    }
+}
+
+static void worker_start(void)
+{
+    if (s_sq_lock) return;
+    s_ai_q = xQueueCreate(4, sizeof(hal_ai_msg_t));
+    s_sq_lock = xSemaphoreCreateMutex();
+    sq_init(&s_sq, psram_alloc, free);
+    xTaskCreatePinnedToCore(worker_task, "worker", 4096, NULL, 3, &s_worker, 0);
+}
+
+/* ---- storage ------------------------------------------------------------------------------------- */
+bool hal_store_load(const char *key, void *buf, size_t len)
+{
+    worker_start();
+    xSemaphoreTake(s_sq_lock, portMAX_DELAY);
+    const bool cached = sq_get(&s_sq, key, buf, len);
+    xSemaphoreGive(s_sq_lock);
+    if (cached) return true;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
+    size_t got = len;
+    esp_err_t err = nvs_get_blob(h, key, buf, &got);
+    nvs_close(h);
+    return err == ESP_OK && got == len;
+}
+
+bool hal_store_save(const char *key, const void *buf, size_t len)
+{
+    worker_start();
+    xSemaphoreTake(s_sq_lock, portMAX_DELAY);
+    const sq_put_t r = s_worker ? sq_put(&s_sq, key, buf, len) : SQ_FULL;
+    xSemaphoreGive(s_sq_lock);
+    if (r == SQ_FULL) return board_store_now(key, buf, len);
+    if (r == SQ_QUEUED) xTaskNotifyGive(s_worker);
+    return true;
+}
+
 void hal_store_erase(const char *key)
 {
+    worker_start();
+    xSemaphoreTake(s_sq_lock, portMAX_DELAY);
+    sq_drop(&s_sq, key);
+    xSemaphoreGive(s_sq_lock);
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
     nvs_erase_key(h, key);
     nvs_commit(h);
     nvs_close(h);
+}
+
+/* Before a restart or power off: everything still waiting goes to flash now. */
+static void store_flush(void)
+{
+    worker_start();
+    while (store_one()) {}
+    vTaskDelay(pdMS_TO_TICKS(150));   /* a write the worker had already started */
 }
 
 /* ---- network / AI -------------------------------------------------------------------------------- */
@@ -136,6 +237,7 @@ const char *hal_net_ip(void) { return net_ip(); }
 
 bool hal_ai_listen_start(void)
 {
+    if (s_talk_pending) return false;   /* the last question is still being handed over */
     /* talking over the reply is fine: the upload is done and audio_rec_start stops the voice */
     if (net_busy() && !net_streaming()) return false;
     return audio_rec_start();
@@ -143,11 +245,9 @@ bool hal_ai_listen_start(void)
 
 void hal_ai_listen_stop(const char *state_json)
 {
-    size_t n = 0;
-    const int16_t *pcm = audio_rec_stop(&n);
-    /* the interrupted reply's stream winds down as soon as the voice stops; give it a moment */
-    for (int i = 0; i < 20 && net_busy(); i++) vTaskDelay(pdMS_TO_TICKS(50));
-    if (n < MIN_CLIP || !net_talk(pcm, n, state_json)) board_post_ai(HAL_AI_ERROR, "", "", "", "");
+    s_talk_json = strdup(state_json ? state_json : "{}");
+    s_talk_pending = true;
+    if (s_worker) xTaskNotifyGive(s_worker);
 }
 
 float hal_mic_level(void) { return audio_mic_level(); }
@@ -164,12 +264,16 @@ bool hal_ai_poll(hal_ai_msg_t *msg)
 
 /* ---- misc ---------------------------------------------------------------------------------------- */
 uint32_t hal_rand(void) { return esp_random(); }
-void hal_restart(void) { esp_restart(); }
+void hal_restart(void)
+{
+    store_flush();
+    esp_restart();
+}
 
 void hal_power_off(void)
 {
     bsp_display_brightness_set(0);
-    vTaskDelay(pdMS_TO_TICKS(100));
+    store_flush();
     pmu_power_off();
     vTaskDelay(pdMS_TO_TICKS(800));
     /* still running (no PMU, or USB keeps the rails up): sleep until the BOOT button */

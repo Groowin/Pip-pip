@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Helper page and its tools: timer, pomodoro, alarm, reminders, breathing, magic ball, settings.
+// The tools: timer, pomodoro, alarm, reminders, breathing, magic ball, settings.
 #include <stdio.h>
 #include <string.h>
 
@@ -18,8 +18,6 @@ static struct {
     uint32_t phase_ms;
     int cycles;
 } T;
-
-static lv_obj_t *s_helper_caps[6];
 
 static void sub_deleted_cb(lv_event_t *e)
 {
@@ -43,8 +41,8 @@ static lv_obj_t *open_tool(const char *title, lv_color_t col, int kind)
 static lv_obj_t *big_ring(lv_obj_t *scr, lv_color_t col)
 {
     lv_obj_t *a = lv_arc_create(scr);
-    lv_obj_set_size(a, 300, 300);
-    lv_obj_align(a, LV_ALIGN_CENTER, 0, -6);
+    lv_obj_set_size(a, 330, 330);
+    lv_obj_align(a, LV_ALIGN_CENTER, 0, 44);
     lv_arc_set_rotation(a, 270);
     lv_arc_set_bg_angles(a, 0, 360);
     lv_arc_set_range(a, 0, 1000);
@@ -108,13 +106,13 @@ static void timer_update(void)
     } else {
         lv_obj_remove_flag(T.presets, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(T.controls, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(T.sub, "уақытты таңда");
+        lv_label_set_text(T.sub, "неше минут?");
     }
 }
 
 static lv_obj_t *chip(lv_obj_t *parent, const char *txt, lv_color_t col, lv_event_cb_t cb, void *user)
 {
-    lv_obj_t *b = ui_pill_btn(parent, 74, 48, col, txt, cb, user);
+    lv_obj_t *b = ui_pill_btn(parent, 80, 54, col, txt, cb, user);
     return b;
 }
 
@@ -122,15 +120,15 @@ void helper_open_timer(void)
 {
     lv_obj_t *scr = open_tool("Таймер", COL_FOOD, 1);
     T.ring = big_ring(scr, COL_FOOD);
-    T.big = ui_label(scr, &font_bota_72, COL_TEXT, "00:00");
-    lv_obj_align(T.big, LV_ALIGN_CENTER, 0, -40);
-    T.sub = ui_label(scr, &font_bota_18, COL_MUTED, "");
-    lv_obj_align(T.sub, LV_ALIGN_CENTER, 0, 6);
+    T.big = ui_label(scr, &font_edith_xl, COL_TEXT, "00:00");
+    lv_obj_align(T.big, LV_ALIGN_CENTER, 0, -34);
+    T.sub = ui_label(scr, &font_edith_s, COL_MUTED, "");
+    lv_obj_align(T.sub, LV_ALIGN_CENTER, 0, 16);
 
     T.presets = lv_obj_create(scr);
     lv_obj_remove_style_all(T.presets);
-    lv_obj_set_size(T.presets, 250, LV_SIZE_CONTENT);
-    lv_obj_align(T.presets, LV_ALIGN_CENTER, 0, 76);
+    lv_obj_set_size(T.presets, 262, LV_SIZE_CONTENT);
+    lv_obj_align(T.presets, LV_ALIGN_CENTER, 0, 92);
     lv_obj_set_flex_flow(T.presets, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(T.presets, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(T.presets, 8, 0);
@@ -145,7 +143,7 @@ void helper_open_timer(void)
     T.controls = lv_obj_create(scr);
     lv_obj_remove_style_all(T.controls);
     lv_obj_set_size(T.controls, 220, 80);
-    lv_obj_align(T.controls, LV_ALIGN_CENTER, 0, 80);
+    lv_obj_align(T.controls, LV_ALIGN_CENTER, 0, 96);
     lv_obj_set_flex_flow(T.controls, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(T.controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(T.controls, 24, 0);
@@ -182,24 +180,22 @@ static void pomo_update(void)
     int total = ph == POMO_BREAK ? 5 * 60 : 25 * 60;
     lv_arc_set_value(T.ring, left >= 0 ? (int32_t)(1000 - left * 1000 / total) : 0);
     lv_obj_set_style_arc_color(T.ring, ph == POMO_BREAK ? COL_GOOD : COL_HEALTH, LV_PART_INDICATOR);
-    lv_label_set_text_fmt(T.sub, "%s   ·   бүгін: %u", ph == POMO_WORK ? "Жұмыс" : ph == POMO_BREAK ? "Демалыс" : "Дайын",
+    lv_label_set_text_fmt(T.sub, "%s, бүгін %u рет", ph == POMO_WORK ? "Жұмыс" : ph == POMO_BREAK ? "Демалыс" : "25 + 5 минут",
                           (unsigned)app()->today.pomodoros);
     lv_label_set_text(T.pause_lbl, ph == POMO_IDLE ? ICON_PLAY "  Бастау" : ICON_STOP "  Тоқтату");
 }
 
 void helper_open_pomodoro(void)
 {
-    lv_obj_t *scr = open_tool("Помодоро", COL_HEALTH, 2);
+    lv_obj_t *scr = open_tool("Фокус", COL_HEALTH, 2);
     T.ring = big_ring(scr, COL_HEALTH);
-    T.big = ui_label(scr, &font_bota_72, COL_TEXT, "25:00");
-    lv_obj_align(T.big, LV_ALIGN_CENTER, 0, -36);
-    T.sub = ui_label(scr, &font_bota_18, COL_MUTED, "");
-    lv_obj_align(T.sub, LV_ALIGN_CENTER, 0, 12);
-    lv_obj_t *b = ui_pill_btn(scr, 190, 56, COL_HEALTH, "", pomo_toggle_cb, NULL);
-    lv_obj_align(b, LV_ALIGN_CENTER, 0, 82);
+    T.big = ui_label(scr, &font_edith_xl, COL_TEXT, "25:00");
+    lv_obj_align(T.big, LV_ALIGN_CENTER, 0, -10);
+    T.sub = ui_label(scr, &font_edith_s, COL_MUTED, "");
+    lv_obj_align(T.sub, LV_ALIGN_CENTER, 0, 42);
+    lv_obj_t *b = ui_pill_btn(scr, 200, 60, COL_HEALTH, "", pomo_toggle_cb, NULL);
+    lv_obj_align(b, LV_ALIGN_CENTER, 0, 104);
     T.pause_lbl = lv_obj_get_child(b, 0);
-    lv_obj_t *h = ui_label(scr, &font_bota_18, COL_MUTED, "25 мин жұмыс · 5 мин демалыс");
-    lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -40);
     pomo_update();
 }
 
@@ -224,6 +220,7 @@ static void day_cb(lv_event_t *e)
     s->alarm_days ^= (uint8_t)(1u << d);
     bool on = s->alarm_days & (1u << d);
     lv_obj_set_style_bg_color(b, on ? COL_COIN : COL_PANEL2, 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(b, 0), on ? COL_INK : COL_MUTED, 0);
     app_settings_changed();
 }
 
@@ -242,7 +239,7 @@ static lv_obj_t *roller(lv_obj_t *parent, int max, int sel)
     lv_roller_set_visible_row_count(r, 3);
     lv_roller_set_selected(r, (uint32_t)sel, LV_ANIM_OFF);
     lv_obj_set_width(r, 96);
-    lv_obj_set_style_text_font(r, &font_bota_32, 0);
+    lv_obj_set_style_text_font(r, &font_edith_l, 0);
     lv_obj_set_style_bg_color(r, COL_PANEL, 0);
     lv_obj_set_style_border_width(r, 0, 0);
     lv_obj_set_style_text_color(r, COL_MUTED, 0);
@@ -259,30 +256,30 @@ void helper_open_alarm(void)
     lv_obj_t *row = lv_obj_create(scr);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, 260, LV_SIZE_CONTENT);
-    lv_obj_align(row, LV_ALIGN_CENTER, 0, -50);
+    lv_obj_align(row, LV_ALIGN_CENTER, 0, -72);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(row, 12, 0);
     s_alarm_h = roller(row, 24, s->alarm_h);
-    ui_label(row, &font_bota_32, COL_TEXT, ":");
+    ui_label(row, &font_edith_l, COL_TEXT, ":");
     s_alarm_m = roller(row, 60, s->alarm_m);
 
-    static const char *const D[7] = { "Дс", "Сс", "Ср", "Бс", "Жм", "Сн", "Жс" };
+    static const char *const D[7] = { "Дс", "Сс", "Ср", "Бс", "Жм", "Сб", "Жс" };
     lv_obj_t *days = lv_obj_create(scr);
     lv_obj_remove_style_all(days);
-    lv_obj_set_size(days, 340, LV_SIZE_CONTENT);
-    lv_obj_align(days, LV_ALIGN_CENTER, 0, 62);
+    lv_obj_set_size(days, 400, LV_SIZE_CONTENT);
+    lv_obj_align(days, LV_ALIGN_CENTER, 0, 50);
     lv_obj_set_flex_flow(days, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(days, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(days, 4, 0);
     for (int i = 0; i < 7; i++) {
         lv_obj_t *b = lv_button_create(days);
         lv_obj_remove_style_all(b);
-        lv_obj_set_size(b, 42, 42);
+        lv_obj_set_size(b, 52, 52);
         lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(b, (s->alarm_days & (1u << i)) ? COL_COIN : COL_PANEL2, 0);
-        lv_obj_t *l = ui_label(b, &font_bota_18, lv_color_hex(0x1A1522), D[i]);
+        lv_obj_t *l = ui_label(b, &font_edith_s, (s->alarm_days & (1u << i)) ? COL_INK : COL_MUTED, D[i]);
         lv_obj_center(l);
         lv_obj_add_event_cb(b, day_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
@@ -290,11 +287,13 @@ void helper_open_alarm(void)
     lv_obj_t *swrow = lv_obj_create(scr);
     lv_obj_remove_style_all(swrow);
     lv_obj_set_size(swrow, 220, 50);
-    lv_obj_align(swrow, LV_ALIGN_CENTER, 0, 128);
-    lv_obj_t *lbl = ui_label(swrow, &font_bota_24, COL_TEXT, "Қосулы");
+    lv_obj_align(swrow, LV_ALIGN_CENTER, 0, 126);
+    lv_obj_t *lbl = ui_label(swrow, &font_edith_m, COL_TEXT, "Қосулы");
     lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 0, 0);
     s_alarm_sw = lv_switch_create(swrow);
+    lv_obj_set_size(s_alarm_sw, 78, 44);
     lv_obj_align(s_alarm_sw, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_bg_color(s_alarm_sw, COL_PANEL2, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_alarm_sw, COL_COIN, LV_PART_INDICATOR | LV_STATE_CHECKED);
     if (s->alarm_on) lv_obj_add_state(s_alarm_sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(s_alarm_sw, alarm_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -304,6 +303,8 @@ void helper_open_alarm(void)
 static const uint8_t INTERVALS[] = { 0, 30, 45, 60, 90, 120 };
 static const char *INTERVAL_OPTS = "Өшірулі\n30 мин\n45 мин\n60 мин\n90 мин\n120 мин";
 static const uint16_t GOALS[] = { 3000, 5000, 6000, 8000, 10000, 12000 };
+static const uint8_t CUPS[] = { 4, 6, 8, 10, 12 };
+static const char *CUPS_OPTS = "4\n6\n8\n10\n12";
 static const char *GOAL_OPTS = "3000\n5000\n6000\n8000\n10000\n12000";
 
 static int idx_of_u8(const uint8_t *a, int n, uint8_t v)
@@ -322,6 +323,7 @@ static void remind_cb(lv_event_t *e)
     if (what == 0) s->water_min = INTERVALS[sel];
     else if (what == 1) s->stand_min = INTERVALS[sel];
     else if (what == 2) s->step_goal = GOALS[sel];
+    else if (what == 3) s->water_goal = CUPS[sel];
     app_settings_changed();
 }
 
@@ -334,18 +336,7 @@ static void bed_cb(lv_event_t *e)
 
 static lv_obj_t *setting_row(lv_obj_t *parent, const char *icon, lv_color_t col, const char *title)
 {
-    lv_obj_t *r = lv_obj_create(parent);
-    lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, 320, 58);
-    lv_obj_set_style_bg_color(r, COL_PANEL, 0);
-    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(r, 20, 0);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *i = ui_label(r, &font_bota_24, col, icon);
-    lv_obj_align(i, LV_ALIGN_LEFT_MID, 14, 0);
-    lv_obj_t *t = ui_label(r, &font_bota_18, COL_TEXT, title);
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, 50, 0);
-    return r;
+    return ui_list_row(parent, icon, col, title, "", NULL, NULL);
 }
 
 static lv_obj_t *row_dropdown(lv_obj_t *row, const char *opts, int sel, lv_event_cb_t cb, intptr_t user)
@@ -353,13 +344,15 @@ static lv_obj_t *row_dropdown(lv_obj_t *row, const char *opts, int sel, lv_event
     lv_obj_t *d = lv_dropdown_create(row);
     lv_dropdown_set_options_static(d, opts);
     lv_dropdown_set_selected(d, (uint32_t)sel);
-    lv_obj_set_width(d, 124);
-    lv_obj_set_style_text_font(d, &font_bota_18, 0);
+    lv_obj_set_width(d, 126);
+    lv_obj_set_style_text_font(d, &font_edith_s, 0);
+    lv_obj_set_style_radius(d, 22, 0);
+    lv_obj_set_style_text_color(d, COL_TEXT, 0);
     lv_obj_set_style_bg_color(d, COL_PANEL2, 0);
     lv_obj_set_style_border_width(d, 0, 0);
     lv_obj_align(d, LV_ALIGN_RIGHT_MID, -8, 0);
     lv_obj_t *list = lv_dropdown_get_list(d);
-    lv_obj_set_style_text_font(list, &font_bota_18, 0);
+    lv_obj_set_style_text_font(list, &font_edith_s, 0);
     lv_obj_set_style_bg_color(list, COL_PANEL2, 0);
     lv_obj_add_event_cb(d, cb, LV_EVENT_VALUE_CHANGED, (void *)user);
     return d;
@@ -368,44 +361,36 @@ static lv_obj_t *row_dropdown(lv_obj_t *row, const char *opts, int sel, lv_event
 static lv_obj_t *row_switch(lv_obj_t *row, bool on, lv_event_cb_t cb, void *user)
 {
     lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -12, 0);
+    lv_obj_set_size(sw, 68, 38);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -16, 0);
+    lv_obj_set_style_bg_color(sw, COL_PANEL2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sw, COL_GOOD, LV_PART_INDICATOR | LV_STATE_CHECKED);
     if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, user);
     return sw;
-}
-
-static lv_obj_t *scroll_column(lv_obj_t *scr)
-{
-    lv_obj_t *col = lv_obj_create(scr);
-    lv_obj_remove_style_all(col);
-    lv_obj_set_size(col, 340, 330);
-    lv_obj_align(col, LV_ALIGN_CENTER, 14, 20);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(col, 10, 0);
-    lv_obj_set_style_pad_bottom(col, 70, 0);
-    lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_scroll_dir(col, LV_DIR_VER);
-    return col;
 }
 
 void helper_open_reminders(void)
 {
     lv_obj_t *scr = open_tool("Еске салу", COL_CLEAN, 5);
     settings_t *s = &app()->set;
-    lv_obj_t *col = scroll_column(scr);
-    lv_obj_t *r = setting_row(col, ICON_TINT, COL_ENERGY, "Су ішу");
+    lv_obj_t *col = ui_list(scr);
+    ui_list_section(col, "Қашан айтайын");
+    lv_obj_t *r = setting_row(col, ICON_TINT, COL_CLEAN, "Су ішу");
     row_dropdown(r, INTERVAL_OPTS, idx_of_u8(INTERVALS, 6, s->water_min), remind_cb, 0);
-    r = setting_row(col, ICON_WALK, COL_CLEAN, "Тұрып жүру");
+    r = setting_row(col, ICON_WALK, COL_CLEAN, "Қозғалу");
     row_dropdown(r, INTERVAL_OPTS, idx_of_u8(INTERVALS, 6, s->stand_min), remind_cb, 1);
-    r = setting_row(col, ICON_MOON, COL_AI, "Ұйқы 22:30");
+    r = setting_row(col, ICON_MOON, COL_AI, "Ұйқы, 22:30");
     row_switch(r, s->bedtime_on, bed_cb, NULL);
-    r = setting_row(col, ICON_TROPHY, COL_COIN, "Қадам мақсаты");
+    ui_list_section(col, "Күндік мақсат");
+    r = setting_row(col, ICON_WALK, COL_ENERGY, "Қадам");
     int gi = 2;
     for (int i = 0; i < 6; i++)
         if (GOALS[i] == s->step_goal) gi = i;
     row_dropdown(r, GOAL_OPTS, gi, remind_cb, 2);
-    lv_obj_t *h = ui_label(col, &font_bota_18, COL_MUTED, "Эдит күндіз еске салады,\nтүнде мазаламайды.");
+    r = setting_row(col, ICON_TINT, COL_CLEAN, "Су, стақан");
+    row_dropdown(r, CUPS_OPTS, idx_of_u8(CUPS, 5, s->water_goal), remind_cb, 3);
+    lv_obj_t *h = ui_label(col, &font_edith_s, COL_MUTED, "Эдит күндіз еске салады,\nтүнде мазаламайды.");
     lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
 }
 
@@ -447,7 +432,7 @@ static void breath_tick(lv_timer_t *t)
     float amount = T.step == 0 ? u : T.step == 1 ? 1.0f : 1.0f - u;
     face_set_breath(T.face, amount);
     int left = (int)((BREATH_MS[T.step] - T.phase_ms + 999) / 1000);
-    lv_label_set_text_fmt(T.sub, "%d   ·   %d/4", left, T.cycles + 1);
+    lv_label_set_text_fmt(T.sub, "%d с, %d/4 рет", left, T.cycles + 1);
 }
 
 static void breath_start_cb(lv_event_t *e)
@@ -473,12 +458,12 @@ void helper_open_breath(void)
     look.rest = PET_FACE_IDLE;
     look.poop = 0;
     face_set_look(T.face, &look);
-    T.big = ui_label(scr, &font_bota_24, COL_TEXT, "Менімен бірге дем ал");
-    lv_obj_align(T.big, LV_ALIGN_BOTTOM_MID, 0, -112);
-    T.sub = ui_label(scr, &font_bota_18, COL_MUTED, "4 рет · 1 минут");
+    T.big = ui_label(scr, &font_edith_m, COL_TEXT, "Менімен бірге дем ал");
+    lv_obj_align(T.big, LV_ALIGN_BOTTOM_MID, 0, -118);
+    T.sub = ui_label(scr, &font_edith_s, COL_MUTED, "4 рет, 1 минут");
     lv_obj_align(T.sub, LV_ALIGN_BOTTOM_MID, 0, -86);
-    T.btn = ui_pill_btn(scr, 160, 50, COL_ENERGY, ICON_PLAY "  Бастау", breath_start_cb, NULL);
-    lv_obj_align(T.btn, LV_ALIGN_BOTTOM_MID, 0, -28);
+    T.btn = ui_pill_btn(scr, 176, 56, COL_ENERGY, ICON_PLAY "  Бастау", breath_start_cb, NULL);
+    lv_obj_align(T.btn, LV_ALIGN_BOTTOM_MID, 0, -24);
 }
 
 /* ===================================== MAGIC BALL ================================================= */
@@ -508,7 +493,7 @@ static void magic_ask_cb(lv_event_t *e)
 
 void helper_open_magic(void)
 {
-    lv_obj_t *scr = open_tool("Сиқырлы жауап", COL_AI, 6);
+    lv_obj_t *scr = open_tool("Сиқыр", COL_AI, 6);
     T.face = face_create(scr, 210);
     lv_obj_align(T.face, LV_ALIGN_CENTER, 0, -40);
     face_look_t look;
@@ -517,12 +502,12 @@ void helper_open_magic(void)
     look.rest = PET_FACE_IDLE;
     look.poop = 0;
     face_set_look(T.face, &look);
-    T.big = ui_label(scr, &font_bota_24, COL_TEXT, "Сұрағыңды ойла да, бас!");
+    T.big = ui_label(scr, &font_edith_m, COL_TEXT, "Сұрағыңды ойла да, бас!");
     lv_obj_set_width(T.big, 320);
     lv_label_set_long_mode(T.big, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(T.big, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(T.big, LV_ALIGN_BOTTOM_MID, 0, -96);
-    T.btn = ui_pill_btn(scr, 160, 50, COL_AI, ICON_QUESTION "  Сұрау", magic_ask_cb, NULL);
+    T.btn = ui_pill_btn(scr, 176, 56, COL_AI, ICON_QUESTION "  Сұрау", magic_ask_cb, NULL);
     lv_obj_align(T.btn, LV_ALIGN_BOTTOM_MID, 0, -30);
 }
 
@@ -552,6 +537,7 @@ static void set_switch_cb(lv_event_t *e)
     else if (what == 1) app()->set.quiet_night = on;
     else if (what == 2) app()->set.ai_on = on;
     else if (what == 3) app()->set.wake_word = on;
+    else if (what == 4) app()->set.dock_clock = on;
     app_settings_changed();
 }
 
@@ -590,7 +576,7 @@ static void reset_cb(lv_event_t *e)
     lv_obj_t *mb = lv_msgbox_create(NULL);
     lv_obj_set_width(mb, 320);
     lv_obj_set_style_bg_color(mb, COL_PANEL, 0);
-    lv_obj_set_style_text_font(mb, &font_bota_18, 0);
+    lv_obj_set_style_text_font(mb, &font_edith_s, 0);
     lv_msgbox_add_title(mb, "Жаңадан бастау?");
     lv_msgbox_add_text(mb, "Эдит ұмытады, орнына жаңа қорап келеді.");
     lv_obj_t *ok = lv_msgbox_add_footer_button(mb, "Иә");
@@ -601,16 +587,19 @@ static void reset_cb(lv_event_t *e)
 static lv_obj_t *slider_row(lv_obj_t *col, const char *icon, lv_color_t c, const char *title, int min, int val, intptr_t what)
 {
     lv_obj_t *r = setting_row(col, icon, c, title);
-    lv_obj_set_height(r, 74);
-    lv_obj_t *t = lv_obj_get_child(r, 1);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 50, 8);
+    lv_obj_set_height(r, 104);
+    lv_obj_align(lv_obj_get_child(r, 0), LV_ALIGN_TOP_LEFT, 8, 8);
+    lv_obj_align(lv_obj_get_child(r, 1), LV_ALIGN_TOP_LEFT, 74, 16);
     lv_obj_t *s = lv_slider_create(r);
-    lv_obj_set_size(s, 240, 10);
-    lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 52, -16);
+    lv_obj_set_size(s, 250, 18);
+    lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 74, -18);
     lv_slider_set_range(s, min, 100);
     lv_slider_set_value(s, val, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(s, COL_PANEL2, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s, c, LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s, c, LV_PART_KNOB);
+    lv_obj_set_ext_click_area(s, 16);
     lv_obj_add_event_cb(s, set_slider_cb, LV_EVENT_VALUE_CHANGED, (void *)what);
     lv_obj_add_event_cb(s, set_slider_cb, LV_EVENT_RELEASED, (void *)what);
     return s;
@@ -636,7 +625,7 @@ static void forget_row_cb(lv_event_t *e)
     lv_obj_t *mb = lv_msgbox_create(NULL);
     lv_obj_set_width(mb, 320);
     lv_obj_set_style_bg_color(mb, COL_PANEL, 0);
-    lv_obj_set_style_text_font(mb, &font_bota_18, 0);
+    lv_obj_set_style_text_font(mb, &font_edith_s, 0);
     lv_msgbox_add_title(mb, "Телефонды ұмыту?");
     lv_msgbox_add_text(mb, "Қайта қосу үшін «Телефон қосу» керек болады.");
     lv_obj_t *ok = lv_msgbox_add_footer_button(mb, "Иә");
@@ -664,128 +653,88 @@ static void power_row_cb(lv_event_t *e)
 
 static void action_row(lv_obj_t *col, const char *icon, lv_color_t c, const char *title, lv_event_cb_t cb)
 {
-    lv_obj_t *r = setting_row(col, icon, c, title);
-    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(r, COL_PANEL2, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *arrow = ui_label(r, &font_bota_18, COL_MUTED, ICON_RIGHT);
-    lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -16, 0);
+    ui_list_row(col, icon, c, title, ICON_RIGHT, cb, NULL);
+}
+
+static void tips_row_cb(lv_event_t *e)
+{
+    (void)e;
+    ui_go_home();
+    ui_tips_open();
 }
 
 void helper_open_settings(void)
 {
-    lv_obj_t *scr = open_tool("Баптаулар", COL_MUTED, 7);
+    lv_obj_t *scr = open_tool("Баптау", COL_TEXT, 7);
     settings_t *s = &app()->set;
-    lv_obj_t *col = scroll_column(scr);
+    lv_obj_t *col = ui_list(scr);
 
+    ui_list_section(col, "Экран");
     slider_row(col, ICON_SUN, COL_FUN, "Жарықтық", 10, s->brightness, 0);
-    slider_row(col, ICON_VOLUME, COL_ENERGY, "Дыбыс деңгейі", 0, s->volume, 1);
-    lv_obj_t *r = setting_row(col, ICON_MUSIC, COL_CLEAN, "Дыбыстар");
-    row_switch(r, s->sound, set_switch_cb, (void *)0);
-    r = setting_row(col, ICON_MOON, COL_AI, "Түнгі тыныштық");
-    row_switch(r, s->quiet_night, set_switch_cb, (void *)1);
-    r = setting_row(col, ICON_EYE, COL_ACCENT, "Экран сөнуі");
+    lv_obj_t *r = setting_row(col, ICON_EYE, COL_ACCENT, "Сөнуі");
     int si = 1;
     for (int i = 0; i < 5; i++)
         if (SCREEN_OFF[i] == s->screen_off_s) si = i;
     row_dropdown(r, SCREEN_OFF_OPTS, si, set_dd_cb, 0);
-    r = setting_row(col, ICON_CLOCK, COL_FOOD, "Уақыт белдеуі");
+    r = setting_row(col, ICON_CLOCK, COL_ACCENT, "Түнгі сағат");
+    row_switch(r, s->dock_clock, set_switch_cb, (void *)4);
+
+    ui_list_section(col, "Дыбыс");
+    slider_row(col, ICON_VOLUME, COL_ENERGY, "Қаттылығы", 0, s->volume, 1);
+    r = setting_row(col, ICON_MUSIC, COL_ENERGY, "Дыбыс");
+    row_switch(r, s->sound, set_switch_cb, (void *)0);
+    r = setting_row(col, ICON_MOON, COL_AI, "Түнде үнсіз");
+    row_switch(r, s->quiet_night, set_switch_cb, (void *)1);
+
+    ui_list_section(col, "Эдит");
+    r = setting_row(col, ICON_MIC, COL_AI, "«Эдит» тыңдау");
+    row_switch(r, s->wake_word, set_switch_cb, (void *)3);
+    r = setting_row(col, ICON_BRAIN, COL_AI, "AI көмекші");
+    row_switch(r, s->ai_on, set_switch_cb, (void *)2);
+    r = setting_row(col, ICON_HOME, COL_FOOD, "Белдеу");
     int ti = 1;
     for (int i = 0; i < 4; i++)
         if (TZ[i] == s->utc_offset_min) ti = i;
     row_dropdown(r, TZ_OPTS, ti, set_dd_cb, 1);
-    r = setting_row(col, ICON_BRAIN, COL_AI, "AI көмекші");
-    row_switch(r, s->ai_on, set_switch_cb, (void *)2);
-    r = setting_row(col, ICON_MIC, COL_AI, "«Эдит» тыңдау");
-    row_switch(r, s->wake_word, set_switch_cb, (void *)3);
-    action_row(col, ICON_PHONE, COL_AI, "Телефон қосу", pair_row_cb);
-    action_row(col, ICON_TRASH, COL_BAD, "Телефонды ұмыту", forget_row_cb);
     action_row(col, ICON_ID_CARD, COL_ACCENT, "Визитка", card_row_cb);
+    action_row(col, ICON_QUESTION, COL_CLEAN, "Қалай қолданам", tips_row_cb);
+
+    ui_list_section(col, "Телефон");
+    action_row(col, ICON_BLUETOOTH, COL_ENERGY, "Телефон қосу", pair_row_cb);
+    action_row(col, ICON_TRASH, COL_BAD, "Ұмыту", forget_row_cb);
+
+    ui_list_section(col, "Құрылғы");
     action_row(col, ICON_REFRESH, COL_ENERGY, "Қайта қосу", restart_row_cb);
     action_row(col, ICON_POWER, COL_BAD, "Сөндіру", power_row_cb);
+    action_row(col, ICON_TRASH, COL_BAD, "Жаңадан бастау", reset_cb);
 
     const char *net = "Wi-Fi жоқ";
     switch (hal_net_state()) {
     case HAL_NET_CONNECTING: net = "Қосылуда..."; break;
-    case HAL_NET_ONLINE: net = "Wi-Fi бар · AI сервер жоқ"; break;
+    case HAL_NET_ONLINE: net = "Wi-Fi бар, AI сервер жоқ"; break;
     case HAL_NET_AI_READY: net = "AI дайын"; break;
     default: break;
     }
-    lv_obj_t *info = ui_label(col, &font_bota_18, COL_MUTED, "");
+    lv_obj_t *info = ui_label(col, &font_edith_s, COL_MUTED, "");
     lv_obj_set_width(info, 300);
     lv_label_set_long_mode(info, LV_LABEL_LONG_MODE_WRAP);
     char crash[160] = "";
     if (hal_crash_count())
         snprintf(crash, sizeof(crash), "\nКенет қайта қосылу: %u рет%s%s", (unsigned)hal_crash_count(),
                  hal_crash_info()[0] ? "\n" : "", hal_crash_info());
-    lv_label_set_text_fmt(info, "%s %s\n%s  ·  v%s\nАнимация: %d кадр/с%s\nWi-Fi, аты-жөні: сайттан, USB арқылы",
-                          ICON_WIFI, net, hal_net_ip(), hal_version(), ui_fps(), crash);
+    hal_health_t hh;
+    hal_health(&hh);
+    lv_label_set_text_fmt(info,
+                          "%s %s\n%s\nНұсқа %s\n%d кадр/с, ең ұзақ кідіріс %u мс\nЖады %u КБ (ең азы %u), тач қатесі %u%s",
+                          ICON_WIFI, net, hal_net_ip(), hal_version(), ui_fps(), (unsigned)hh.ui_stall_ms,
+                          (unsigned)hh.ram_kb, (unsigned)hh.ram_min_kb, (unsigned)hh.touch_errors, crash);
     lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_t *rb = ui_pill_btn(col, 220, 50, COL_BAD, ICON_REFRESH "  Жаңадан бастау", reset_cb, NULL);
-    (void)rb;
+    lv_obj_set_style_margin_top(info, 14, 0);
 }
 
-/* ===================================== PAGE ======================================================= */
-static void helper_cb(lv_event_t *e)
+/* Once a second while the screen is on. */
+void helper_tick(void)
 {
-    intptr_t w = (intptr_t)lv_event_get_user_data(e);
-    switch (w) {
-    case 0: helper_open_timer(); break;
-    case 1: helper_open_pomodoro(); break;
-    case 2: helper_open_alarm(); break;
-    case 3: helper_open_reminders(); break;
-    case 4: helper_open_breath(); break;
-    case 5: helper_open_magic(); break;
-    case 6: helper_open_settings(); break;
-    case 7: ui_open_apps(); break;
-    default: break;
-    }
-}
-
-void page_helper_create(lv_obj_t *tile)
-{
-    lv_obj_t *root = ui_page_root(tile);
-    lv_obj_t *t = ui_label(root, &font_bota_24, COL_ACCENT, "Көмекші");
-    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 40);
-
-    static const char *const icons[6] = { ICON_HOURGLASS, ICON_BRAIN, ICON_BELL, ICON_TINT, ICON_WIND, ICON_QUESTION };
-    static const char *const caps[6] = { "Таймер", "Помодоро", "Оятқыш", "Еске салу", "Тыныс", "Сиқыр" };
-    lv_color_t cols[6] = { COL_FOOD, COL_HEALTH, COL_COIN, COL_CLEAN, COL_ENERGY, COL_AI };
-    for (int i = 0; i < 6; i++) {
-        lv_obj_t *b = ui_round_btn(root, 100, cols[i], icons[i], caps[i], helper_cb, (void *)(intptr_t)i);
-        int cx = (i % 3 - 1) * 112;
-        int cy = (i / 3) * 112 - 62;
-        lv_obj_align(b, LV_ALIGN_CENTER, cx, cy);
-        s_helper_caps[i] = lv_obj_get_child(lv_obj_get_child(b, 0), 1);
-    }
-    lv_obj_t *all = ui_round_btn(root, 64, COL_ACCENT, ICON_GRID, NULL, helper_cb, (void *)(intptr_t)7);
-    lv_obj_align(all, LV_ALIGN_BOTTOM_MID, -40, -44);
-    lv_obj_t *set = ui_round_btn(root, 64, COL_MUTED, ICON_SETTINGS, NULL, helper_cb, (void *)(intptr_t)6);
-    lv_obj_align(set, LV_ALIGN_BOTTOM_MID, 40, -44);
-}
-
-void page_helper_tick(void)
-{
-    /* live countdowns on the helper buttons */
-    if (s_helper_caps[0]) {
-        int tl = app_timer_left();
-        char buf[16];
-        if (tl >= 0) {
-            fmt_mmss(buf, sizeof(buf), tl);
-            lv_label_set_text(s_helper_caps[0], buf);
-        } else {
-            lv_label_set_text(s_helper_caps[0], "Таймер");
-        }
-        int pl = app_pomo_left();
-        if (pl >= 0) {
-            fmt_mmss(buf, sizeof(buf), pl);
-            lv_label_set_text(s_helper_caps[1], buf);
-        } else {
-            lv_label_set_text(s_helper_caps[1], "Помодоро");
-        }
-        if (app()->set.alarm_on) lv_label_set_text_fmt(s_helper_caps[2], "%02d:%02d", app()->set.alarm_h, app()->set.alarm_m);
-        else lv_label_set_text(s_helper_caps[2], "Оятқыш");
-    }
     if (T.kind == 1) timer_update();
     if (T.kind == 2) pomo_update();
 }

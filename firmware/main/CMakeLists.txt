@@ -13,3 +13,6 @@ idf_component_register(
              esp_driver_i2c esp_driver_usb_serial_jtag esp_app_format espcoredump mbedtls lwip bt)
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+
+# LVGL calls the allocator in hw/lv_mem_psram.c; nothing in main does, so the linker has to be told.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-u lv_malloc_core")

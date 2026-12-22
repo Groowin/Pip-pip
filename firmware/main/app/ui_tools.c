@@ -42,9 +42,9 @@ lv_obj_t *ui_qr(lv_obj_t *parent, int32_t size, const char *text)
 static lv_obj_t *ask(const char *title, const char *text, lv_event_cb_t yes)
 {
     lv_obj_t *mb = lv_msgbox_create(NULL);
-    lv_obj_set_width(mb, 320);
+    lv_obj_set_width(mb, 350);
     lv_obj_set_style_bg_color(mb, COL_PANEL, 0);
-    lv_obj_set_style_text_font(mb, &font_bota_18, 0);
+    lv_obj_set_style_text_font(mb, &font_edith_s, 0);
     lv_msgbox_add_title(mb, title);
     lv_msgbox_add_text(mb, text);
     lv_obj_t *ok = lv_msgbox_add_footer_button(mb, "Иә");
@@ -74,7 +74,7 @@ static void restart_yes_cb(lv_event_t *e)
 void ui_restart_ask(void) { ask("Қайта қосу?", "Эдит бәрін сақтап, қайта жүктеледі.", restart_yes_cb); }
 
 /* The next event that has not ended yet (NULL if none). */
-static const cal_event_t *next_event(int64_t now)
+const cal_event_t *ui_next_event(int64_t now)
 {
     const cal_store_t *c = &app()->cal;
     const cal_event_t *best = NULL;
@@ -128,7 +128,7 @@ static void q_style(lv_obj_t *b, bool on, lv_color_t c)
 {
     lv_obj_set_style_bg_color(b, on ? c : COL_PANEL2, 0);
     lv_obj_t *icon = lv_obj_get_child(lv_obj_get_child(b, 0), 0);
-    if (icon) lv_obj_set_style_text_color(icon, on ? lv_color_hex(0x15121C) : c, 0);
+    if (icon) lv_obj_set_style_text_color(icon, on ? COL_INK : COL_MUTED, 0);
 }
 
 static void q_refresh(void)
@@ -140,7 +140,7 @@ static void q_refresh(void)
     lv_label_set_text_fmt(Q.clock, "%02d:%02d", tm.tm_hour, tm.tm_min);
     const int bat = hal_battery_percent();
     char batt[24] = "";
-    if (bat >= 0) snprintf(batt, sizeof(batt), "  ·  %s%d%%", hal_charging() ? ICON_CHARGE " " : "", bat);
+    if (bat >= 0) snprintf(batt, sizeof(batt), "   %s%d%%", hal_charging() ? ICON_CHARGE " " : "", bat);
     lv_label_set_text_fmt(Q.date, "%s, %d %s%s", WDAYS[(tm.tm_wday + 6) % 7], tm.tm_mday, MONTHS[tm.tm_mon % 12], batt);
 
     q_style(Q.tg[QT_SOUND], s->sound, COL_ENERGY);
@@ -154,13 +154,13 @@ static void q_refresh(void)
     const int64_t now = hal_clock();
     if (ph->weather_ok && now - ph->weather_at < 6 * 3600)
         n += snprintf(info + n, sizeof(info) - (size_t)n, ICON_CLOUD "  %s %+d°, %s\n", ph->place, (int)ph->temp_c, ph->sky);
-    const cal_event_t *e = next_event(now);
+    const cal_event_t *e = ui_next_event(now);
     if (e && n < (int)sizeof(info)) {
         char when[48];
         fmt_event_when(when, sizeof(when), e);
         n += snprintf(info + n, sizeof(info) - (size_t)n, ICON_CALENDAR "  %s: %s", when, e->title);
     }
-    if (!n) snprintf(info, sizeof(info), "Жоғары свайп: барлық құралдар");
+    if (!n) snprintf(info, sizeof(info), "Бүгін іс жоқ");
     lv_label_set_text(Q.info, info);
 }
 
@@ -202,16 +202,13 @@ static void q_bright_cb(lv_event_t *e)
     app_mark_dirty();
 }
 
-static void q_power_cb(lv_event_t *e)
+static void q_btn_cb(lv_event_t *e)
 {
-    (void)e;
-    ui_power_off_ask();
-}
-
-static void q_settings_cb(lv_event_t *e)
-{
-    (void)e;
-    helper_open_settings();
+    switch ((intptr_t)lv_event_get_user_data(e)) {
+    case 0: helper_open_torch(); break;
+    case 1: helper_open_settings(); break;
+    default: ui_power_off_ask(); break;
+    }
 }
 
 void ui_open_quick(void)
@@ -221,93 +218,82 @@ void ui_open_quick(void)
     Q.scr = scr;
     lv_obj_add_event_cb(scr, q_deleted_cb, LV_EVENT_DELETE, NULL);
 
-    Q.clock = ui_label(scr, &font_bota_32, COL_TEXT, "");
-    lv_obj_align(Q.clock, LV_ALIGN_TOP_MID, 0, 28);
-    Q.date = ui_label(scr, &font_bota_18, COL_MUTED, "");
-    lv_obj_align(Q.date, LV_ALIGN_TOP_MID, 0, 74);
+    Q.clock = ui_label(scr, &font_edith_l, COL_TEXT, "");
+    lv_obj_align(Q.clock, LV_ALIGN_TOP_MID, 0, 18);
+    Q.date = ui_label(scr, &font_edith_s, COL_MUTED, "");
+    lv_obj_align(Q.date, LV_ALIGN_TOP_MID, 0, 60);
 
     static const char *const icons[QT_COUNT] = { ICON_VOLUME, ICON_MOON, ICON_MIC, ICON_BLUETOOTH };
     static const char *const caps[QT_COUNT] = { "Дыбыс", "Түнгі", "«Эдит»", "Телефон" };
     for (int i = 0; i < QT_COUNT; i++) {
-        lv_obj_t *b = ui_round_btn(scr, 64, COL_TEXT, icons[i], NULL, q_toggle_cb, (void *)(intptr_t)i);
-        lv_obj_set_style_border_width(b, 0, 0);
-        const int x = (i * 2 - 3) * 46;
-        lv_obj_align(b, LV_ALIGN_TOP_MID, x, 108);
+        lv_obj_t *b = ui_round_btn(scr, 76, COL_TEXT, icons[i], NULL, q_toggle_cb, (void *)(intptr_t)i);
+        lv_obj_align(b, LV_ALIGN_TOP_MID, (i * 2 - 3) * 47, 98);
         Q.tg[i] = b;
-        lv_obj_t *c = ui_label(scr, &font_bota_18, COL_MUTED, caps[i]);
-        lv_obj_align_to(c, b, LV_ALIGN_OUT_BOTTOM_MID, 0, 2);
+        lv_obj_align(ui_label(scr, &font_edith_s, COL_MUTED, caps[i]), LV_ALIGN_TOP_MID, (i * 2 - 3) * 49, 176);
     }
 
-    lv_obj_t *sun = ui_label(scr, &font_bota_24, COL_FUN, ICON_SUN);
-    lv_obj_align(sun, LV_ALIGN_TOP_MID, -150, 226);
-    lv_obj_t *sl = lv_slider_create(scr);
-    lv_obj_set_size(sl, 250, 12);
-    lv_obj_align(sl, LV_ALIGN_TOP_MID, 14, 236);
+    lv_obj_t *sl = lv_slider_create(scr);   /* a thick bar with the sun on it: no knob to aim at */
+    lv_obj_set_size(sl, 340, 46);
+    lv_obj_align(sl, LV_ALIGN_TOP_MID, 0, 214);
     lv_slider_set_range(sl, 10, 100);
     lv_slider_set_value(sl, app()->set.brightness, LV_ANIM_OFF);
+    lv_obj_set_style_radius(sl, 23, LV_PART_MAIN);
+    lv_obj_set_style_radius(sl, 23, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(sl, COL_PANEL2, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(sl, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(sl, COL_FUN, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(sl, COL_FUN, LV_PART_KNOB);
+    lv_obj_set_style_bg_opa(sl, LV_OPA_TRANSP, LV_PART_KNOB);
     lv_obj_add_event_cb(sl, q_bright_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_remove_flag(sl, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_t *sun = ui_label(sl, &font_edith_m, COL_INK, ICON_SUN);
+    lv_obj_align(sun, LV_ALIGN_LEFT_MID, 8, 0);
 
-    Q.info = ui_label(scr, &font_bota_18, COL_TEXT, "");
-    lv_obj_set_width(Q.info, 320);
+    Q.info = ui_label(scr, &font_edith_s, COL_TEXT, "");
+    lv_obj_set_size(Q.info, 360, 2 * lv_font_get_line_height(&font_edith_s));
     lv_label_set_long_mode(Q.info, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_height(Q.info, 52);
     lv_obj_set_style_text_align(Q.info, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(Q.info, LV_ALIGN_TOP_MID, 0, 266);
+    lv_obj_align(Q.info, LV_ALIGN_TOP_MID, 0, 270);
 
-    lv_obj_t *pw = ui_round_btn(scr, 60, COL_BAD, ICON_POWER, NULL, q_power_cb, NULL);
-    lv_obj_align(pw, LV_ALIGN_TOP_MID, -70, 328);
-    lv_obj_t *st = ui_round_btn(scr, 60, COL_MUTED, ICON_SETTINGS, NULL, q_settings_cb, NULL);
-    lv_obj_align(st, LV_ALIGN_TOP_MID, 70, 328);
+    static const char *const bi[3] = { ICON_LIGHTBULB, ICON_SETTINGS, ICON_POWER };
+    const lv_color_t bc[3] = { COL_FUN, COL_TEXT, COL_BAD };
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *b = ui_round_btn(scr, 68, bc[i], bi[i], NULL, q_btn_cb, (void *)(intptr_t)i);
+        lv_obj_align(b, LV_ALIGN_TOP_MID, (i - 1) * 92, 330);
+    }
 
     q_refresh();
     Q.tick = lv_timer_create(q_tick_cb, 1000, NULL);
 }
 
 /* ===================================== ALL TOOLS ================================================== */
-static void go_play(void)
-{
-    ui_close_sub_screen();
-    ui_go_page(PAGE_PLAY, false);
-}
-
-static void go_phone(void)
-{
-    ui_close_sub_screen();
-    ui_go_page(PAGE_PHONE, false);
-}
-
-static void go_stats(void)
-{
-    ui_close_sub_screen();
-    ui_go_page(PAGE_STATS, false);
-}
-
+/* A list with names, not a wall of icons: what a tool is called says what it does. The value on the
+ * right shows what is set or running. */
 typedef struct {
     const char *icon, *caption;
     uint32_t color;
     void (*open)(void);
 } app_item_t;
 
-/* Rows of 3, 4, 4 and 3 fill the round screen without scrolling (a scrolling list would swallow
- * the swipe down that closes it); the longest captions sit in the wider 3-rows. */
+static void ring_phone(void) { app_phone_ring(); }
+
 static const app_item_t APPS[] = {
-    { ICON_HOURGLASS, "Таймер", 0xFF9F43, helper_open_timer },
-    { ICON_STOPWATCH, "Секундомер", 0x54A0FF, helper_open_stopwatch },
-    { ICON_CALENDAR, "Күнтізбе", 0x1DD1A1, helper_open_calendar },
+    { ICON_HOURGLASS, "Таймер", 0xFFA447, helper_open_timer },
     { ICON_BELL, "Оятқыш", 0xFFD54A, helper_open_alarm },
-    { ICON_BRAIN, "Помодоро", 0xFF6B81, helper_open_pomodoro },
-    { ICON_WIND, "Тыныс", 0x54A0FF, helper_open_breath },
-    { ICON_MUSIC, "Музыка", 0xFF7EB6, phone_open_music },
-    { ICON_ID_CARD, "Визитка", 0xFFB65C, helper_open_card },
-    { ICON_GAMEPAD, "Ойындар", 0xFECA57, go_play },
-    { ICON_PHONE, "Телефон", 0x8C7CFF, go_phone },
-    { ICON_QUESTION, "Сиқыр", 0x8C7CFF, helper_open_magic },
-    { ICON_CHART, "Күйі", 0x2ED573, go_stats },
-    { ICON_TINT, "Еске салу", 0x1DD1A1, helper_open_reminders },
-    { ICON_SETTINGS, "Баптаулар", 0x9A90AE, helper_open_settings },
+    { ICON_STOPWATCH, "Секундомер", 0x5EB0FF, helper_open_stopwatch },
+    { ICON_CALENDAR, "Күнтізбе", 0x3DDCB4, helper_open_calendar },
+    { ICON_BRAIN, "Фокус", 0xFF7286, helper_open_pomodoro },
+    { ICON_TINT, "Еске салу", 0x3DDCB4, helper_open_reminders },
+    { ICON_LIGHTBULB, "Шам", 0xFFD15C, helper_open_torch },
+    { ICON_MUSIC, "Музыка", 0xFF8CC0, phone_open_music },
+    { ICON_PHONE, "Телефонды табу", 0xA597FF, ring_phone },
+    { ICON_WIND, "Тыныс алу", 0x5EB0FF, helper_open_breath },
+    { ICON_GAMEPAD, "Ойындар", 0xFFD15C, helper_open_games },
+    { ICON_DICE, "Жеребе", 0xFFD54A, helper_open_toss },
+    { ICON_QUESTION, "Сиқырлы жауап", 0xA597FF, helper_open_magic },
+    { ICON_RULER, "Деңгей", 0x5EB0FF, helper_open_level },
+    { ICON_ID_CARD, "Визитка", 0xFFB454, helper_open_card },
+    { ICON_MIC, "Не айтуға болады", 0xA597FF, helper_open_voice_help },
+    { ICON_SETTINGS, "Баптау", 0xA4ADBB, helper_open_settings },
 };
 #define APP_COUNT ((int)(sizeof(APPS) / sizeof(APPS[0])))
 
@@ -317,23 +303,45 @@ static void app_item_cb(lv_event_t *e)
     if (i >= 0 && i < APP_COUNT) APPS[i].open();
 }
 
+static void app_value(int i, char *b, size_t n)
+{
+    b[0] = 0;
+    const settings_t *s = &app()->set;
+    int left = -1;
+    if (APPS[i].open == helper_open_timer) left = app_timer_left();
+    else if (APPS[i].open == helper_open_pomodoro) left = app_pomo_left();
+    else if (APPS[i].open == helper_open_stopwatch && app()->sw.running)
+        left = (int)(sw_elapsed(&app()->sw, hal_millis()) / 1000);
+    else if (APPS[i].open == helper_open_alarm && s->alarm_on) snprintf(b, n, "%02d:%02d", s->alarm_h, s->alarm_m);
+    if (left >= 3600) snprintf(b, n, "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60);
+    else if (left >= 0) snprintf(b, n, "%02d:%02d", left / 60, left % 60);
+}
+
+/* Pulling the list down from its top closes it, the way it came. */
+static bool s_pull;
+static void apps_scroll_cb(lv_event_t *e)
+{
+    lv_obj_t *l = lv_event_get_target(e);
+    if (lv_event_get_code(e) == LV_EVENT_SCROLL) {
+        lv_indev_t *in = lv_indev_active();
+        if (in && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED && lv_obj_get_scroll_y(l) < -36) s_pull = true;
+    } else if (s_pull) {
+        s_pull = false;
+        ui_close_sub_screen();
+    }
+}
+
 void ui_open_apps(void)
 {
-    lv_obj_t *scr = ui_sub_screen_from(NULL, COL_ACCENT, UI_FROM_BOTTOM);
-    static const int8_t row_len[4] = { 3, 4, 4, 3 };
-    int i = 0;
-    for (int r = 0; r < 4; r++) {
-        const int n = row_len[r];
-        const int gap = n == 3 ? 104 : 90;
-        for (int k = 0; k < n && i < APP_COUNT; k++, i++) {
-            const int cx = (k * 2 - (n - 1)) * gap / 2;
-            const int cy = -135 + r * 90;
-            lv_color_t c = lv_color_hex(APPS[i].color);
-            lv_obj_t *b = ui_round_btn(scr, 60, c, APPS[i].icon, NULL, app_item_cb, (void *)(intptr_t)i);
-            lv_obj_align(b, LV_ALIGN_CENTER, cx, cy - 12);
-            lv_obj_t *t = ui_label(scr, &font_bota_18, COL_TEXT, APPS[i].caption);
-            lv_obj_align(t, LV_ALIGN_CENTER, cx, cy + 30);
-        }
+    lv_obj_t *scr = ui_sub_screen_from("Құралдар", COL_TEXT, UI_FROM_BOTTOM);
+    lv_obj_t *l = ui_list(scr);
+    s_pull = false;
+    lv_obj_add_event_cb(l, apps_scroll_cb, LV_EVENT_SCROLL, NULL);
+    lv_obj_add_event_cb(l, apps_scroll_cb, LV_EVENT_SCROLL_THROW_BEGIN, NULL);
+    for (int i = 0; i < APP_COUNT; i++) {
+        char v[16];
+        app_value(i, v, sizeof(v));
+        ui_list_row(l, APPS[i].icon, lv_color_hex(APPS[i].color), APPS[i].caption, v, app_item_cb, (void *)(intptr_t)i);
     }
 }
 
@@ -382,7 +390,7 @@ static void sw_show(bool force)
             char tot[20], split[20];
             sw_format(sw->laps[i], tot, sizeof(tot));
             sw_format(sw_lap_split(sw, i), split, sizeof(split));
-            lv_obj_t *l = ui_label(S.list, &font_bota_18, i == sw->nlaps - 1 ? COL_TEXT : COL_MUTED, "");
+            lv_obj_t *l = ui_label(S.list, &font_edith_s, i == sw->nlaps - 1 ? COL_TEXT : COL_MUTED, "");
             lv_label_set_text_fmt(l, "%d.   %s   +%s", i + 1, tot, split);
         }
     }
@@ -427,25 +435,25 @@ void helper_open_stopwatch(void)
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 86);
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 84);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    S.big = ui_label(row, &font_bota_72, COL_TEXT, "00:00");
-    S.cs = ui_label(row, &font_bota_32, COL_ENERGY, ".00");
+    S.big = ui_label(row, &font_edith_xl, COL_TEXT, "00:00");
+    S.cs = ui_label(row, &font_edith_l, COL_ENERGY, ".00");
     lv_obj_set_style_pad_bottom(S.cs, 10, 0);
 
-    lv_obj_t *lap = ui_pill_btn(scr, 150, 56, COL_PANEL2, "", sw_lap_cb, NULL);
-    lv_obj_align(lap, LV_ALIGN_TOP_MID, -80, 196);
+    lv_obj_t *lap = ui_pill_btn(scr, 168, 62, COL_PANEL2, "", sw_lap_cb, NULL);
+    lv_obj_align(lap, LV_ALIGN_TOP_MID, -88, 190);
     S.lap_lbl = lv_obj_get_child(lap, 0);
-    lv_obj_set_style_text_font(S.lap_lbl, &font_bota_18, 0);
+    lv_obj_set_style_text_font(S.lap_lbl, &font_edith_s, 0);
     lv_obj_set_style_text_color(S.lap_lbl, COL_TEXT, 0);
-    S.go = ui_pill_btn(scr, 150, 56, COL_GOOD, "", sw_go_cb, NULL);
-    lv_obj_align(S.go, LV_ALIGN_TOP_MID, 80, 196);
+    S.go = ui_pill_btn(scr, 168, 62, COL_GOOD, "", sw_go_cb, NULL);
+    lv_obj_align(S.go, LV_ALIGN_TOP_MID, 88, 190);
     S.go_lbl = lv_obj_get_child(S.go, 0);
-    lv_obj_set_style_text_font(S.go_lbl, &font_bota_18, 0);
+    lv_obj_set_style_text_font(S.go_lbl, &font_edith_s, 0);
 
     S.list = lv_obj_create(scr);
     lv_obj_remove_style_all(S.list);
-    lv_obj_set_size(S.list, 290, 150);
+    lv_obj_set_size(S.list, 330, 160);
     lv_obj_align(S.list, LV_ALIGN_TOP_MID, 0, 266);
     lv_obj_set_flex_flow(S.list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(S.list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -495,7 +503,7 @@ static void cal_fill_list(void)
     }
     if (n == 0) {
         if (app()->cal.n == 0)
-            snprintf(buf, sizeof(buf), "Телефон күнтізбесі: Gadgetbridge → Эдит баптауы → «Sync calendar»");
+            snprintf(buf, sizeof(buf), "Gadgetbridge-те «Sync calendar» қос");
         else
             snprintf(buf, sizeof(buf), "Бұл күні іс жоқ");
     }
@@ -520,13 +528,13 @@ static void cal_fill(void)
         cal_civil_from_days(day, &y, &m, &d);
         lv_label_set_text_fmt(c, "%d", d);
         const bool has = in_month && (mask & (1u << (dom - 1)));
-        lv_color_t text = !in_month ? lv_color_hex(0x4A4458) : has ? COL_CLEAN : COL_TEXT;
+        lv_color_t text = !in_month ? lv_color_hex(0x4A515E) : has ? COL_CLEAN : COL_TEXT;
         lv_opa_t bg = LV_OPA_TRANSP;
         lv_color_t bgc = COL_PANEL2;
         if (day == today) {
             bg = LV_OPA_COVER;
             bgc = COL_ACCENT;
-            text = lv_color_hex(0x15121C);
+            text = COL_INK;
         } else if (has) {
             bg = LV_OPA_COVER;
         }
@@ -573,36 +581,36 @@ void helper_open_calendar(void)
     K.y = y;
     K.m = m;
 
-    K.month = ui_label(scr, &font_bota_18, COL_TEXT, "");
-    lv_obj_align(K.month, LV_ALIGN_TOP_MID, 0, 72);
-    lv_obj_t *prev = ui_round_btn(scr, 36, COL_MUTED, ICON_LEFT, NULL, cal_month_cb, (void *)(intptr_t)-1);
-    lv_obj_align(prev, LV_ALIGN_TOP_MID, -110, 66);
-    lv_obj_t *next = ui_round_btn(scr, 36, COL_MUTED, ICON_RIGHT, NULL, cal_month_cb, (void *)(intptr_t)1);
-    lv_obj_align(next, LV_ALIGN_TOP_MID, 110, 66);
+    K.month = ui_label(scr, &font_edith_s, COL_TEXT, "");
+    lv_obj_align(K.month, LV_ALIGN_TOP_MID, 0, 74);
+    lv_obj_t *prev = ui_round_btn(scr, 44, COL_MUTED, ICON_LEFT, NULL, cal_month_cb, (void *)(intptr_t)-1);
+    lv_obj_align(prev, LV_ALIGN_TOP_MID, -132, 66);
+    lv_obj_t *next = ui_round_btn(scr, 44, COL_MUTED, ICON_RIGHT, NULL, cal_month_cb, (void *)(intptr_t)1);
+    lv_obj_align(next, LV_ALIGN_TOP_MID, 132, 66);
 
     for (int i = 0; i < 7; i++) {
-        lv_obj_t *w = ui_label(scr, &font_bota_18, i >= 5 ? COL_HEALTH : COL_MUTED, WD_SHORT[i]);
+        lv_obj_t *w = ui_label(scr, &font_edith_s, i >= 5 ? COL_HEALTH : COL_MUTED, WD_SHORT[i]);
         lv_obj_set_width(w, 40);
         lv_obj_set_style_text_align(w, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_align(w, LV_ALIGN_TOP_MID, (i - 3) * 40, 108);
+        lv_obj_align(w, LV_ALIGN_TOP_MID, (i - 3) * 48, 110);
     }
     for (int i = 0; i < CELLS; i++) {
-        lv_obj_t *c = ui_label(scr, &font_bota_18, COL_TEXT, "");
-        lv_obj_set_size(c, 36, 34);
+        lv_obj_t *c = ui_label(scr, &font_edith_s, COL_TEXT, "");
+        lv_obj_set_size(c, 42, 34);
         lv_obj_set_style_text_align(c, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_style_pad_top(c, 5, 0);
+        lv_obj_set_style_pad_top(c, 3, 0);
         lv_obj_set_style_radius(c, 17, 0);
         lv_obj_set_style_border_color(c, COL_TEXT, 0);
-        lv_obj_align(c, LV_ALIGN_TOP_MID, (i % 7 - 3) * 40, 134 + (i / 7) * 36);
+        lv_obj_align(c, LV_ALIGN_TOP_MID, (i % 7 - 3) * 48, 140 + (i / 7) * 36);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, cal_cell_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         K.cells[i] = c;
     }
-    K.list = ui_label(scr, &font_bota_18, COL_TEXT, "");
-    lv_obj_set_width(K.list, 270);
-    lv_label_set_long_mode(K.list, LV_LABEL_LONG_MODE_WRAP);
+    K.list = ui_label(scr, &font_edith_s, COL_TEXT, "");
+    lv_obj_set_size(K.list, 300, 2 * lv_font_get_line_height(&font_edith_s));
+    lv_label_set_long_mode(K.list, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(K.list, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(K.list, LV_ALIGN_TOP_MID, 0, 354);
+    lv_obj_align(K.list, LV_ALIGN_TOP_MID, 0, 360);
     cal_fill();
 }
 
@@ -612,23 +620,23 @@ void helper_open_card(void)
     lv_obj_t *scr = ui_sub_screen("Визитка", COL_ACCENT);
     const profile_t *p = &app()->prof;
     if (!p->owner[0] && !p->phone[0] && !p->link[0]) {
-        lv_obj_t *t = ui_label(scr, &font_bota_18, COL_TEXT,
+        lv_obj_t *t = ui_label(scr, &font_edith_s, COL_TEXT,
                                "Атыңды, телефоныңды және сілтемеңді сайттан жаз (USB арқылы):");
         lv_obj_set_width(t, 300);
         lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 78);
         lv_obj_t *qr = ui_qr(scr, 150, FLASH_URL);
-        lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, 150);
-        lv_obj_t *u = ui_label(scr, &font_bota_18, COL_MUTED, "groowin.github.io/Pip-pip/flash");
-        lv_obj_align(u, LV_ALIGN_TOP_MID, 0, 330);
+        lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, 178);
+        lv_obj_t *u = ui_label(scr, &font_edith_s, COL_MUTED, "groowin.github.io/Pip-pip/flash");
+        lv_obj_align(u, LV_ALIGN_TOP_MID, 0, 352);
         return;
     }
-    lv_obj_t *name = ui_label(scr, &font_bota_32, COL_TEXT, p->owner[0] ? p->owner : "Эдиттің иесі");
+    lv_obj_t *name = ui_label(scr, &font_edith_l, COL_TEXT, p->owner[0] ? p->owner : "Эдиттің иесі");
     lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 74);
     int y = 118;
     if (p->phone[0]) {
-        lv_obj_t *ph = ui_label(scr, &font_bota_24, COL_ACCENT, "");
+        lv_obj_t *ph = ui_label(scr, &font_edith_m, COL_ACCENT, "");
         lv_label_set_text_fmt(ph, ICON_PHONE "  %s", p->phone);
         lv_obj_align(ph, LV_ALIGN_TOP_MID, 0, y);
         y += 36;
@@ -649,7 +657,7 @@ void helper_open_card(void)
         snprintf(foot, sizeof(foot), "Мені тапсаң, хабарлас!\nТуған күні: %d %s", p->bday_d, MONTHS[p->bday_m - 1]);
     else
         snprintf(foot, sizeof(foot), "Мені тапсаң, хабарлас!");
-    lv_obj_t *f = ui_label(scr, &font_bota_18, COL_MUTED, foot);
+    lv_obj_t *f = ui_label(scr, &font_edith_s, COL_MUTED, foot);
     lv_obj_set_style_text_align(f, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(f, LV_ALIGN_TOP_MID, 0, y + 6 + (y > 118 ? 156 : 176) + 4);
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Icon glyphs (FontAwesome 5 Free, merged into the font_bota_* fonts by tools/make_fonts.sh).
+// Icon glyphs (FontAwesome 5 Free, merged into the font_edith_* fonts by tools/make_fonts.sh).
 // Generated: every code point here must be in the ICONS list of tools/make_fonts.sh.
 #pragma once
 
@@ -82,3 +82,5 @@
 #define ICON_FLAG           "\xEF\x80\xA4"   /* U+F024 */
 #define ICON_USER           "\xEF\x8A\xBD"   /* U+F2BD */
 #define ICON_BLUETOOTH      "\xEF\x8A\x93"   /* U+F293 */
+#define ICON_RULER          "\xEF\x95\x86"   /* U+F546 */
+#define ICON_MAGIC          "\xEF\x83\x90"   /* U+F0D0 */

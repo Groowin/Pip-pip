@@ -77,5 +77,14 @@ void      board_post_ai(int kind, const char *face, const char *text, const char
 /* Called from the SNTP callback when the system clock was stepped. */
 void      board_time_stepped(int64_t delta);
 
+/* Writes a blob to flash right now (blocks; not from the LVGL task in normal use). */
+bool      board_store_now(const char *key, const void *buf, size_t len);
+
+/* touch.c: reads the touch chip in its own task from now on (after bsp_display_start). */
+esp_err_t touch_take_over(void);
+uint32_t  touch_errors(void);
+
 /* sys.c: reset reason and crash log, the USB line reader for the web page */
 void      health_init(void);   /* after nvs_flash_init */
+/* LVGL task, once the UI is up: from now on a screen that stops for 10 s restarts the board. */
+void      health_watch_ui(void);

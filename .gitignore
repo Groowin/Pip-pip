@@ -26,3 +26,5 @@ tests/test_voice
 tests/test_stopwatch
 tests/test_cal
 tests/test_profile
+tests/test_storeq
+tests/test_now

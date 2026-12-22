@@ -38,7 +38,8 @@ static volatile TickType_t s_rec_at;   /* start recording after this tick (lets 
 static volatile float s_level;
 static int16_t *s_rec;
 static volatile size_t s_rec_n;
-static int s_volume = 70;
+static volatile int s_volume = 70;
+static volatile bool s_volume_new;   /* the audio task writes it to the codec (I2C can wait 100 ms) */
 static bool s_wake_ok;                 /* model loaded */
 static volatile bool s_wake_on;
 static volatile int s_voice_id = -1;   /* last phrase heard, -1 when none */
@@ -100,6 +101,8 @@ static void wake_listen_chunk(void)
     }
 }
 
+static void apply_volume(void);
+
 static void audio_task(void *arg)
 {
     static int16_t mono[FRAMES];
@@ -107,6 +110,10 @@ static void audio_task(void *arg)
     size_t carry = 0; /* an odd byte left from the voice stream */
 
     for (;;) {
+        if (s_volume_new) {
+            s_volume_new = false;
+            apply_volume();
+        }
         int id = s_pending_sfx;
         if (id >= 0) {
             s_pending_sfx = -1;
@@ -197,15 +204,21 @@ esp_err_t audio_init(void)
     return ESP_OK;
 }
 
+static void apply_volume(void)
+{
+    const int percent = s_volume;
+    /* the codec's 0..100 scale is logarithmic-ish; keep the top 40 % for a usable range */
+    esp_codec_dev_set_out_mute(s_spk, percent == 0);
+    if (percent) esp_codec_dev_set_out_vol(s_spk, 40 + percent * 0.6f);
+}
+
 void audio_set_volume(int percent)
 {
     if (percent < 0) percent = 0;
     if (percent > 100) percent = 100;
     s_volume = percent;
-    if (!s_spk) return;
-    /* the codec's 0..100 scale is logarithmic-ish; keep the top 40 % for a usable range */
-    esp_codec_dev_set_out_mute(s_spk, percent == 0);
-    if (percent) esp_codec_dev_set_out_vol(s_spk, 40 + percent * 0.6f);
+    s_volume_new = true;
+    wake();
 }
 
 void audio_play_sfx(sfx_id_t id)

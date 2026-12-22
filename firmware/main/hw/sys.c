@@ -12,11 +12,15 @@
 #include "driver/usb_serial_jtag.h"
 #include "esp_core_dump.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "hal.h"
+#include "lvgl.h"
 #include "profile.h"
 
 static const char *TAG = "sys";
@@ -26,6 +30,13 @@ static void sys_usb_start(void);
 static char s_reason[48];
 static char s_crash[96];
 static uint32_t s_crash_n;
+
+/* Where the owner was, kept over a reset (not over power loss): tells which screen froze. */
+#define CRUMB_MAGIC 0xED17C0DEu
+static RTC_NOINIT_ATTR struct {
+    uint32_t magic;
+    char     at[32];
+} s_crumb;
 
 /* ---- reset reason and crash log ------------------------------------------------------------------- */
 static const char *reason_text(esp_reset_reason_t r)
@@ -47,7 +58,7 @@ static void read_core_dump(void)
     esp_core_dump_summary_t *sum = calloc(1, sizeof(*sum));
     if (sum && esp_core_dump_get_summary(sum) == ESP_OK) {
         esp_core_dump_get_panic_reason(why, sizeof(why));
-        snprintf(s_crash, sizeof(s_crash), "%.15s: %.70s", sum->exc_task, why[0] ? why : "panic");
+        snprintf(s_crash, sizeof(s_crash), "%.15s: %.40s", sum->exc_task, why[0] ? why : "panic");
         ESP_LOGW(TAG, "last crash in %s, pc 0x%08lx: %s", sum->exc_task, (unsigned long)sum->exc_pc, why);
     }
     free(sum);
@@ -66,12 +77,20 @@ void health_init(void)
         s_crash_n++;
         if (r != ESP_RST_PANIC) snprintf(s_crash, sizeof(s_crash), "%s", s_reason);
         read_core_dump();
+        if (s_crumb.magic == CRUMB_MAGIC && r != ESP_RST_BROWNOUT) {
+            s_crumb.at[sizeof(s_crumb.at) - 1] = 0;
+            const size_t n = strlen(s_crash);
+            if (s_crumb.at[0]) snprintf(s_crash + n, sizeof(s_crash) - n, " [%s]", s_crumb.at);
+        }
         hal_store_save("crashn", &s_crash_n, sizeof(s_crash_n));
         hal_store_save("crash", s_crash, sizeof(s_crash));
         ESP_LOGW(TAG, "unexpected reset (%d): %s", (int)r, s_crash);
     } else if (esp_core_dump_image_check() == ESP_OK) {
         esp_core_dump_image_erase();   /* an old dump from before a reflash */
     }
+
+    memset(&s_crumb, 0, sizeof(s_crumb));
+    s_crumb.magic = CRUMB_MAGIC;
 
     /* USB line reader */
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
@@ -85,6 +104,46 @@ void health_init(void)
 const char *hal_reset_reason(void) { return s_reason; }
 const char *hal_crash_info(void) { return s_crash; }
 uint32_t hal_crash_count(void) { return s_crash_n; }
+
+void hal_breadcrumb(const char *where)
+{
+    size_t n = strnlen(where, sizeof(s_crumb.at) - 1);
+    while (n && ((unsigned char)where[n] & 0xC0) == 0x80) n--;   /* whole letters */
+    memcpy(s_crumb.at, where, n);
+    s_crumb.at[n] = 0;
+}
+
+/* ---- UI watchdog ----------------------------------------------------------------------------------- */
+#define BEAT_MS 250
+static esp_task_wdt_user_handle_t s_wdt;
+static uint32_t s_stall_ms;
+
+static void beat_cb(lv_timer_t *t)
+{
+    static int64_t last;
+    const int64_t now = esp_timer_get_time() / 1000;
+    if (last && now - last > BEAT_MS) {
+        const uint32_t late = (uint32_t)(now - last - BEAT_MS);
+        if (late > s_stall_ms) s_stall_ms = late;
+        if (late > 400) ESP_LOGW(TAG, "screen stopped for %u ms at [%s]", (unsigned)late, s_crumb.at);
+    }
+    last = now;
+    if (s_wdt) esp_task_wdt_reset_user(s_wdt);
+}
+
+void health_watch_ui(void)
+{
+    if (esp_task_wdt_add_user("ui", &s_wdt) != ESP_OK) ESP_LOGW(TAG, "no UI watchdog");
+    lv_timer_create(beat_cb, BEAT_MS, NULL);
+}
+
+void hal_health(hal_health_t *out)
+{
+    out->ui_stall_ms = s_stall_ms;
+    out->ram_min_kb = (uint32_t)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024);
+    out->ram_kb = (uint32_t)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
+    out->touch_errors = touch_errors();
+}
 
 /* ---- USB lines -------------------------------------------------------------------------------------- */
 typedef struct { char s[PROFILE_LINE_MAX]; } line_t;

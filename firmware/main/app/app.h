@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define SETTINGS_VERSION 3   /* 3 added wake_word; a version 2 save is converted on load */
+#define SETTINGS_VERSION 4   /* 3 added wake_word, 4 the fields after it; older saves are converted on load */
 
 typedef struct {
     uint16_t version;
@@ -42,13 +42,16 @@ typedef struct {
     uint16_t step_goal;
     char     owner[24];
     bool     wake_word;       /* listen for "Edith" */
+    bool     dock_clock;      /* on the charger: a dim clock instead of a dark screen */
+    uint8_t  water_goal;      /* glasses a day */
+    bool     tips_seen;       /* the first-run hints were read */
 } settings_t;
 
 typedef struct {
     int32_t  day;             /* local day number */
     uint32_t steps;
     uint16_t pomodoros;
-    uint16_t water;           /* water reminders confirmed */
+    uint16_t water;           /* glasses logged today */
     uint16_t games;
 } daily_t;
 
@@ -128,6 +131,9 @@ void app_init(void);                 /* loads saved state, starts timers, builds
 void app_save_now(void);
 void app_mark_dirty(void);
 void app_settings_changed(void);
+/* A save of any known version -> the current settings; false if it is none of them. */
+bool app_settings_upgrade(const void *blob, size_t len, settings_t *out);
+void app_water_add(void);            /* one glass */
 
 /* Inputs from the hardware layer. */
 void app_motion(motion_event_t ev);

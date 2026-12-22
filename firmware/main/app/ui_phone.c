@@ -48,7 +48,7 @@ static const char *state_text(void)
     case HAL_PHONE_CONNECTED: return ICON_PHONE "  Қосылған";
     case HAL_PHONE_PAIRING: return "Жұптау ашық...";
     case HAL_PHONE_WAITING: return "Телефон қосылмаған";
-    default: return "Баптаулар → Телефон қосу";
+    default: return "Телефон қосылмаған";
     }
 }
 
@@ -127,17 +127,12 @@ void ui_phone_notify(const notif_t *n)
 
     lv_obj_t *c = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(c);
-    lv_obj_set_size(c, 350, 140);
+    lv_obj_set_size(c, 384, 168);
     lv_obj_set_style_bg_color(c, COL_PANEL2, 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(c, 30, 0);
-    lv_obj_set_style_border_width(c, 2, 0);
-    lv_obj_set_style_border_color(c, COL_AI, 0);
+    lv_obj_set_style_radius(c, 38, 0);
     lv_obj_set_style_pad_hor(c, 22, 0);
     lv_obj_set_style_pad_ver(c, 12, 0);
-    lv_obj_set_style_outline_width(c, 5, 0);
-    lv_obj_set_style_outline_color(c, COL_AI, 0);
-    lv_obj_set_style_outline_opa(c, LV_OPA_30, 0);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(c, 2, 0);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
@@ -148,15 +143,15 @@ void ui_phone_notify(const notif_t *n)
 
     char head[64];
     snprintf(head, sizeof(head), ICON_BELL "  %s", n->src[0] ? n->src : "Хабарлама");
-    lv_obj_t *app_l = ui_label(c, &font_bota_18, COL_AI, head);
+    lv_obj_t *app_l = ui_label(c, &font_edith_s, COL_AI, head);
     lv_label_set_long_mode(app_l, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(app_l, 306);
-    lv_obj_t *title = ui_label(c, &font_bota_24, COL_TEXT, n->title);
+    lv_obj_set_width(app_l, 336);
+    lv_obj_t *title = ui_label(c, &font_edith_m, COL_TEXT, n->title);
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(title, 306);
-    C.body = ui_label(c, &font_bota_18, COL_MUTED, "");
+    lv_obj_set_width(title, 336);
+    C.body = ui_label(c, &font_edith_s, COL_MUTED, "");
     lv_label_set_long_mode(C.body, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_size(C.body, 306, 2 * lv_font_get_line_height(&font_bota_18));
+    lv_obj_set_size(C.body, 336, 2 * lv_font_get_line_height(&font_edith_s));
     lv_obj_align(c, LV_ALIGN_BOTTOM_MID, 0, CARD_Y);   /* clear of the round edge */
     C.card = c;
 
@@ -201,26 +196,26 @@ void ui_phone_call(bool show)
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
 
-    lv_obj_t *i = ui_label(o, &font_bota_32, COL_GOOD, ICON_PHONE);
+    lv_obj_t *i = ui_label(o, &font_edith_l, COL_GOOD, ICON_PHONE);
     lv_obj_align(i, LV_ALIGN_TOP_MID, 0, 70);
-    lv_obj_t *k = ui_label(o, &font_bota_18, COL_MUTED, "Қоңырау");
+    lv_obj_t *k = ui_label(o, &font_edith_s, COL_MUTED, "Қоңырау");
     lv_obj_align(k, LV_ALIGN_TOP_MID, 0, 116);
-    lv_obj_t *name = ui_label(o, &font_bota_32, COL_TEXT, ph->caller[0] ? ph->caller : ph->number);
+    lv_obj_t *name = ui_label(o, &font_edith_l, COL_TEXT, ph->caller[0] ? ph->caller : ph->number);
     lv_obj_set_width(name, 340);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 150);
     if (ph->caller[0] && ph->number[0]) {
-        lv_obj_t *num = ui_label(o, &font_bota_24, COL_MUTED, ph->number);
+        lv_obj_t *num = ui_label(o, &font_edith_m, COL_MUTED, ph->number);
         lv_obj_align(num, LV_ALIGN_TOP_MID, 0, 196);
     }
     lv_obj_t *yes = ui_round_btn(o, 92, COL_GOOD, ICON_PHONE, NULL, call_cb, (void *)1);
     lv_obj_align(yes, LV_ALIGN_CENTER, -84, 92);
     lv_obj_t *no = ui_round_btn(o, 92, COL_BAD, ICON_CLOSE, NULL, call_cb, NULL);
     lv_obj_align(no, LV_ALIGN_CENTER, 84, 92);
-    lv_obj_t *ly = ui_label(o, &font_bota_18, COL_GOOD, "Қабылдау");
+    lv_obj_t *ly = ui_label(o, &font_edith_s, COL_GOOD, "Қабылдау");
     lv_obj_align_to(ly, yes, LV_ALIGN_OUT_BOTTOM_MID, 0, 6);
-    lv_obj_t *ln = ui_label(o, &font_bota_18, COL_BAD, "Қабылдамау");
+    lv_obj_t *ln = ui_label(o, &font_edith_s, COL_BAD, "Қабылдамау");
     lv_obj_align_to(ln, no, LV_ALIGN_OUT_BOTTOM_MID, 0, 6);
     s_call = o;
 }
@@ -256,8 +251,8 @@ void ui_phone_find(bool on)
     lv_obj_set_style_pad_hor(p, 18, 0);
     lv_obj_set_style_pad_ver(p, 8, 0);
     lv_obj_remove_flag(p, LV_OBJ_FLAG_CLICKABLE);
-    ui_label(p, &font_bota_18, lv_color_hex(0x15121C), ICON_BELL "  Тапсаң, басып тоқтат");
-    lv_obj_align(p, LV_ALIGN_BOTTOM_MID, 0, -40);
+    ui_label(p, &font_edith_s, COL_INK, ICON_BELL "  Тапсаң, басып тоқтат");
+    lv_obj_align(p, LV_ALIGN_BOTTOM_MID, 0, -60);
     s_find = o;
 }
 
@@ -277,14 +272,15 @@ static void open_detail(const notif_t *n)
     notif_mark_read(app()->phone.notifs, n->id);
     app()->phone.notif_ver++;
     lv_obj_t *scr = ui_sub_screen(n->src[0] ? n->src : "Хабарлама", COL_AI);
+    hal_breadcrumb("notif");   /* which app wrote is private: not into the crash text */
     lv_obj_t *col = lv_obj_create(scr);
     lv_obj_remove_style_all(col);
-    lv_obj_set_size(col, 320, 300);
-    lv_obj_align(col, LV_ALIGN_CENTER, 18, 24);
+    lv_obj_set_size(col, 340, UI_H - 78);
+    lv_obj_align(col, LV_ALIGN_TOP_MID, 0, 78);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(col, 8, 0);
-    lv_obj_set_style_pad_bottom(col, 60, 0);
+    lv_obj_set_style_pad_bottom(col, 110, 0);
     lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scroll_dir(col, LV_DIR_VER);
 
@@ -293,12 +289,12 @@ static void open_detail(const notif_t *n)
     gmtime_r(&lt, &tm);
     char when[16];
     snprintf(when, sizeof(when), "%02d:%02d", tm.tm_hour, tm.tm_min);
-    ui_label(col, &font_bota_18, COL_MUTED, when);
-    lv_obj_t *t = ui_label(col, &font_bota_24, COL_TEXT, n->title);
-    lv_obj_set_width(t, 300);
+    ui_label(col, &font_edith_s, COL_MUTED, when);
+    lv_obj_t *t = ui_label(col, &font_edith_m, COL_TEXT, n->title);
+    lv_obj_set_width(t, 330);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *b = ui_label(col, &font_bota_18, COL_TEXT, n->body);
-    lv_obj_set_width(b, 300);
+    lv_obj_t *b = ui_label(col, &font_edith_m, COL_TEXT, n->body);
+    lv_obj_set_width(b, 330);
     lv_label_set_long_mode(b, LV_LABEL_LONG_MODE_WRAP);
     ui_pill_btn(col, 200, 50, COL_BAD, ICON_TRASH "  Өшіру", detail_delete_cb, NULL);
 }
@@ -307,7 +303,7 @@ static void open_detail(const notif_t *n)
 static struct {
     lv_obj_t *state, *col;
     uint32_t ver;
-    bool built;
+    bool built, link;
 } P;
 
 static void item_cb(lv_event_t *e)
@@ -324,6 +320,7 @@ static void item_cb(lv_event_t *e)
 }
 
 static void music_btn_cb(lv_event_t *e) { (void)e; phone_open_music(); }
+static void pair_btn_cb(lv_event_t *e) { (void)e; phone_open_pairing(); }
 static void ring_btn_cb(lv_event_t *e) { (void)e; app_phone_ring(); }
 static void clear_btn_cb(lv_event_t *e) { (void)e; app_phone_clear(); }
 
@@ -333,7 +330,7 @@ static void build_list(void)
     static int64_t ids[NOTIF_MAX];   /* event user data: stable while the list exists */
     lv_obj_clean(P.col);
     if (s->count == 0) {
-        lv_obj_t *e = ui_label(P.col, &font_bota_18, COL_MUTED, "Хабарлама жоқ");
+        lv_obj_t *e = ui_label(P.col, &font_edith_s, COL_MUTED, "Хабарлама жоқ");
         lv_obj_set_style_pad_ver(e, 16, 0);
     }
     for (int i = 0; i < s->count; i++) {
@@ -341,27 +338,29 @@ static void build_list(void)
         ids[i] = n->id;
         lv_obj_t *r = lv_obj_create(P.col);
         lv_obj_remove_style_all(r);
-        lv_obj_set_size(r, 320, LV_SIZE_CONTENT);
+        lv_obj_set_size(r, 356, LV_SIZE_CONTENT);
         lv_obj_set_style_bg_color(r, COL_PANEL, 0);
         lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(r, 18, 0);
-        lv_obj_set_style_pad_all(r, 10, 0);
-        lv_obj_set_style_pad_left(r, 16, 0);
+        lv_obj_set_style_radius(r, 30, 0);
+        lv_obj_set_style_pad_ver(r, 12, 0);
+        lv_obj_set_style_pad_hor(r, 24, 0);
         lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
         lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(r, item_cb, LV_EVENT_SHORT_CLICKED, &ids[i]);
-        lv_obj_t *t = ui_label(r, &font_bota_18, n->unread ? COL_ACCENT : COL_TEXT, n->title);   /* unread: accent */
+        lv_obj_t *t = ui_label(r, &font_edith_m, n->unread ? COL_ACCENT : COL_TEXT, n->title);   /* unread: accent */
         lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_width(t, 290);
-        lv_obj_t *b = ui_label(r, &font_bota_18, COL_MUTED, n->body);
+        lv_obj_set_width(t, 308);
+        lv_obj_t *b = ui_label(r, &font_edith_s, COL_MUTED, n->body);
         lv_label_set_long_mode(b, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_size(b, 290, lv_font_get_line_height(&font_bota_18));
+        lv_obj_set_size(b, 308, lv_font_get_line_height(&font_edith_s));
     }
-    lv_obj_t *m = ui_pill_btn(P.col, 280, 50, COL_AI, ICON_MUSIC "  Музыка", music_btn_cb, NULL);
-    lv_obj_set_style_margin_top(m, 6, 0);
-    ui_pill_btn(P.col, 280, 50, COL_ACCENT, ICON_PHONE "  Телефонымды тап", ring_btn_cb, NULL);
-    if (s->count) ui_pill_btn(P.col, 280, 50, COL_BAD, ICON_TRASH "  Барлығын тазалау", clear_btn_cb, NULL);
+    if (hal_phone_state() == HAL_PHONE_OFF)
+        ui_list_row(P.col, ICON_BLUETOOTH, COL_ENERGY, "Телефон қосу", "", pair_btn_cb, NULL);
+    ui_list_row(P.col, ICON_MUSIC, COL_LOVE, "Музыка", "", music_btn_cb, NULL);
+    ui_list_row(P.col, ICON_PHONE, COL_AI, "Телефонды табу", "", ring_btn_cb, NULL);
+    if (s->count) ui_list_row(P.col, ICON_TRASH, COL_BAD, "Бәрін өшіру", "", clear_btn_cb, NULL);
+    P.link = hal_phone_state() != HAL_PHONE_OFF;
     P.ver = app()->phone.notif_ver;
     P.built = true;
 }
@@ -369,14 +368,14 @@ static void build_list(void)
 void page_phone_create(lv_obj_t *tile)
 {
     lv_obj_t *root = ui_page_root(tile);
-    lv_obj_t *t = ui_label(root, &font_bota_24, COL_AI, "Телефон");
-    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 36);
-    P.state = ui_label(root, &font_bota_18, COL_MUTED, "");
+    lv_obj_t *t = ui_label(root, &font_edith_m, COL_AI, "Хабарлама");
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 32);
+    P.state = ui_label(root, &font_edith_s, COL_MUTED, "");
     lv_obj_align(P.state, LV_ALIGN_TOP_MID, 0, 70);
     P.col = lv_obj_create(root);
     lv_obj_remove_style_all(P.col);
-    lv_obj_set_size(P.col, 340, 320);
-    lv_obj_align(P.col, LV_ALIGN_TOP_MID, 0, 102);
+    lv_obj_set_size(P.col, 360, 330);
+    lv_obj_align(P.col, LV_ALIGN_TOP_MID, 0, 100);
     lv_obj_set_flex_flow(P.col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(P.col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(P.col, 8, 0);
@@ -392,11 +391,11 @@ void page_phone_refresh(void)
     if (!P.state) return;
     char st[96];
     int unread = notif_unread(app()->phone.notifs);
-    if (unread) snprintf(st, sizeof(st), "%s  ·  %d жаңа", state_text(), unread);
+    if (unread) snprintf(st, sizeof(st), "%s, %d жаңа", state_text(), unread);
     else snprintf(st, sizeof(st), "%s", state_text());
     set_text_if(P.state, st);
     lv_obj_set_style_text_color(P.state, hal_phone_state() == HAL_PHONE_CONNECTED ? COL_GOOD : COL_MUTED, 0);
-    if (!P.built || P.ver != app()->phone.notif_ver) build_list();
+    if (!P.built || P.ver != app()->phone.notif_ver || P.link != (hal_phone_state() != HAL_PHONE_OFF)) build_list();
 }
 
 /* ---- music remote ---------------------------------------------------------------------------------- */
@@ -429,34 +428,34 @@ static void music_refresh(void)
 
 void phone_open_music(void)
 {
-    lv_obj_t *scr = ui_sub_screen("Музыка", COL_AI);
+    lv_obj_t *scr = ui_sub_screen("Музыка", COL_LOVE);
     memset(&M, 0, sizeof(M));
     M.scr = scr;
     lv_obj_add_event_cb(scr, music_delete_cb, LV_EVENT_DELETE, NULL);
-    M.state = ui_label(scr, &font_bota_18, COL_BAD, "");
-    lv_obj_align(M.state, LV_ALIGN_TOP_MID, 0, 74);
-    M.track = ui_label(scr, &font_bota_24, COL_TEXT, "");
-    lv_obj_set_width(M.track, 300);
+    M.state = ui_label(scr, &font_edith_s, COL_BAD, "");
+    lv_obj_align(M.state, LV_ALIGN_TOP_MID, 0, 80);
+    M.track = ui_label(scr, &font_edith_l, COL_TEXT, "");
+    lv_obj_set_width(M.track, 340);
     lv_label_set_long_mode(M.track, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(M.track, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(M.track, LV_ALIGN_CENTER, 0, -74);
-    M.artist = ui_label(scr, &font_bota_18, COL_MUTED, "");
+    lv_obj_align(M.track, LV_ALIGN_CENTER, 0, -98);
+    M.artist = ui_label(scr, &font_edith_s, COL_MUTED, "");
     lv_obj_set_width(M.artist, 300);
     lv_label_set_long_mode(M.artist, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(M.artist, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(M.artist, LV_ALIGN_CENTER, 0, -40);
+    lv_obj_align(M.artist, LV_ALIGN_CENTER, 0, -62);
 
-    lv_obj_t *prev = ui_round_btn(scr, 70, COL_AI, ICON_PREV, NULL, music_cmd_cb, (void *)"previous");
-    lv_obj_align(prev, LV_ALIGN_CENTER, -100, 30);
-    lv_obj_t *play = ui_round_btn(scr, 90, COL_AI, ICON_PLAY, NULL, music_cmd_cb, (void *)"playpause");
-    lv_obj_align(play, LV_ALIGN_CENTER, 0, 30);
+    lv_obj_t *prev = ui_round_btn(scr, 84, COL_LOVE, ICON_PREV, NULL, music_cmd_cb, (void *)"previous");
+    lv_obj_align(prev, LV_ALIGN_CENTER, -118, 24);
+    lv_obj_t *play = ui_round_btn(scr, 108, COL_LOVE, ICON_PLAY, NULL, music_cmd_cb, (void *)"playpause");
+    lv_obj_align(play, LV_ALIGN_CENTER, 0, 24);
     M.play_icon = lv_obj_get_child(lv_obj_get_child(play, 0), 0);
-    lv_obj_t *next = ui_round_btn(scr, 70, COL_AI, ICON_NEXT, NULL, music_cmd_cb, (void *)"next");
-    lv_obj_align(next, LV_ALIGN_CENTER, 100, 30);
-    lv_obj_t *vd = ui_round_btn(scr, 56, COL_MUTED, ICON_MINUS, NULL, music_cmd_cb, (void *)"volumedown");
-    lv_obj_align(vd, LV_ALIGN_CENTER, -44, 118);
-    lv_obj_t *vu = ui_round_btn(scr, 56, COL_MUTED, ICON_PLUS, NULL, music_cmd_cb, (void *)"volumeup");
-    lv_obj_align(vu, LV_ALIGN_CENTER, 44, 118);
+    lv_obj_t *next = ui_round_btn(scr, 84, COL_LOVE, ICON_NEXT, NULL, music_cmd_cb, (void *)"next");
+    lv_obj_align(next, LV_ALIGN_CENTER, 118, 24);
+    lv_obj_t *vd = ui_round_btn(scr, 72, COL_MUTED, ICON_MINUS, NULL, music_cmd_cb, (void *)"volumedown");
+    lv_obj_align(vd, LV_ALIGN_CENTER, -52, 134);
+    lv_obj_t *vu = ui_round_btn(scr, 72, COL_MUTED, ICON_PLUS, NULL, music_cmd_cb, (void *)"volumeup");
+    lv_obj_align(vu, LV_ALIGN_CENTER, 52, 134);
     music_refresh();
 }
 
@@ -488,22 +487,16 @@ void phone_open_pairing(void)
     lv_obj_add_event_cb(scr, pairing_delete_cb, LV_EVENT_DELETE, NULL);
     hal_phone_pairing(true);
 
-    lv_obj_t *i = ui_label(scr, &font_bota_32, COL_AI, ICON_PHONE);
-    lv_obj_align(i, LV_ALIGN_TOP_MID, 0, 74);
-    lv_obj_t *n = ui_label(scr, &font_bota_24, COL_TEXT, PHONE_NAME);
-    lv_obj_align(n, LV_ALIGN_TOP_MID, 0, 116);
-    lv_obj_t *steps = ui_label(scr, &font_bota_18, COL_TEXT,
-                               "1. QR: Gadgetbridge орнат.\n"
-                               "2. «+» бас, «" PHONE_NAME "» таңда.\n"
-                               "3. Жұптауға рұқсат бер.");
-    lv_obj_set_width(steps, 310);
-    lv_label_set_long_mode(steps, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_align(steps, LV_ALIGN_TOP_MID, 18, 154);
+    lv_obj_t *steps = ui_label(scr, &font_edith_s, COL_TEXT,
+                               "1. QR-мен Gadgetbridge орнат\n"
+                               "2. Ондағы «+» түймесін бас\n"
+                               "3. «" PHONE_NAME "» таңда");
+    lv_obj_align(steps, LV_ALIGN_TOP_MID, 0, 84);
     /* scan with the phone: the Gadgetbridge page on F-Droid */
-    lv_obj_t *qr = ui_gadgetbridge_qr(scr, 96);
-    lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, 244);
-    R.state = ui_label(scr, &font_bota_18, COL_ACCENT, "");
-    lv_obj_align(R.state, LV_ALIGN_BOTTOM_MID, 0, -70);
+    lv_obj_t *qr = ui_gadgetbridge_qr(scr, 156);
+    lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, 186);
+    R.state = ui_label(scr, &font_edith_s, COL_ACCENT, "");
+    lv_obj_align(R.state, LV_ALIGN_BOTTOM_MID, 0, -58);
     pairing_refresh();
 }
 

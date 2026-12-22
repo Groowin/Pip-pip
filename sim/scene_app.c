@@ -28,6 +28,9 @@ void scene_app(void)
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);   /* 2025-12-17 09:40 local (UTC+5) */
     app_init();
     sim_run(800);
+    sim_shot("app_00_tips");
+    ui_tips_close();
+    sim_run(3000);
     sim_shot("app_01_egg");
     wall(120);
     sim_run(1500);
@@ -59,7 +62,7 @@ void scene_app(void)
     sim_run(2000);
     sim_shot("app_05_hungry_dirty");
 
-    ui_go_page(PAGE_CARE, false);
+    ui_go_page(PAGE_PET, false);
     sim_run(400);
     sim_shot("app_06_care");
     app_feed(PET_FOOD_MEAL);
@@ -69,15 +72,20 @@ void scene_app(void)
     app_clean();
     sim_run(3000);
 
-    ui_go_page(PAGE_STATS, false);
+    helper_open_care();
     sim_run(400);
-    sim_shot("app_08_stats");
-    ui_go_page(PAGE_PLAY, false);
+    sim_shot("app_08_care_more");
+    ui_close_sub_screen();
+    sim_run(400);
+    helper_open_games();
     sim_run(400);
     sim_shot("app_09_play");
-    ui_go_page(PAGE_HELPER, false);
+    ui_close_sub_screen();
     sim_run(400);
-    sim_shot("app_10_helper");
+    ui_go_page(PAGE_TODAY, false);
+    sim_run(400);
+    sim_shot("app_10_today_empty");
+    app()->pet.fullness = 900;
 
     helper_open_timer();
     sim_run(400);
@@ -251,6 +259,7 @@ void scene_app(void)
     sim_run(300);
     phone_open_pairing();
     sim_run(700);
+    sim_run(6000);   /* the toast about the lost link goes away */
     sim_shot("app_34_pairing");
     ui_close_sub_screen();
     sim_run(400);
@@ -297,11 +306,11 @@ void scene_app(void)
     sim_run(400);
     helper_open_stopwatch();
     sim_run(400);
-    sim_touch(233 + 80, 196 + 28, 60);
+    sim_touch(233 + 88, 190 + 30, 60);
     sim_run(2300);
-    sim_touch(233 - 80, 196 + 28, 60);
+    sim_touch(233 - 88, 190 + 30, 60);
     sim_run(1700);
-    sim_touch(233 - 80, 196 + 28, 60);
+    sim_touch(233 - 88, 190 + 30, 60);
     sim_run(900);
     sim_shot("app_38_stopwatch");
     ui_close_sub_screen();
@@ -324,4 +333,42 @@ void scene_app(void)
     sim_shot("app_41_card");
     ui_close_sub_screen();
     sim_run(400);
+
+    /* 2.0.0: today with a day's data, home with the next event, torch, level, coin, voice, dock clock */
+    ui_go_home();
+    app()->today.water = 5;
+    app()->today.pomodoros = 3;
+    app()->pet.fullness = app()->pet.fun = app()->pet.energy = app()->pet.hygiene = 900;
+    notif_clear(app()->phone.notifs);
+    app_timer_stop();
+    app_pomo_stop();
+    app()->sw.running = false;
+    sim_run(7000);
+    sim_shot("app_42_home_event");
+    ui_go_page(PAGE_TODAY, false);
+    sim_run(400);
+    sim_shot("app_43_today");
+    helper_open_torch();
+    sim_run(400);
+    sim_shot("app_44_torch");
+    helper_open_level();
+    sim_set_tilt(0.12f, -0.08f);
+    sim_run(500);
+    sim_shot("app_45_level");
+    helper_open_toss();
+    sim_run(400);
+    sim_touch(233 + 80, 233 + 112, 60);
+    sim_run(900);
+    sim_shot("app_46_toss");
+    helper_open_voice_help();
+    sim_run(400);
+    sim_shot("app_47_voice");
+    helper_open_reminders();
+    sim_run(400);
+    ui_close_sub_screen();
+    sim_run(400);
+    sim_set_battery(64, true);
+    ui_idle();
+    sim_run(1200);
+    sim_shot("app_48_dock");
 }

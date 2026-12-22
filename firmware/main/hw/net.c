@@ -74,7 +74,7 @@ void hal_net_get(netcfg_t *out)
 bool hal_net_save(const netcfg_t *cfg)
 {
     load_cfg();
-    if (!hal_store_save("netcfg", cfg, sizeof(*cfg))) return false;
+    if (!board_store_now("netcfg", cfg, sizeof(*cfg))) return false;   /* the page is told the truth */
     portENTER_CRITICAL(&s_cfg_mux);
     s_view = *cfg;
     portEXIT_CRITICAL(&s_cfg_mux);

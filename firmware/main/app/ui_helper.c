@@ -725,9 +725,10 @@ void helper_open_settings(void)
     hal_health_t hh;
     hal_health(&hh);
     lv_label_set_text_fmt(info,
-                          "%s %s\n%s\nНұсқа %s\n%d кадр/с, ең ұзақ кідіріс %u мс\nЖады %u КБ (ең азы %u), тач қатесі %u%s",
+                          "%s %s\n%s\nНұсқа %s\n%d кадр/с, ең ұзақ кідіріс %u мс\nЖады %u КБ (ең азы %u, бөлігі %u)\nҚате: тач %u, экран %u%s",
                           ICON_WIFI, net, hal_net_ip(), hal_version(), ui_fps(), (unsigned)hh.ui_stall_ms,
-                          (unsigned)hh.ram_kb, (unsigned)hh.ram_min_kb, (unsigned)hh.touch_errors, crash);
+                          (unsigned)hh.ram_kb, (unsigned)hh.ram_min_kb, (unsigned)hh.ram_block_kb,
+                          (unsigned)hh.touch_errors, (unsigned)hh.screen_errors, crash);
     lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_margin_top(info, 14, 0);
 }

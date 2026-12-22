@@ -178,7 +178,7 @@ idf.py -p PORT flash monitor
 **Ең оңай жол: браузерден.** Құрылғыны Type-C арқылы жалғап, Chrome не Edge-те
 [groowin.github.io/Pip-pip/flash](https://groowin.github.io/Pip-pip/flash/) бетін ашыңыз да, «Құрылғыға орнату» батырмасын басыңыз.
 Бұрын Эдит орнатылған болса, «Erase device» белгісін қойма: деңгейі, баптаулары және Wi-Fi сақталады.
-Бір файл керек болса: [`edith-2.0.0-merged.bin`](https://github.com/Groowin/Pip-pip/raw/main/docs/flash/edith-2.0.0-merged.bin)
+Бір файл керек болса: [`edith-2.0.1-merged.bin`](https://github.com/Groowin/Pip-pip/raw/main/docs/flash/edith-2.0.1-merged.bin)
 (оны `0x0` адресіне жазады, құрылғыдағы дерек өшеді).
 
 **Өзің туралы және Wi-Fi: сол беттен.** Орнатқаннан кейін орнату терезесін жауып, **«Эдитке қосылу»**
@@ -309,7 +309,7 @@ firmware/main/core   pet.c (тіршілік), motion.c (ым-ишара, қад
                      gb_proto.c (Gadgetbridge), notif.c (хабарламалар), wake_gate.c, voice_cmd.c (офлайн «Эдит» бұйрықтары): таза C
 firmware/main/app    UI: face.c (робот беті), ui*.c беттер, ui_phone.c (телефон), games.c, app.c (күй, таймерлер, AI)
 firmware/main/hw     QMI8658, AXP2101, PCF85063, ES8311/ES7210, Wi-Fi/SNTP/HTTP, ble_gb.c (NimBLE),
-                     wake.c (ESP-SR MultiNet), touch.c (тач, бөлек тапсырма), hal_device.c
+                     wake.c (ESP-SR MultiNet), screen.c (экран буфері), touch.c (тач, бөлек тапсырма), hal_device.c
 firmware/main/fonts  Nunito + FontAwesome (қазақ әріптері: Әә Ғғ Ққ Ңң Өө Ұұ Үү Һһ Іі)
 bridge/              FastAPI көпірі: brain.py, voice.py, weather.py, server.py
 sim/                 ПК симуляторы: дәл сол UI кодын LVGL-мен PNG-ге салады

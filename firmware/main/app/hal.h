@@ -123,6 +123,8 @@ typedef struct {
     uint32_t ui_stall_ms;    /* the longest the screen stood still since boot */
     uint32_t ram_kb, ram_min_kb;   /* internal RAM free now / at the worst moment */
     uint32_t touch_errors;   /* failed touch reads (recovered by themselves) */
+    uint32_t screen_errors;  /* pictures that did not reach the panel (it is restarted then) */
+    uint32_t ram_block_kb;   /* the largest free piece of internal DMA RAM */
 } hal_health_t;
 void        hal_health(hal_health_t *out);
 

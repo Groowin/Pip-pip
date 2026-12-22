@@ -80,6 +80,11 @@ void      board_time_stepped(int64_t delta);
 /* Writes a blob to flash right now (blocks; not from the LVGL task in normal use). */
 bool      board_store_now(const char *key, const void *buf, size_t len);
 
+/* screen.c: static DMA draw buffers and panel recovery (right after bsp_display_start). */
+struct _lv_display_t;
+void      screen_init(struct _lv_display_t *disp);
+uint32_t  screen_errors(void);
+
 /* touch.c: reads the touch chip in its own task from now on (after bsp_display_start). */
 esp_err_t touch_take_over(void);
 uint32_t  touch_errors(void);

@@ -240,7 +240,7 @@ const char *hal_reset_reason(void) { return s_reset_reason; }
 const char *hal_crash_info(void) { return s_crash; }
 uint32_t hal_crash_count(void) { return s_crash_n; }
 void hal_breadcrumb(const char *where) { (void)where; }
-void hal_health(hal_health_t *out) { *out = (hal_health_t){ .ui_stall_ms = 41, .ram_kb = 118, .ram_min_kb = 96 }; }
+void hal_health(hal_health_t *out) { *out = (hal_health_t){ .ui_stall_ms = 41, .ram_kb = 118, .ram_min_kb = 96, .ram_block_kb = 40 }; }
 void sim_set_reset(const char *reason, const char *crash, uint32_t count)
 {
     snprintf(s_reset_reason, sizeof(s_reset_reason), "%s", reason ? reason : "");

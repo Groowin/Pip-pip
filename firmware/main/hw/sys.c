@@ -143,6 +143,8 @@ void hal_health(hal_health_t *out)
     out->ram_min_kb = (uint32_t)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024);
     out->ram_kb = (uint32_t)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
     out->touch_errors = touch_errors();
+    out->screen_errors = screen_errors();
+    out->ram_block_kb = (uint32_t)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024);
 }
 
 /* ---- USB lines -------------------------------------------------------------------------------------- */

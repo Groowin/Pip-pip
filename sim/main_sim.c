@@ -18,12 +18,17 @@ static const char *s_out = "out";
 static lv_indev_t *s_indev;
 static int32_t s_tx, s_ty;
 static bool s_pressed;
+uint32_t g_sim_flush_ms;   /* time that passes in one flush */
 
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     int32_t w = lv_area_get_width(a);
     for (int32_t y = a->y1; y <= a->y2; y++) {
         memcpy(&s_fb[y * W + a->x1], px + (size_t)(y - a->y1) * w * 2, (size_t)w * 2);
+    }
+    if (g_sim_flush_ms) {
+        lv_tick_inc(g_sim_flush_ms);
+        sim_advance(g_sim_flush_ms);
     }
     lv_display_flush_ready(d);
 }
@@ -36,12 +41,29 @@ static void read_cb(lv_indev_t *in, lv_indev_data_t *data)
     data->state = s_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
+void sim_press(int32_t x, int32_t y, bool down)
+{
+    s_tx = x;
+    s_ty = y;
+    s_pressed = down;
+}
+
 /* Run the UI for ms of simulated time. */
 void sim_run(uint32_t ms)
 {
     for (uint32_t t = 0; t < ms; t += 5) {
         lv_tick_inc(5);
         sim_advance(5);
+        lv_timer_handler();
+    }
+}
+
+/* The same on a slow device: frame_ms passes between two rounds of the UI task. */
+void sim_frames(uint32_t ms, uint32_t frame_ms)
+{
+    for (uint32_t t = 0; t < ms; t += frame_ms) {
+        lv_tick_inc(frame_ms);
+        sim_advance(frame_ms);
         lv_timer_handler();
     }
 }
@@ -95,13 +117,14 @@ void scene_robot(void);
 void scene_app(void);
 int scene_regress(void);
 void scene_perf(void);
+int scene_monkey(uint32_t seed, uint32_t steps);
 
 int main(int argc, char **argv)
 {
     if (argc > 1) s_out = argv[1];
     mkdir(s_out, 0755);
     const char *scene = argc > 2 ? argv[2] : "all";
-    static const char *const KNOWN[] = { "all", "faces", "robot", "app", "regress", "perf" };
+    static const char *const KNOWN[] = { "all", "faces", "robot", "app", "regress", "perf", "monkey" };
     bool known = false;
     for (size_t i = 0; i < sizeof(KNOWN) / sizeof(KNOWN[0]); i++) known |= !strcmp(scene, KNOWN[i]);
     if (!known) {
@@ -125,6 +148,8 @@ int main(int argc, char **argv)
     if (!strcmp(scene, "robot") || !strcmp(scene, "all")) scene_robot();
     if (!strcmp(scene, "app") || !strcmp(scene, "all")) scene_app();
     if (!strcmp(scene, "regress")) return scene_regress();
+    if (!strcmp(scene, "monkey"))
+        return scene_monkey(argc > 3 ? (uint32_t)atoi(argv[3]) : 1, argc > 4 ? (uint32_t)atoi(argv[4]) : 2000);
     if (perf) scene_perf();
     return 0;
 }

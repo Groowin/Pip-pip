@@ -12,6 +12,7 @@
 void sim_run(uint32_t ms);
 void sim_touch(int32_t x, int32_t y, uint32_t hold_ms);
 void sim_swipe(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+void sim_frames(uint32_t ms, uint32_t frame_ms);
 
 static int failures;
 #define CHECK(c)                                                       \
@@ -902,6 +903,62 @@ static void repetitions_and_angle(void)
     sim_run(400);
 }
 
+/* A screen that is closed before its opening animation has run, or while the display is slow. LVGL used to
+ * end up without an active screen and stop in an assert; on the device the watchdog then restarted it. */
+static void screens_closed_early_or_late(void)
+{
+    static const ui_from_t FROM[] = { UI_FROM_RIGHT, UI_FROM_TOP, UI_FROM_BOTTOM };
+    ui_go_home();
+    sim_run(600);
+    lv_obj_t *home = lv_screen_active();
+    for (int from = 0; from < 3; from++) {
+        /* closed after 0..500 ms, at a frame time of 5 to 600 ms */
+        for (uint32_t wait = 0; wait <= 500; wait += 20) {
+            for (uint32_t frame = 5; frame <= 600; frame = frame * 3 + 40) {
+                for (int again = 0; again < 3; again++) {
+                    ui_sub_screen_from("бір", COL_TEXT, FROM[from]);
+                    if (again) ui_sub_screen_from("екі", COL_TEXT, FROM[from]);
+                    if (wait) sim_frames(wait, frame);
+                    ui_close_sub_screen();
+                    if (again == 2) {   /* and another one opened at once */
+                        lv_obj_t *next = ui_sub_screen_from("үш", COL_TEXT, FROM[from]);
+                        sim_frames(1500, frame);
+                        CHECK(lv_screen_active() == next && lv_obj_get_x(next) == 0 && lv_obj_get_y(next) == 0);
+                        ui_close_sub_screen();
+                    }
+                    sim_frames(1500, frame);
+                    if (lv_screen_active() != home || lv_obj_get_x(home) || lv_obj_get_y(home)) {
+                        fprintf(stderr, "from %d, closed after %u ms, frame %u ms, again %d: wrong screen %p\n", from,
+                                (unsigned)wait, (unsigned)frame, again, (void *)lv_screen_active());
+                        failures++;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Hungry while the owner plays: say so there, the tool stays open. */
+static void a_need_leaves_the_game_open(void)
+{
+    ui_go_home();
+    sim_run(600);
+    app()->pet.fullness = 310;
+    app()->pet.asleep = false;
+    game_catch_open();
+    lv_obj_t *tool = ui_sub_active();
+    sim_run(600);
+    app()->pet.fullness = 100;
+    for (int i = 0; i < 3; i++) {
+        sim_advance_wall(61);
+        sim_run(1200);
+    }
+    CHECK(tool && ui_sub_active() == tool);
+    ui_go_home();
+    sim_run(600);
+}
+
 int scene_regress(void)
 {
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);
@@ -947,6 +1004,8 @@ int scene_regress(void)
     route_from_the_phone();
     focus_keeps_messages_quiet();
     repetitions_and_angle();
+    a_need_leaves_the_game_open();
+    screens_closed_early_or_late();
     power_off_saves_and_cuts();
     printf("regress: %d failures\n", failures);
     return failures;

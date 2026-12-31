@@ -162,8 +162,12 @@ static void alert_need(uint32_t fresh)
     else if (fresh & PET_NEED_LOVE) l = L_NEED_LOVE;
     else return;
     ui_wake_screen();
-    ui_go_home();
     ui_sfx(SFX_ALERT);
+    if (ui_sub_active()) {   /* busy with a tool or a game: it stays open */
+        ui_toast(line_pick(l, hal_rand()));
+        return;
+    }
+    ui_go_home();
     say(l);
 }
 

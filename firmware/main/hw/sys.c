@@ -28,7 +28,7 @@ static const char *TAG = "sys";
 static void sys_usb_start(void);
 
 static char s_reason[48];
-static char s_crash[96];
+static char s_crash[200];
 static uint32_t s_crash_n;
 
 /* Where the owner was, kept over a reset (not over power loss): tells which screen froze. */
@@ -54,11 +54,16 @@ static const char *reason_text(esp_reset_reason_t r)
 static void read_core_dump(void)
 {
     if (esp_core_dump_image_check() != ESP_OK) return;
-    char why[64] = "";
+    char why[96] = "";
     esp_core_dump_summary_t *sum = calloc(1, sizeof(*sum));
     if (sum && esp_core_dump_get_summary(sum) == ESP_OK) {
         esp_core_dump_get_panic_reason(why, sizeof(why));
-        snprintf(s_crash, sizeof(s_crash), "%.15s: %.40s", sum->exc_task, why[0] ? why : "panic");
+        snprintf(s_crash, sizeof(s_crash), "%.15s: %.80s", sum->exc_task, why[0] ? why : "panic");
+        /* the calls that led there, for addr2line */
+        for (uint32_t i = 0; i < sum->exc_bt_info.depth && i < 5; i++) {
+            const size_t n = strlen(s_crash);
+            snprintf(s_crash + n, sizeof(s_crash) - n, " %08lx", (unsigned long)sum->exc_bt_info.bt[i]);
+        }
         ESP_LOGW(TAG, "last crash in %s, pc 0x%08lx: %s", sum->exc_task, (unsigned long)sum->exc_pc, why);
     }
     free(sum);

@@ -20,6 +20,8 @@ static lv_obj_t *s_alarm;
 static lv_obj_t *s_toast;
 static lv_timer_t *s_toast_timer;  /* deletes s_toast; owned together with it */
 static lv_obj_t *s_sub;           /* current sub screen, NULL if none */
+static lv_obj_t *s_closed;        /* closed sub screens not deleted yet, linked by their user data */
+static lv_timer_t *s_screens_timer;
 static ui_from_t s_sub_from;      /* where it came in from: it leaves the same way */
 static bool s_screen_on = true;
 static uint32_t s_last_activity;
@@ -495,6 +497,37 @@ void ui_go_home(void)
 }
 
 /* ---- sub screens -------------------------------------------------------------------------------- */
+static lv_screen_load_anim_t slide(ui_from_t from, bool in)
+{
+    if (from == UI_FROM_TOP) return in ? LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM : LV_SCREEN_LOAD_ANIM_MOVE_TOP;
+    if (from == UI_FROM_BOTTOM) return in ? LV_SCREEN_LOAD_ANIM_MOVE_TOP : LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM;
+    return in ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT;
+}
+
+/* LVGL ignores a load of the screen that is still active, even when another load is waiting to start: a sub
+ * screen closed in the same moment it was opened would come up after all. And it stops in an assert once the
+ * active screen is deleted. So the load is repeated until LVGL shows the right screen, and a closed screen is
+ * deleted only when LVGL has let go of it, however long a frame takes. */
+static void screens_cb(lv_timer_t *t)
+{
+    lv_obj_t *want = s_sub ? s_sub : s_main;
+    if (lv_screen_active() != want && lv_display_get_screen_loading(NULL) != want)
+        lv_screen_load_anim(want, slide(s_sub_from, s_sub != NULL), 220, 0, false);
+
+    lv_obj_t *keep = NULL;
+    for (lv_obj_t *o = s_closed, *next; o; o = next) {
+        next = lv_obj_get_user_data(o);
+        if (o == lv_screen_active() || o == lv_display_get_screen_prev(NULL) || o == lv_display_get_screen_loading(NULL)) {
+            lv_obj_set_user_data(o, keep);
+            keep = o;
+        } else {
+            lv_obj_delete(o);
+        }
+    }
+    s_closed = keep;
+    if (!s_closed) lv_timer_pause(t);
+}
+
 static void back_cb(lv_event_t *e)
 {
     (void)e;
@@ -551,10 +584,7 @@ lv_obj_t *ui_sub_screen_from(const char *title, lv_color_t accent, ui_from_t fro
     s_sub = scr;
     s_sub_from = from;
     bubble_hide();
-    const lv_screen_load_anim_t in = from == UI_FROM_TOP      ? LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM
-                                     : from == UI_FROM_BOTTOM ? LV_SCREEN_LOAD_ANIM_MOVE_TOP
-                                                              : LV_SCREEN_LOAD_ANIM_MOVE_LEFT;
-    lv_screen_load_anim(scr, in, 220, 0, false);
+    lv_screen_load_anim(scr, slide(from, true), 220, 0, false);
     return scr;
 }
 
@@ -566,11 +596,10 @@ void ui_close_sub_screen(void)
     lv_obj_t *old = s_sub;
     s_sub = NULL;
     hal_breadcrumb("home");
-    const lv_screen_load_anim_t out = s_sub_from == UI_FROM_TOP      ? LV_SCREEN_LOAD_ANIM_MOVE_TOP
-                                      : s_sub_from == UI_FROM_BOTTOM ? LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM
-                                                                     : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT;
-    lv_screen_load_anim(s_main, out, 220, 0, false);
-    lv_obj_delete_delayed(old, 260);
+    lv_screen_load_anim(s_main, slide(s_sub_from, false), 220, 0, false);
+    lv_obj_set_user_data(old, s_closed);
+    s_closed = old;
+    lv_timer_resume(s_screens_timer);
     ui_refresh();
 }
 
@@ -709,6 +738,8 @@ void ui_init(void)
     }
 
     lv_screen_load(s_main);
+    s_screens_timer = lv_timer_create(screens_cb, 20, NULL);
+    lv_timer_pause(s_screens_timer);
     ui_go_page(PAGE_HOME, false);
     ui_activity();
 }

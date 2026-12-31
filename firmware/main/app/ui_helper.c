@@ -23,7 +23,7 @@ static struct {
 
 static void sub_deleted_cb(lv_event_t *e)
 {
-    /* a closed screen is deleted 260 ms later: by then T may belong to the next tool already */
+    /* a closed screen is deleted after it has slid away: by then T may belong to the next tool already */
     if (lv_event_get_target(e) != T.scr) return;
     if (T.anim) lv_timer_delete(T.anim);
     memset(&T, 0, sizeof(T));
@@ -748,7 +748,7 @@ void helper_open_settings(void)
     lv_obj_t *info = ui_label(col, &font_edith_s, COL_MUTED, "");
     lv_obj_set_width(info, 300);
     lv_label_set_long_mode(info, LV_LABEL_LONG_MODE_WRAP);
-    char crash[160] = "";
+    char crash[260] = "";
     if (hal_crash_count())
         snprintf(crash, sizeof(crash), "\nКенет қайта қосылу: %u рет%s%s", (unsigned)hal_crash_count(),
                  hal_crash_info()[0] ? "\n" : "", hal_crash_info());

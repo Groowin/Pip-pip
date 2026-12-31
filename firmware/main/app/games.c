@@ -47,7 +47,7 @@ static struct {
 
 static void game_deleted_cb(lv_event_t *e)
 {
-    /* a closed screen is deleted 260 ms later: by then G may belong to the next game already */
+    /* a closed screen is deleted after it has slid away: by then G may belong to the next game already */
     if (lv_event_get_target(e) != G.scr) return;
     if (G.timer) lv_timer_delete(G.timer);
     memset(&G, 0, sizeof(G));

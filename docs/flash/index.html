@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Эдит 2.0.1: прошивка орнату</title>
+<title>Эдит 2.1.0: прошивка орнату</title>
 <meta name="description" content="Эдит роботын Waveshare ESP32-S3-Touch-AMOLED-1.75C құрылғысына браузерден орнату.">
 <meta name="theme-color" content="#84e4fb">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16'/%3E%3Crect x='7' y='10' width='7' height='11' rx='3' fill='%2384e4fb'/%3E%3Crect x='18' y='10' width='7' height='11' rx='3' fill='%2384e4fb'/%3E%3C/svg%3E">
@@ -126,7 +126,7 @@
 <body>
 <div class="top">
   <header class="wrap bar">
-    <span class="name">Эдит 2.0.1</span>
+    <span class="name">Эдит 2.1.0</span>
     <nav aria-label="Бет бөлімдері"><a href="#does">Не істейді</a><a href="#me">Баптау</a><a href="#help">Көмек</a></nav>
   </header>
   <div class="wrap hero">
@@ -171,7 +171,10 @@
         <button type="button" role="tab" id="t-pet" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/pet.png" data-text="Төрт карточка: қуат, көңіл, ұйқы, тазалық. Қайсысы азайса, соны түрт: Эдит қуатталады, ойнайды, ұйықтайды не тазарады.">Эдиттің күйі</button>
         <button type="button" role="tab" id="t-today" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/today.png" data-text="Келесі іс, ауа райы және үш күндік мақсат: қадам, су, фокус. Су ішсең, тамшыны бір рет түрт.">Бүгін</button>
         <button type="button" role="tab" id="t-notification" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/notification.png" data-text="Телефоныңа келген хабарлама экранға шығады. Мәтін құрылғының жадында ғана тұрады, еш жерге жіберілмейді.">Хабарлама</button>
-        <button type="button" role="tab" id="t-all_tools" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/all_tools.png" data-text="Таймер, оятқыш, секундомер, күнтізбе, фокус, шам, деңгей, жеребе, тыныс алу, ойындар. Әрқайсысының аты жазулы, іздеп қиналмайсың.">Құралдар</button>
+        <button type="button" role="tab" id="t-all_tools" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/all_tools.png" data-text="Дөңгелек мәзірде 19 құрал бар. Саусақты шетімен жүргіз: ортада аты мен не істейтіні жазылады. Ортасын түртсең, ашылады.">Құралдар</button>
+        <button type="button" role="tab" id="t-nav" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/nav.png" data-text="Телефондағы OsmAnd не Google Maps бағытын Эдит экранға шығарады: қай жаққа, неше метрден кейін, қай көшеге. Бұрылысқа жақындаған сайын сақина толады.">Жол</button>
+        <button type="button" role="tab" id="t-angle" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/angle.png" data-text="Эдитті қырынан қойсаң, бұрышты градуспен көрсетеді. Керек бұрышты таңда: дәл келгенде экран жасыл болады.">Бұрыш</button>
+        <button type="button" role="tab" id="t-reps" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/reps.png" data-text="Эдитті қолыңа ұстап жаттығу жаса: қайталауды өзі санайды. Мақсатқа жетсең, экран жасыл болып, қуанады.">Жаттығу</button>
         <button type="button" role="tab" id="t-voice" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/voice.png" data-text="«Эдит, сағат неше?», «Эдит, бес минутқа таймер». Интернетсіз естиді. Қазақша, орысша, ағылшынша.">Дауыс</button>
         <button type="button" role="tab" id="t-dock" aria-controls="view" aria-selected="false" tabindex="-1" data-img="../screens/dock.png" data-text="Зарядқа қойсаң, экран күңгірт сағатқа айналады. Онда аты-жөн де, хабарлама да көрінбейді.">Түнгі сағат</button>
     </div>
@@ -220,7 +223,7 @@
       <li>Эдитте «Құралдар», сосын «Баптау», «Телефон қосу» аш.</li>
       <li>Экрандағы QR-ды телефонмен сканерлеп, <a href="https://f-droid.org/packages/nodomain.freeyourgadget.gadgetbridge/">Gadgetbridge</a> орнат.</li>
       <li>Gadgetbridge-те «+» басып, «Bangle.js Edith» таңда.</li>
-      <li>Хабарламаларға рұқсат бер. Күнтізбе керек болса, «Sync calendar» қос.</li>
+      <li>Хабарламаларға рұқсат бер. Күнтізбе керек болса, «Sync calendar» қос. Жол көрсету керек болса, навигацияны жіберуді қос.</li>
     </ol>
   </div>
   <img src="../screens/pairing.png" width="360" height="360" loading="lazy" alt="«Телефон қосу» экраны: үш қадам және QR">
@@ -230,10 +233,10 @@
   <h2 id="h-help">Бірдеңе болмай жатса</h2>
   <div class="faq">
     <details><summary>Тізімде порт көрінбейді</summary><p>Басқа кабель байқап көр. Болмаса, BOOT батырмасын басып тұрып, кабельді қайта жалға да, батырманы жібер. Енді қайта орнат.</p></details>
-    <details><summary>Экранды қалай басқарамын</summary><p>Солға-оңға сырғытсаң, беттер ауысады. Төмен сырғытсаң, жылдам баптау. Жоғары сырғытсаң, барлық құрал. Артқа қайту үшін экранның үстіндегі атауды бас.</p></details>
+    <details><summary>Экранды қалай басқарамын</summary><p>Солға-оңға сырғытсаң, беттер ауысады. Төмен сырғытсаң, жылдам баптау. Жоғары сырғытсаң, дөңгелек мәзір: саусақты шетімен жүргізіп таңда, ортасын түртіп аш. Артқа қайту үшін экранның үстіндегі атауды бас.</p></details>
     <details><summary>Эдит қатып қалды не өзі қайта қосылды</summary><p>«Баптау» бетінің ең төменгі жағын аш. Онда соңғы ақаудың себебі жазылады. Сол мәтінді суретке түсіріп, <a href="https://github.com/Groowin/Pip-pip/issues">GitHub-қа</a> жаз.</p></details>
     <details><summary>iPhone-мен істей ме</summary><p>Хабарлама мен күнтізбе үшін әзірге Android керек. Сағат, таймер, дауыс және ойындар телефонсыз істейді.</p></details>
-    <details><summary>Файлды өзім жазғым келеді</summary><p><a href="edith-2.0.1-merged.bin">edith-2.0.1-merged.bin</a> файлын <code>0x0</code> адресіне жаз. Бұл тәсіл құрылғыдағы деректі өшіреді.</p></details>
+    <details><summary>Файлды өзім жазғым келеді</summary><p><a href="edith-2.1.0-merged.bin">edith-2.1.0-merged.bin</a> файлын <code>0x0</code> адресіне жаз. Бұл тәсіл құрылғыдағы деректі өшіреді.</p></details>
   </div>
 </div></section>
 </main>

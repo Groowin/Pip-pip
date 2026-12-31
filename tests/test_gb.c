@@ -106,7 +106,18 @@ static void test_types(void)
     /* nested values and unknown keys are skipped */
     CHECK(parse("GB({\"t\":\"notify\",\"x\":{\"a\":[1,2,{\"b\":null}]},\"id\":9,\"title\":\"T\"})") && ev.id == 9);
     CHECK(parse("GB({t:\"notify\",aVeryLongUnquotedKeyNameThatGoesOn:1,id:8})") && ev.id == 8);
-    CHECK(!parse("GB({\"t\":\"nav\",\"instr\":\"left\"})"));
+    /* navigation: what onSetNavigationInfo sends; without an instruction or an action the route ended */
+    CHECK(parse("GB({\"t\":\"nav\",\"instr\":\"\\u0410\\u0431\\u0430\\u0439\",\"distance\":\"650 m\",\"action\":\"left_slight\",\"eta\":\"08:39\"})"));
+    CHECK(ev.type == GB_NAV && ev.on && ev.nav == GB_NAV_LEFT_SLIGHT);
+    CHECK(!strcmp(ev.title, "Абай") && !strcmp(ev.sender, "650 m") && !strcmp(ev.src, "08:39"));
+    CHECK(parse("GB({\"t\":\"nav\",\"instr\":\"X\",\"distance\":\"\",\"action\":\"roundabout_straight\"})") &&
+          ev.nav == GB_NAV_ROUND_STRAIGHT);
+    CHECK(parse("GB({\"t\":\"nav\",\"instr\":\"X\",\"distance\":1234,\"action\":\"finish\"})"));
+    CHECK(ev.nav == GB_NAV_FINISH && !strcmp(ev.sender, "1.2 km") && !ev.src[0]);
+    CHECK(parse("GB({\"t\":\"nav\",\"distance\":80,\"action\":\"teleport\"})"));   /* unknown: straight on */
+    CHECK(ev.on && ev.nav == GB_NAV_CONTINUE && !strcmp(ev.sender, "80 m"));
+    CHECK(parse("GB({\"t\":\"nav\"})") && ev.type == GB_NAV && !ev.on);
+    CHECK(parse("GB({\"t\":\"nav\",\"distance\":\"\"})") && !ev.on);
     CHECK(!parse("GB({\"t\":\"vibrate\",\"n\":2})"));
     CHECK(!parse("GB({\"t\":"));
     CHECK(!parse("GB({\"t\":\"notify\",\"body\":\"unterminated"));

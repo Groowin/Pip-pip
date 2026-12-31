@@ -288,7 +288,7 @@ static void skip_value(rd_t *r, int depth)
 
 /* ===================================== GB({...}) ================================================= */
 typedef struct {
-    char t[32], cmd[16], state[16];
+    char t[32], cmd[24], state[16], eta[32];
     char src[32], title[96], subject[96], sender[64], tel[64], name[96], number[64], track[96], artist[64];
     char txt[64], loc[96], loc2[64];
     char body[GB_TEXT_MAX];
@@ -302,7 +302,7 @@ static const str_field_t STR_FIELDS[] = {
     SF("t", t), SF("cmd", cmd), SF("state", state), SF("src", src), SF("title", title), SF("subject", subject),
     SF("sender", sender), SF("tel", tel), SF("name", name), SF("number", number), SF("track", track),
     SF("artist", artist), SF("txt", txt), SF("loc", loc), SF("location", loc2), SF("body", body),
-    SF("description", body),
+    SF("description", body), SF("instr", title), SF("distance", number), SF("action", cmd), SF("eta", eta),
 };
 
 static int32_t kelvin_to_c(double k) { return (int32_t)lround(k - 273.15); }
@@ -311,6 +311,26 @@ static void copy_text(char *dst, size_t cap, const char *src)
 {
     snprintf(dst, cap, "%s", src);
     gb_utf8_cut(dst, cap - 1);
+}
+
+/* Usually a text with its unit; a bare number is metres. */
+static void fmt_distance(char *out, size_t n, double m)
+{
+    if (!(m >= 0 && m < 1e8)) out[0] = 0;
+    else if (m >= 1000) snprintf(out, n, "%.1f km", m / 1000);
+    else snprintf(out, n, "%d m", (int)m);
+}
+
+static gb_nav_t nav_action(const char *w)
+{
+    static const char *const NAV_WORDS[GB_NAV_COUNT] = {
+        "continue", "left", "left_slight", "left_sharp", "right", "right_slight", "right_sharp", "keep_left",
+        "keep_right", "uturn_left", "uturn_right", "offroute", "roundabout_right", "roundabout_left",
+        "roundabout_straight", "roundabout_uturn", "finish",
+    };
+    for (int i = 0; i < GB_NAV_COUNT; i++)
+        if (!strcmp(w, NAV_WORDS[i])) return (gb_nav_t)i;
+    return GB_NAV_CONTINUE;
 }
 
 static bool parse_gb(const char *json, gb_event_t *out)
@@ -361,6 +381,7 @@ static bool parse_gb(const char *json, gb_event_t *out)
             else if (!strcmp(key, "rain")) f.rain = num;
             else if (!strcmp(key, "code")) f.code = num;
             else if (!strcmp(key, "dur")) f.dur = num;
+            else if (!strcmp(key, "distance")) fmt_distance(f.number, sizeof(f.number), num);
             else if (!strcmp(key, "timestamp")) f.ts = num;
             else if (!strcmp(key, "durationInSeconds")) f.cal_dur = num;
             else if (!strcmp(key, "n")) f.n_bool = bl;
@@ -425,8 +446,15 @@ static bool parse_gb(const char *json, gb_event_t *out)
         out->type = GB_CALENDAR_DEL;
     } else if (!strcmp(f.t, "force_calendar_sync_start")) {
         out->type = GB_CAL_SYNC;
+    } else if (!strcmp(f.t, "nav")) {
+        out->type = GB_NAV;
+        out->on = f.title[0] || f.cmd[0];     /* neither: the route has ended */
+        out->nav = nav_action(f.cmd);
+        copy_text(out->title, sizeof(out->title), f.title);
+        copy_text(out->sender, sizeof(out->sender), f.number);
+        copy_text(out->src, sizeof(out->src), f.eta);
     } else {
-        return false;   /* nav, alarm, vibrate, http, ... are not used */
+        return false;   /* alarm, vibrate, http, ... are not used */
     }
     return true;
 }

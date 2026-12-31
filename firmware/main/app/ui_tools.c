@@ -8,6 +8,7 @@
 #include "hal.h"
 #include "icons.h"
 #include "ui.h"
+#include "ui_ring.h"
 
 #define FLASH_URL        "https://groowin.github.io/Pip-pip/flash/"
 #define GADGETBRIDGE_URL "https://f-droid.org/packages/nodomain.freeyourgadget.gadgetbridge/"
@@ -265,89 +266,9 @@ void ui_open_quick(void)
     Q.tick = lv_timer_create(q_tick_cb, 1000, NULL);
 }
 
-/* ===================================== ALL TOOLS ================================================== */
-/* A list with names, not a wall of icons: what a tool is called says what it does. The value on the
- * right shows what is set or running. */
-typedef struct {
-    const char *icon, *caption;
-    uint32_t color;
-    void (*open)(void);
-} app_item_t;
-
-static void ring_phone(void) { app_phone_ring(); }
-
-static const app_item_t APPS[] = {
-    { ICON_HOURGLASS, "Таймер", 0xFFA447, helper_open_timer },
-    { ICON_BELL, "Оятқыш", 0xFFD54A, helper_open_alarm },
-    { ICON_STOPWATCH, "Секундомер", 0x5EB0FF, helper_open_stopwatch },
-    { ICON_CALENDAR, "Күнтізбе", 0x3DDCB4, helper_open_calendar },
-    { ICON_BRAIN, "Фокус", 0xFF7286, helper_open_pomodoro },
-    { ICON_TINT, "Еске салу", 0x3DDCB4, helper_open_reminders },
-    { ICON_LIGHTBULB, "Шам", 0xFFD15C, helper_open_torch },
-    { ICON_MUSIC, "Музыка", 0xFF8CC0, phone_open_music },
-    { ICON_PHONE, "Телефонды табу", 0xA597FF, ring_phone },
-    { ICON_WIND, "Тыныс алу", 0x5EB0FF, helper_open_breath },
-    { ICON_GAMEPAD, "Ойындар", 0xFFD15C, helper_open_games },
-    { ICON_DICE, "Жеребе", 0xFFD54A, helper_open_toss },
-    { ICON_QUESTION, "Сиқырлы жауап", 0xA597FF, helper_open_magic },
-    { ICON_RULER, "Деңгей", 0x5EB0FF, helper_open_level },
-    { ICON_ID_CARD, "Визитка", 0xFFB454, helper_open_card },
-    { ICON_MIC, "Не айтуға болады", 0xA597FF, helper_open_voice_help },
-    { ICON_SETTINGS, "Баптау", 0xA4ADBB, helper_open_settings },
-};
-#define APP_COUNT ((int)(sizeof(APPS) / sizeof(APPS[0])))
-
-static void app_item_cb(lv_event_t *e)
-{
-    intptr_t i = (intptr_t)lv_event_get_user_data(e);
-    if (i >= 0 && i < APP_COUNT) APPS[i].open();
-}
-
-static void app_value(int i, char *b, size_t n)
-{
-    b[0] = 0;
-    const settings_t *s = &app()->set;
-    int left = -1;
-    if (APPS[i].open == helper_open_timer) left = app_timer_left();
-    else if (APPS[i].open == helper_open_pomodoro) left = app_pomo_left();
-    else if (APPS[i].open == helper_open_stopwatch && app()->sw.running)
-        left = (int)(sw_elapsed(&app()->sw, hal_millis()) / 1000);
-    else if (APPS[i].open == helper_open_alarm && s->alarm_on) snprintf(b, n, "%02d:%02d", s->alarm_h, s->alarm_m);
-    if (left >= 3600) snprintf(b, n, "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60);
-    else if (left >= 0) snprintf(b, n, "%02d:%02d", left / 60, left % 60);
-}
-
-/* Pulling the list down from its top closes it, the way it came. */
-static bool s_pull;
-static void apps_scroll_cb(lv_event_t *e)
-{
-    lv_obj_t *l = lv_event_get_target(e);
-    if (lv_event_get_code(e) == LV_EVENT_SCROLL) {
-        lv_indev_t *in = lv_indev_active();
-        if (in && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED && lv_obj_get_scroll_y(l) < -36) s_pull = true;
-    } else if (s_pull) {
-        s_pull = false;
-        ui_close_sub_screen();
-    }
-}
-
-void ui_open_apps(void)
-{
-    lv_obj_t *scr = ui_sub_screen_from("Құралдар", COL_TEXT, UI_FROM_BOTTOM);
-    lv_obj_t *l = ui_list(scr);
-    s_pull = false;
-    lv_obj_add_event_cb(l, apps_scroll_cb, LV_EVENT_SCROLL, NULL);
-    lv_obj_add_event_cb(l, apps_scroll_cb, LV_EVENT_SCROLL_THROW_BEGIN, NULL);
-    for (int i = 0; i < APP_COUNT; i++) {
-        char v[16];
-        app_value(i, v, sizeof(v));
-        ui_list_row(l, APPS[i].icon, lv_color_hex(APPS[i].color), APPS[i].caption, v, app_item_cb, (void *)(intptr_t)i);
-    }
-}
-
 /* ===================================== STOPWATCH ================================================== */
 static struct {
-    lv_obj_t *scr, *big, *cs, *go, *go_lbl, *lap_lbl, *list;
+    lv_obj_t *scr, *big, *cs, *go, *go_lbl, *lap_lbl, *list, *ring;
     lv_timer_t *tick;
     int shown_laps;
     int shown_mode;   /* 0 stopped at zero, 1 running, 2 paused */
@@ -374,7 +295,9 @@ static void sw_show(bool force)
     } else {
         lv_label_set_text(S.cs, "");
     }
-    lv_label_set_text(S.big, t);
+    ui_set_text(S.big, t);
+    const uint32_t sec = sw_elapsed(sw, now) / 1000;      /* the ring fills once a minute */
+    ui_ring_progress(S.ring, sec ? (int)((sec - 1) % 60 + 1) * 1000 / 60 : 0);
 
     const int mode = sw->running ? 1 : sw_elapsed(sw, now) ? 2 : 0;
     if (force || mode != S.shown_mode) {
@@ -430,6 +353,8 @@ void helper_open_stopwatch(void)
     S.scr = scr;
     lv_obj_add_event_cb(scr, sw_deleted_cb, LV_EVENT_DELETE, NULL);
 
+    ui_glow(scr, COL_ENERGY, 40, true);
+    S.ring = ui_ring(scr, COL_ENERGY);
     lv_obj_t *row = lv_obj_create(scr);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);

@@ -9,7 +9,7 @@ test_pet: test_pet.c $(CORE)/pet.c $(CORE)/pet.h
 test_motion: test_motion.c $(CORE)/motion.c $(CORE)/motion.h
 	$(CC) $(CFLAGS) -o $@ test_motion.c $(CORE)/motion.c -lm
 
-run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now
+run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now test_reps
 	./test_pet
 	./test_motion
 	./test_sfx
@@ -23,9 +23,10 @@ run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_v
 	./test_profile
 	./test_storeq
 	./test_now
+	./test_reps
 
 clean:
-	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now
+	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now test_reps
 
 .PHONY: all run clean
 
@@ -61,3 +62,6 @@ test_now: test_now.c $(CORE)/now.c $(CORE)/now.h
 
 test_storeq: test_storeq.c $(CORE)/storeq.c $(CORE)/storeq.h
 	$(CC) $(CFLAGS) -o $@ test_storeq.c $(CORE)/storeq.c
+
+test_reps: test_reps.c $(CORE)/reps.c $(CORE)/reps.h
+	$(CC) $(CFLAGS) -o $@ test_reps.c $(CORE)/reps.c -lm

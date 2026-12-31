@@ -15,8 +15,13 @@ extern "C" {
 #define GB_TEXT_MAX 512   /* UTF-8 bytes incl. NUL, cut on a code point boundary */
 
 typedef enum { GB_NONE = 0, GB_NOTIFY, GB_NOTIFY_DEL, GB_CALL, GB_MUSIC_INFO, GB_MUSIC_STATE,
-               GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME, GB_CAL_SYNC } gb_type_t;
+               GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME, GB_CAL_SYNC, GB_NAV } gb_type_t;
 typedef enum { GB_CALL_INCOMING, GB_CALL_OUTGOING, GB_CALL_START, GB_CALL_END, GB_CALL_OTHER } gb_call_t;
+/* The next turn, in the words Gadgetbridge uses for it (gb_proto.c, NAV_WORDS). */
+typedef enum { GB_NAV_CONTINUE = 0, GB_NAV_LEFT, GB_NAV_LEFT_SLIGHT, GB_NAV_LEFT_SHARP, GB_NAV_RIGHT,
+               GB_NAV_RIGHT_SLIGHT, GB_NAV_RIGHT_SHARP, GB_NAV_KEEP_LEFT, GB_NAV_KEEP_RIGHT, GB_NAV_UTURN_LEFT,
+               GB_NAV_UTURN_RIGHT, GB_NAV_OFFROUTE, GB_NAV_ROUND_RIGHT, GB_NAV_ROUND_LEFT, GB_NAV_ROUND_STRAIGHT,
+               GB_NAV_ROUND_UTURN, GB_NAV_FINISH, GB_NAV_COUNT } gb_nav_t;
 
 typedef struct {
     gb_type_t type;
@@ -24,9 +29,11 @@ typedef struct {
     char      src[32], title[96], sender[64], body[GB_TEXT_MAX];
     /* notify: title, sender, body; call: title = name, sender = number;
      * musicinfo: title = track, sender = artist; weather: title = place, body = description;
-     * calendar: title, body = description, sender = location */
+     * calendar: title, body = description, sender = location;
+     * nav: title = street or instruction, sender = distance to the turn, src = arrival time */
     gb_call_t call;
-    bool      playing, on;                 /* musicstate play / find n */
+    gb_nav_t  nav;
+    bool      playing, on;                 /* musicstate play / find n / nav: a route is being followed */
     int32_t   temp_c, hi_c, lo_c, hum, rain, code, dur_s;   /* weather (Kelvin - 273), music / event length */
     int64_t   ts;                          /* calendar timestamp, time: unix s */
     int32_t   tz_min;                      /* time: zone offset minutes */

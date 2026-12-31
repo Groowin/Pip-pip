@@ -34,6 +34,12 @@ void sim_advance_wall(int64_t s) { s_now += s; }
 void sim_set_now(int64_t epoch) { s_now = epoch; }
 void sim_set_battery(int pct, bool charging) { s_battery = pct; s_charging = charging; }
 void sim_set_net(hal_net_state_t st) { s_net = st; }
+static uint32_t s_reps;
+static bool s_reps_on;
+void sim_add_reps(uint32_t n) { if (s_reps_on) s_reps += n; }
+bool sim_reps_enabled(void) { return s_reps_on; }
+void hal_reps_enable(bool on) { s_reps_on = on; }
+uint32_t hal_reps_count(void) { return s_reps; }
 void sim_set_tilt(float x, float y) { s_tilt_x = x; s_tilt_y = y; }
 void sim_push_ai(const char *face, const char *text, const char *heard, const char *action)
 {

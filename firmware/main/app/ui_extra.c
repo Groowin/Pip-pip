@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Small everyday tools: torch, level, coin and dice, the list of things to say, and the first-run hints.
-#include <math.h>
+// Small everyday tools: torch, coin and dice, the list of things to say, and the first-run hints.
 #include <stdio.h>
 #include <string.h>
 
@@ -60,58 +59,6 @@ void helper_open_torch(void)
     lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -60);
     hal_set_brightness(100);
     X.tick = lv_timer_create(torch_tick, 1000, NULL);
-}
-
-/* ---- level ------------------------------------------------------------------------------------------ */
-#define LEVEL_R 130
-
-static void level_tick(lv_timer_t *t)
-{
-    (void)t;
-    float x, y;
-    hal_tilt(&x, &y);
-    float len = sqrtf(x * x + y * y);
-    if (len > 1) len = 1;
-    const float deg = asinf(len) * 57.29578f;
-    /* 30 degrees reaches the rim, so small angles are easy to see */
-    const float k = len > 0.001f ? fminf(deg / 30.0f, 1.0f) * LEVEL_R / len : 0;
-    lv_obj_align(X.a, LV_ALIGN_CENTER, (int32_t)(x * k), (int32_t)(y * k) + 20);
-    const bool flat = deg < 1.0f;
-    lv_obj_set_style_bg_color(X.a, flat ? COL_GOOD : COL_ENERGY, 0);
-    char b[24];
-    if (flat) snprintf(b, sizeof(b), "Түзу");
-    else snprintf(b, sizeof(b), "%d°", (int)(deg + 0.5f));
-    ui_set_text(X.b, b);
-    if (++X.n < 60 * 25) ui_activity();   /* a minute without the screen going off */
-}
-
-static void ring(lv_obj_t *scr, int32_t d)
-{
-    lv_obj_t *r = lv_obj_create(scr);
-    lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, d, d);
-    lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(r, 3, 0);
-    lv_obj_set_style_border_color(r, COL_PANEL2, 0);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_align(r, LV_ALIGN_CENTER, 0, 20);
-}
-
-void helper_open_level(void)
-{
-    lv_obj_t *scr = open_x("Деңгей", COL_ENERGY);
-    ring(scr, 2 * LEVEL_R + 60);
-    ring(scr, 76);
-    X.a = lv_obj_create(scr);
-    lv_obj_remove_style_all(X.a);
-    lv_obj_set_size(X.a, 60, 60);
-    lv_obj_set_style_radius(X.a, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_opa(X.a, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(X.a, LV_OBJ_FLAG_CLICKABLE);
-    X.b = ui_label(scr, &font_edith_l, COL_TEXT, "");
-    lv_obj_align(X.b, LV_ALIGN_BOTTOM_MID, 0, -8);
-    level_tick(NULL);
-    X.tick = lv_timer_create(level_tick, 40, NULL);
 }
 
 /* ---- coin and dice ----------------------------------------------------------------------------------- */

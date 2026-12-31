@@ -70,6 +70,11 @@ typedef struct {
     /* music */
     char     track[96], artist[64];
     bool     playing;
+    /* the route the phone is following (street names: shown only, like notifications) */
+    bool     nav_on;
+    gb_nav_t nav_action;
+    char     nav_street[96], nav_dist[32], nav_eta[16];
+    int64_t  nav_at;          /* last word from the map */
     /* call */
     bool     call_active;
     char     caller[96], number[64];

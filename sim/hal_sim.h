@@ -17,6 +17,8 @@ bool sim_wake_enabled(void);   /* what the app last passed to hal_wake_enable() 
  * enabled); false when it is not one of the phrases */
 bool sim_voice_say(const char *text);
 void sim_set_tilt(float x, float y);
+void sim_add_reps(uint32_t n);      /* repetitions the sensor saw; ignored while counting is off */
+bool sim_reps_enabled(void);
 void sim_push_ai(const char *face, const char *text, const char *heard, const char *action);
 int sim_brightness(void);
 bool sim_take_alarm_heard(void);  /* an audible alarm sound was played since the last call */

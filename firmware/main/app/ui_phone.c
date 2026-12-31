@@ -9,6 +9,7 @@
 #include "hal.h"
 #include "icons.h"
 #include "ui.h"
+#include "ui_ring.h"
 
 #define CARD_SHOW_MS   8000
 #define CARD_CPS       35        /* typing speed, characters per second */
@@ -192,9 +193,11 @@ void ui_phone_call(bool show)
     lv_obj_t *o = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, UI_W, UI_H);
-    lv_obj_set_style_bg_color(o, lv_color_hex(0x0C1A12), 0);
+    lv_obj_set_style_bg_color(o, COL_BG, 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    ui_glow(o, COL_GOOD, 80, true);
+    ui_ring_spin(ui_ring(o, COL_GOOD));
 
     lv_obj_t *i = ui_label(o, &font_edith_l, COL_GOOD, ICON_PHONE);
     lv_obj_align(i, LV_ALIGN_TOP_MID, 0, 70);
@@ -432,6 +435,7 @@ void phone_open_music(void)
     memset(&M, 0, sizeof(M));
     M.scr = scr;
     lv_obj_add_event_cb(scr, music_delete_cb, LV_EVENT_DELETE, NULL);
+    ui_glow(scr, COL_LOVE, 55, false);
     M.state = ui_label(scr, &font_edith_s, COL_BAD, "");
     lv_obj_align(M.state, LV_ALIGN_TOP_MID, 0, 80);
     M.track = ui_label(scr, &font_edith_l, COL_TEXT, "");

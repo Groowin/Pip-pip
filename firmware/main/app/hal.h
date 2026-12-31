@@ -39,6 +39,8 @@ bool hal_usb_power(void);
 
 /* ---- motion ---- */
 void hal_tilt(float *x, float *y);            /* -1..1 for tilt games */
+void hal_reps_enable(bool on);                /* count repetitions of an exercise (core/reps.h) */
+uint32_t hal_reps_count(void);                /* only grows: compare with an earlier value */
 
 /* ---- storage (small blobs in NVS) ---- */
 /* save copies the blob and returns; it is written in the background, and before a restart or power off */

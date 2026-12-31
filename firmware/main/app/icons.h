@@ -84,3 +84,5 @@
 #define ICON_BLUETOOTH      "\xEF\x8A\x93"   /* U+F293 */
 #define ICON_RULER          "\xEF\x95\x86"   /* U+F546 */
 #define ICON_MAGIC          "\xEF\x83\x90"   /* U+F0D0 */
+#define ICON_DUMBBELL       "\xEF\x91\x8B"   /* U+F44B */
+#define ICON_ROUTE          "\xEF\x84\xA4"   /* U+F124 */

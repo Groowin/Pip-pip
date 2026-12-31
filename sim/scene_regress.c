@@ -491,7 +491,7 @@ static void vertical_swipes(void)
     ui_close_sub_screen();
     sim_run(400);
     sim_swipe(233, 420, 233, 80);               /* up: all tools */
-    CHECK(sub_has("Секундомер") && sub_has("Күнтізбе") && sub_has("Визитка"));
+    CHECK(sub_has("Таймер"));
     sim_swipe(233, 150, 233, 440);              /* down: closes it */
     sim_run(300);
     CHECK(ui_sub_active() == NULL);
@@ -752,7 +752,8 @@ static void tools_open_and_switch(void)
 {
     void (*const open[])(void) = { helper_open_torch, helper_open_level, helper_open_toss, helper_open_voice_help,
                                    helper_open_games, helper_open_care, helper_open_reminders, helper_open_alarm,
-                                   helper_open_magic, helper_open_settings, helper_open_torch };
+                                   helper_open_magic, helper_open_settings, helper_open_reps, helper_open_nav,
+                                   helper_open_timer, helper_open_pomodoro, helper_open_breath, helper_open_torch };
     const int light = sim_brightness();
     for (size_t i = 0; i < sizeof(open) / sizeof(open[0]); i++) {
         open[i]();
@@ -763,6 +764,142 @@ static void tools_open_and_switch(void)
     ui_close_sub_screen();
     sim_run(500);
     CHECK(sim_brightness() == light && ui_sub_active() == NULL);
+}
+
+/* The dial: a slide along the rim chooses, a tap on the chosen icon or the middle opens it. */
+static void rim(int i, int n, int32_t r, int32_t *x, int32_t *y)
+{
+    *x = 233 + lv_trigo_sin((int16_t)(i * 360 / n)) * r / 32768;
+    *y = 233 - lv_trigo_cos((int16_t)(i * 360 / n)) * r / 32768;
+}
+
+static void dial_chooses_and_opens(void)
+{
+    enum { TOOLS = 19 };
+    int32_t x, y, x2, y2;
+    ui_open_apps();
+    sim_run(400);
+    rim(1, TOOLS, 191, &x, &y);
+    sim_touch(x, y, 60);
+    CHECK(sub_has("Айналымдарымен") && !sub_has("00:00"));      /* chosen, not opened yet */
+    sim_touch(x, y, 60);
+    sim_run(400);
+    CHECK(sub_has("00:00"));                                    /* the second tap opens the stopwatch */
+    ui_open_apps();
+    sim_run(400);
+    CHECK(sub_has("Секундомер"));                               /* it remembers the last tool */
+    rim(3, TOOLS, 191, &x, &y);
+    rim(5, TOOLS, 191, &x2, &y2);
+    sim_swipe(x, y, x2, y2);                                    /* a drag is neither a swipe nor a tap */
+    CHECK(sub_has("Фокус") && sub_has("25 минут, хабарсыз"));
+    sim_touch(233, 180, 60);
+    sim_run(400);
+    CHECK(sub_has("25:00"));
+    ui_close_sub_screen();
+    sim_run(400);
+    /* every place on the rim is one of the tools, and all of them open */
+    for (int i = 0; i < TOOLS; i++) {
+        ui_open_apps();
+        sim_run(300);
+        rim(i, TOOLS, 191, &x, &y);
+        lv_obj_t *dial = ui_sub_active();
+        sim_touch(x, y, 60);
+        sim_touch(233, 180, 60);
+        sim_run(200);
+        CHECK(ui_sub_active() != dial || i == 12);              /* 12 = ring the phone: no screen */
+        ui_go_home();
+        sim_run(300);
+    }
+}
+
+static void timer_set_on_the_rim(void)
+{
+    int32_t x, y, x2, y2;
+    app_timer_stop();
+    helper_open_timer();
+    sim_run(400);
+    rim(10, 60, 200, &x, &y);
+    rim(20, 60, 200, &x2, &y2);
+    sim_swipe(x, y, x2, y2);
+    /* the finger is sampled every 30 ms, so its last step may be missed */
+    CHECK((sub_has("20:00") || sub_has("19:00")) && ui_sub_active() != NULL && app_timer_left() == -1);
+    sim_touch(233, 233 + 82, 60);
+    CHECK(app_timer_left() >= 19 * 60 - 1 && app_timer_left() <= 20 * 60);
+    sim_swipe(x, y, x2, y2);                                    /* a running timer is not turned by mistake */
+    CHECK(app_timer_left() > 18 * 60);
+    app_timer_stop();
+    ui_close_sub_screen();
+    sim_run(400);
+}
+
+static void route_from_the_phone(void)
+{
+    ui_go_home();
+    sim_run(300);
+    CHECK(sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"Main St\",\"distance\":\"650 m\",\"action\":\"left\",\"eta\":\"08:39\"})"));
+    sim_run(500);
+    CHECK(ui_nav_open() && sub_has("650") && sub_has("Main St") && sub_has("08:39"));
+    ui_close_sub_screen();                                      /* closed by hand: it stays closed */
+    sim_run(400);
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"Main St\",\"distance\":\"600 m\",\"action\":\"left\"})");
+    sim_run(1300);
+    CHECK(!ui_nav_open() && app()->phone.nav_on);
+    sim_touch(233, 466 - 46 - 27, 60);                          /* the line at the bottom opens it again */
+    sim_run(400);
+    CHECK(ui_nav_open() && sub_has("600"));
+    sim_phone_push("GB({\"t\":\"nav\"})");
+    sim_run(400);
+    CHECK(!app()->phone.nav_on && !sub_has("600"));
+    ui_close_sub_screen();
+    sim_run(400);
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"X\",\"distance\":\"5 m\"})");
+    sim_run(300);
+    sim_advance_wall(11 * 60);                                  /* the map went quiet */
+    sim_run(1200);
+    CHECK(!app()->phone.nav_on);
+    ui_go_home();
+    sim_run(400);
+}
+
+static void focus_keeps_messages_quiet(void)
+{
+    ui_go_home();
+    app_pomo_start();
+    ui_screen_off();
+    sim_run(200);
+    const uint32_t v = app()->phone.notif_ver;
+    sim_phone_push("GB({\"t\":\"notify\",\"id\":901,\"src\":\"T\",\"title\":\"A\",\"body\":\"b\"})");
+    sim_run(400);
+    CHECK(app()->phone.notif_ver != v && !ui_screen_on());      /* in the list, and the screen stays dark */
+    sim_phone_push("GB({\"t\":\"call\",\"cmd\":\"incoming\",\"name\":\"A\",\"number\":\"1\"})");
+    sim_run(400);
+    CHECK(ui_phone_call_visible() && ui_screen_on());
+    sim_phone_push("GB({\"t\":\"call\",\"cmd\":\"end\"})");
+    sim_run(400);
+    app_pomo_stop();
+}
+
+static void repetitions_and_angle(void)
+{
+    helper_open_reps();
+    sim_run(400);
+    CHECK(sim_reps_enabled() && sub_has("0"));
+    app_motion(MOTION_SHAKE);                                   /* a brisk repetition is no reason to be dizzy */
+    CHECK(face_current(ui_face()) != PET_FACE_DIZZY);
+    sim_add_reps(12);
+    sim_run(300);
+    CHECK(sub_has("12") && sub_has("Керемет!"));
+    sim_touch(233, 233 + 76, 60);
+    CHECK(sub_has("2-сет") && sub_has("0"));
+    helper_open_level();                                        /* straight to another tool: the counter rests */
+    sim_set_tilt(0.5f, 0.866f);
+    sim_run(1500);
+    CHECK(!sim_reps_enabled() && sub_has("30°"));
+    sim_set_tilt(0, 0);
+    sim_run(1500);
+    CHECK(sub_has("Түзу"));
+    ui_close_sub_screen();
+    sim_run(400);
 }
 
 int scene_regress(void)
@@ -805,6 +942,11 @@ int scene_regress(void)
     water_is_logged_by_hand();
     night_clock();
     tools_open_and_switch();
+    dial_chooses_and_opens();
+    timer_set_on_the_rim();
+    route_from_the_phone();
+    focus_keeps_messages_quiet();
+    repetitions_and_angle();
     power_off_saves_and_cuts();
     printf("regress: %d failures\n", failures);
     return failures;
@@ -820,6 +962,7 @@ void scene_perf(void)
     sim_set_now(1765929600 + 9 * 3600);
     app_init();
     sim_run(800);
+    ui_tips_close();
     sim_advance_wall(200);
     sim_run(2000);
     ui_go_page(PAGE_PET, false);

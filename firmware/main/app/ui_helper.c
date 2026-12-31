@@ -8,6 +8,7 @@
 #include "icons.h"
 #include "lines.h"
 #include "ui.h"
+#include "ui_ring.h"
 
 /* Widgets of the sub screen that is open right now (cleared when it is deleted). */
 static struct {
@@ -17,6 +18,7 @@ static struct {
     int step;
     uint32_t phase_ms;
     int cycles;
+    int pick;                      /* timer: minutes chosen on the rim, 0 = not touched */
 } T;
 
 static void sub_deleted_cb(lv_event_t *e)
@@ -26,6 +28,8 @@ static void sub_deleted_cb(lv_event_t *e)
     if (T.anim) lv_timer_delete(T.anim);
     memset(&T, 0, sizeof(T));
 }
+
+static void fmt_mmss(char *buf, size_t n, int s);
 
 static lv_obj_t *open_tool(const char *title, lv_color_t col, int kind)
 {
@@ -38,22 +42,15 @@ static lv_obj_t *open_tool(const char *title, lv_color_t col, int kind)
     return scr;
 }
 
-static lv_obj_t *big_ring(lv_obj_t *scr, lv_color_t col)
+/* The time that is left: large while it fits, and a full ring that runs out. */
+static void show_left(int left, int total)
 {
-    lv_obj_t *a = lv_arc_create(scr);
-    lv_obj_set_size(a, 330, 330);
-    lv_obj_align(a, LV_ALIGN_CENTER, 0, 44);
-    lv_arc_set_rotation(a, 270);
-    lv_arc_set_bg_angles(a, 0, 360);
-    lv_arc_set_range(a, 0, 1000);
-    lv_arc_set_value(a, 0);
-    lv_obj_remove_style(a, NULL, LV_PART_KNOB);
-    lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_arc_width(a, 14, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(a, 14, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(a, COL_PANEL2, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(a, col, LV_PART_INDICATOR);
-    return a;
+    char buf[16];
+    fmt_mmss(buf, sizeof(buf), left);
+    const lv_font_t *f = left >= 3600 ? &font_edith_xl : &font_edith_clock;
+    if (lv_obj_get_style_text_font(T.big, 0) != f) lv_obj_set_style_text_font(T.big, f, 0);
+    ui_set_text(T.big, buf);
+    ui_ring_progress(T.ring, (int)((int64_t)left * 1000 / (total > 0 ? total : 1)));
 }
 
 static void fmt_mmss(char *buf, size_t n, int s)
@@ -93,21 +90,43 @@ static void timer_update(void)
     if (T.kind != 1) return;
     int left = app_timer_left();
     bool running = left >= 0;
-    char buf[16];
-    fmt_mmss(buf, sizeof(buf), running ? left : 0);
-    lv_label_set_text(T.big, buf);
-    uint32_t total = app()->timer_total_s ? app()->timer_total_s : 1;
-    lv_arc_set_value(T.ring, running ? (int32_t)(1000 - (uint32_t)left * 1000 / total) : 0);
+    if (running) show_left(left, (int)app()->timer_total_s);
+    else show_left(T.pick * 60, 3600);        /* an hour goes round the rim: a mark is a minute */
+    lv_obj_set_flag(T.btn, LV_OBJ_FLAG_HIDDEN, running || !T.pick);
     if (running) {
         lv_obj_add_flag(T.presets, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(T.controls, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(T.pause_lbl, app()->timer_paused_left ? ICON_PLAY : ICON_PAUSE);
         lv_label_set_text(T.sub, app()->timer_paused_left ? "тоқтатылды" : "қалды");
     } else {
-        lv_obj_remove_flag(T.presets, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_flag(T.presets, LV_OBJ_FLAG_HIDDEN, T.pick > 0);
         lv_obj_add_flag(T.controls, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(T.sub, "неше минут?");
+        lv_label_set_text(T.sub, "Шетін саусақпен айналдыр");
     }
+}
+
+static void timer_go_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!T.pick) return;
+    app_timer_start((uint32_t)T.pick * 60);
+    ui_react(PET_FACE_HAPPY, 1200, SFX_NONE);
+    timer_update();
+}
+
+static void timer_rim_cb(ring_touch_t what, float deg)
+{
+    if (T.kind != 1 || what == RING_RELEASE || app_timer_left() >= 0) return;
+    int m = (int)(deg / 6.0f + 0.5f) % 60;
+    if (what == RING_MOVE && T.pick) {
+        /* over the top the hand stops at the hour or at one minute instead of jumping */
+        if (T.pick > 45 && m < 15) m = 60;
+        else if (T.pick < 15 && m > 45) m = 1;
+    }
+    if (m == 0) m = 60;
+    if (m == T.pick) return;
+    T.pick = m;
+    timer_update();
 }
 
 static lv_obj_t *chip(lv_obj_t *parent, const char *txt, lv_color_t col, lv_event_cb_t cb, void *user)
@@ -119,16 +138,19 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *txt, lv_color_t col, lv_even
 void helper_open_timer(void)
 {
     lv_obj_t *scr = open_tool("Таймер", COL_FOOD, 1);
-    T.ring = big_ring(scr, COL_FOOD);
-    T.big = ui_label(scr, &font_edith_xl, COL_TEXT, "00:00");
-    lv_obj_align(T.big, LV_ALIGN_CENTER, 0, -34);
+    T.ring = ui_ring(scr, COL_FOOD);
+    lv_obj_move_to_index(T.ring, 0);      /* under the title: that stays the back button */
+    ui_glow(scr, COL_FOOD, 45, true);
+    ui_ring_on_touch(T.ring, 172, timer_rim_cb);
+    T.big = ui_label(scr, &font_edith_clock, COL_TEXT, "00:00");
+    lv_obj_align(T.big, LV_ALIGN_CENTER, 0, -72);
     T.sub = ui_label(scr, &font_edith_s, COL_MUTED, "");
-    lv_obj_align(T.sub, LV_ALIGN_CENTER, 0, 16);
+    lv_obj_align(T.sub, LV_ALIGN_CENTER, 0, -4);
 
     T.presets = lv_obj_create(scr);
     lv_obj_remove_style_all(T.presets);
     lv_obj_set_size(T.presets, 262, LV_SIZE_CONTENT);
-    lv_obj_align(T.presets, LV_ALIGN_CENTER, 0, 92);
+    lv_obj_align(T.presets, LV_ALIGN_CENTER, 0, 86);
     lv_obj_set_flex_flow(T.presets, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(T.presets, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(T.presets, 8, 0);
@@ -143,13 +165,15 @@ void helper_open_timer(void)
     T.controls = lv_obj_create(scr);
     lv_obj_remove_style_all(T.controls);
     lv_obj_set_size(T.controls, 220, 80);
-    lv_obj_align(T.controls, LV_ALIGN_CENTER, 0, 96);
+    lv_obj_align(T.controls, LV_ALIGN_CENTER, 0, 82);
     lv_obj_set_flex_flow(T.controls, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(T.controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(T.controls, 24, 0);
     lv_obj_t *pb = ui_round_btn(T.controls, 72, COL_FOOD, ICON_PAUSE, NULL, timer_pause_cb, NULL);
     T.pause_lbl = lv_obj_get_child(lv_obj_get_child(pb, 0), 0);
     ui_round_btn(T.controls, 72, COL_BAD, ICON_STOP, NULL, timer_stop_cb, NULL);
+    T.btn = ui_pill_btn(scr, 200, 64, COL_FOOD, ICON_PLAY "  Бастау", timer_go_cb, NULL);
+    lv_obj_align(T.btn, LV_ALIGN_CENTER, 0, 82);
     timer_update();
 }
 
@@ -172,15 +196,15 @@ static void pomo_toggle_cb(lv_event_t *e)
 static void pomo_update(void)
 {
     if (T.kind != 2) return;
-    int left = app_pomo_left();
-    char buf[16];
-    fmt_mmss(buf, sizeof(buf), left >= 0 ? left : 25 * 60);
-    lv_label_set_text(T.big, buf);
-    pomo_phase_t ph = app()->pomo;
-    int total = ph == POMO_BREAK ? 5 * 60 : 25 * 60;
-    lv_arc_set_value(T.ring, left >= 0 ? (int32_t)(1000 - left * 1000 / total) : 0);
-    lv_obj_set_style_arc_color(T.ring, ph == POMO_BREAK ? COL_GOOD : COL_HEALTH, LV_PART_INDICATOR);
-    lv_label_set_text_fmt(T.sub, "%s, бүгін %u рет", ph == POMO_WORK ? "Жұмыс" : ph == POMO_BREAK ? "Демалыс" : "25 + 5 минут",
+    const int left = app_pomo_left();
+    const pomo_phase_t ph = app()->pomo;
+    const int total = ph == POMO_BREAK ? 5 * 60 : 25 * 60;
+    ui_ring_color(T.ring, ph == POMO_BREAK ? COL_GOOD : COL_HEALTH);
+    show_left(left >= 0 ? left : total, total);
+    lv_label_set_text_fmt(T.sub, "%s\nбүгін %u рет",
+                          ph == POMO_WORK    ? ICON_BELL_SLASH " Хабарламалар үнсіз"
+                          : ph == POMO_BREAK ? "Демалыс"
+                                             : "25 минут жұмыс, 5 минут демалыс",
                           (unsigned)app()->today.pomodoros);
     lv_label_set_text(T.pause_lbl, ph == POMO_IDLE ? ICON_PLAY "  Бастау" : ICON_STOP "  Тоқтату");
 }
@@ -188,13 +212,15 @@ static void pomo_update(void)
 void helper_open_pomodoro(void)
 {
     lv_obj_t *scr = open_tool("Фокус", COL_HEALTH, 2);
-    T.ring = big_ring(scr, COL_HEALTH);
-    T.big = ui_label(scr, &font_edith_xl, COL_TEXT, "25:00");
-    lv_obj_align(T.big, LV_ALIGN_CENTER, 0, -10);
+    ui_glow(scr, COL_HEALTH, 55, true);
+    T.ring = ui_ring(scr, COL_HEALTH);
+    T.big = ui_label(scr, &font_edith_clock, COL_TEXT, "25:00");
+    lv_obj_align(T.big, LV_ALIGN_CENTER, 0, -58);
     T.sub = ui_label(scr, &font_edith_s, COL_MUTED, "");
-    lv_obj_align(T.sub, LV_ALIGN_CENTER, 0, 42);
-    lv_obj_t *b = ui_pill_btn(scr, 200, 60, COL_HEALTH, "", pomo_toggle_cb, NULL);
-    lv_obj_align(b, LV_ALIGN_CENTER, 0, 104);
+    lv_obj_set_style_text_align(T.sub, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(T.sub, LV_ALIGN_CENTER, 0, 28);
+    lv_obj_t *b = ui_pill_btn(scr, 200, 64, COL_HEALTH, "", pomo_toggle_cb, NULL);
+    lv_obj_align(b, LV_ALIGN_CENTER, 0, 108);
     T.pause_lbl = lv_obj_get_child(b, 0);
     pomo_update();
 }
@@ -414,6 +440,7 @@ static void breath_tick(lv_timer_t *t)
             lv_timer_delete(T.anim);
             T.anim = NULL;
             face_set_breath(T.face, -1);
+            ui_ring_progress(T.ring, 0);
             face_react(T.face, PET_FACE_LOVE, 4000);
             lv_label_set_text(T.big, line_pick(L_BREATH_DONE, hal_rand()));
             lv_label_set_text(T.sub, "");
@@ -431,6 +458,7 @@ static void breath_tick(lv_timer_t *t)
     float u = (float)T.phase_ms / BREATH_MS[T.step];
     float amount = T.step == 0 ? u : T.step == 1 ? 1.0f : 1.0f - u;
     face_set_breath(T.face, amount);
+    ui_ring_closeness(T.ring, (int)(amount * 1000));   /* the light rises with the breath */
     int left = (int)((BREATH_MS[T.step] - T.phase_ms + 999) / 1000);
     lv_label_set_text_fmt(T.sub, "%d с, %d/4 рет", left, T.cycles + 1);
 }
@@ -450,6 +478,8 @@ static void breath_start_cb(lv_event_t *e)
 void helper_open_breath(void)
 {
     lv_obj_t *scr = open_tool("Тыныс алу", COL_ENERGY, 3);
+    ui_glow(scr, COL_ENERGY, 45, true);
+    T.ring = ui_ring(scr, COL_ENERGY);
     T.face = face_create(scr, 230);
     lv_obj_align(T.face, LV_ALIGN_CENTER, 0, -26);
     face_look_t look;
@@ -463,7 +493,7 @@ void helper_open_breath(void)
     T.sub = ui_label(scr, &font_edith_s, COL_MUTED, "4 рет, 1 минут");
     lv_obj_align(T.sub, LV_ALIGN_BOTTOM_MID, 0, -86);
     T.btn = ui_pill_btn(scr, 176, 56, COL_ENERGY, ICON_PLAY "  Бастау", breath_start_cb, NULL);
-    lv_obj_align(T.btn, LV_ALIGN_BOTTOM_MID, 0, -24);
+    lv_obj_align(T.btn, LV_ALIGN_BOTTOM_MID, 0, -30);
 }
 
 /* ===================================== MAGIC BALL ================================================= */

@@ -21,6 +21,7 @@ typedef enum {
     NOW_FOCUS,
     NOW_TIMER,
     NOW_STOPWATCH,
+    NOW_NAV,
 } now_kind_t;
 
 typedef struct {
@@ -35,6 +36,7 @@ typedef struct {
     int  event_h, event_m;
     bool event_all_day;
     const char *event_title;
+    const char *nav_text;    /* the next turn while a route is followed, NULL = none */
     const char *need;        /* what Edith asks for ("Қуат керек"), NULL = nothing */
     int  unread;
     bool weather_ok;

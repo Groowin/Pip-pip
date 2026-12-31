@@ -103,6 +103,11 @@ void hal_tilt(float *x, float *y)
     *y = g_tilt_y;
 }
 
+extern volatile bool g_reps_on;
+extern volatile uint32_t g_reps;
+void hal_reps_enable(bool on) { g_reps_on = on; }
+uint32_t hal_reps_count(void) { return g_reps; }
+
 /* ---- background worker --------------------------------------------------------------------------- */
 /* The LVGL task never waits for flash or for the network: saves are copied (storeq.h) and written
  * here, and a finished recording is handed to the bridge here. */

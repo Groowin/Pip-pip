@@ -14,6 +14,7 @@
 #define AI_EVENT_GAP_S 20
 #define PHONE_STATUS_S (5 * 60)    /* battery report to the phone */
 #define PHONE_STEPS_S  (10 * 60)   /* step report to the phone */
+#define NAV_STALE_S    (10 * 60)   /* the map has been silent for this long: the route is over */
 #define FIND_BEEP_MS   2000
 
 static app_t s_app;
@@ -350,6 +351,7 @@ void app_motion(motion_event_t ev)
         app_alarm_dismiss();
         return;
     }
+    if (ui_reps_open()) return;   /* an exercise, not a cuddle or a shake */
     bool egg = pet_is_egg(&s_app.pet);
     switch (ev) {
     case MOTION_SHAKE:
@@ -1040,7 +1042,7 @@ void app_phone_event(const gb_event_t *e)
     case GB_NOTIFY: {
         const notif_t *n = notif_add(ph->notifs, e, hal_clock());
         ph->notif_ver++;
-        if (!n) break;
+        if (!n || s_app.pomo == POMO_WORK) break;   /* focus: it waits in the list, calls still ring */
         ui_wake_screen();
         if (!ph->call_active) {
             ui_react(PET_FACE_SURPRISED, 600, SFX_ALERT);
@@ -1070,6 +1072,21 @@ void app_phone_event(const gb_event_t *e)
         copy_text(ph->artist, sizeof(ph->artist), e->sender);
         break;
     case GB_MUSIC_STATE: ph->playing = e->playing; break;
+    case GB_NAV: {
+        const bool began = e->on && !ph->nav_on;
+        const bool turn = e->on && (began || e->nav != ph->nav_action || strcmp(e->title, ph->nav_street) != 0);
+        ph->nav_on = e->on;
+        ph->nav_at = hal_clock();
+        ph->nav_action = e->nav;
+        copy_text(ph->nav_street, sizeof(ph->nav_street), e->title);
+        copy_text(ph->nav_dist, sizeof(ph->nav_dist), e->sender);
+        copy_text(ph->nav_eta, sizeof(ph->nav_eta), e->src);
+        if (turn) ui_wake_screen();
+        if (began && !ph->call_active && !s_app.alarm_ringing) helper_open_nav();
+        ui_nav_changed();
+        ui_refresh();
+        break;
+    }
     case GB_WEATHER:
         ph->weather_ok = true;
         ph->weather_at = hal_clock();
@@ -1160,10 +1177,19 @@ static void phone_hello(void)
 }
 
 /* Connection changes and the periodic battery / step reports. */
+static void nav_end(void)
+{
+    s_app.phone.nav_on = false;
+    ui_nav_changed();
+    ui_refresh();
+}
+
 static void phone_link(int64_t now)
 {
     phone_t *ph = &s_app.phone;
     const hal_phone_state_t st = hal_phone_state();
+    /* a map closed without a word leaves an old turn behind */
+    if (ph->nav_on && (now - ph->nav_at > NAV_STALE_S || now < ph->nav_at)) nav_end();
     if (st != (hal_phone_state_t)ph->state) {
         if (st == HAL_PHONE_CONNECTED) {
             phone_hello();
@@ -1177,6 +1203,7 @@ static void phone_link(int64_t now)
                 ph->call_active = false;
                 ui_phone_call(false);
             }
+            if (ph->nav_on) nav_end();
             ui_toast(line_pick(L_PHONE_OFF, hal_rand()));
         }
         ph->state = (uint8_t)st;

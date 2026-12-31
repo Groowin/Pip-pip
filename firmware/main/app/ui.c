@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui.h"
+#include "ui_ring.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -23,6 +24,8 @@ static ui_from_t s_sub_from;      /* where it came in from: it leaves the same w
 static bool s_screen_on = true;
 static uint32_t s_last_activity;
 static lv_obj_t *g_face;
+static lv_obj_t *s_dot_row;
+static lv_obj_t *s_glow;          /* behind the pages */
 
 lv_obj_t *ui_face(void) { return g_face; }
 void ui_set_face(lv_obj_t *f) { g_face = f; }
@@ -391,6 +394,15 @@ void ui_set_talking(bool on)
 void page_home_set_listening(bool on);
 void page_home_set_thinking(bool on);
 
+void ui_home_light(lv_color_t color)
+{
+    static uint32_t shown = UINT32_MAX;
+    const uint32_t c = lv_color_to_u32(color);
+    if (c == shown || !s_glow) return;
+    shown = c;
+    ui_glow_set(s_glow, color, 45);
+}
+
 void ui_set_listening(bool on)
 {
     if (g_face) face_set_listening(g_face, on);
@@ -421,6 +433,8 @@ void ui_alarm_overlay(bool show, const char *title, const char *subtitle)
     lv_obj_set_style_bg_color(s_alarm, COL_BG, 0);
     lv_obj_set_style_bg_opa(s_alarm, LV_OPA_COVER, 0);
     lv_obj_add_flag(s_alarm, LV_OBJ_FLAG_CLICKABLE);
+    ui_glow(s_alarm, COL_COIN, 90, true);
+    ui_ring_spin(ui_ring(s_alarm, COL_COIN));
 
     struct tm tm;
     hal_local_time(&tm);
@@ -467,6 +481,11 @@ void ui_go_page(ui_page_t page, bool anim)
     if (page >= PAGE_COUNT) return;
     lv_tileview_set_tile(s_tv, s_tiles[page], anim ? LV_ANIM_ON : LV_ANIM_OFF);
     update_dots();
+}
+
+void ui_dots_show(bool on)
+{
+    if (s_dot_row) lv_obj_set_flag(s_dot_row, LV_OBJ_FLAG_HIDDEN, !on);
 }
 
 void ui_go_home(void)
@@ -582,11 +601,12 @@ void ui_tick_1s(void)
 {
     uint8_t off = app()->set.screen_off_s;
     bool busy = app()->alarm_ringing || app()->listening || app()->thinking || hal_audio_busy() ||
-                app()->phone.call_active || app()->phone.finding;
+                app()->phone.call_active || app()->phone.finding || (app()->phone.nav_on && ui_nav_open());
     if (off && s_screen_on && !busy && hal_millis() - s_last_activity > (uint32_t)off * 1000u) ui_idle();
     if (s_screen_on) {
         page_home_tick();
         helper_tick();
+        ui_dial_tick();
         return;
     }
     const bool dock = app()->set.dock_clock && hal_charging() && !s_want_dark;
@@ -636,6 +656,8 @@ void ui_init(void)
         s_tiles[i] = lv_tileview_add_tile(s_tv, (uint8_t)i, 0, dir);
         lv_obj_remove_flag(s_tiles[i], LV_OBJ_FLAG_SCROLLABLE);
     }
+    /* the light of the home page stays in place; the other pages slide over it */
+    s_glow = ui_glow(s_main, COL_ACCENT, 0, true);
     page_pet_create(s_tiles[PAGE_PET]);
     page_home_create(s_tiles[PAGE_HOME]);
     page_today_create(s_tiles[PAGE_TODAY]);
@@ -648,7 +670,8 @@ void ui_init(void)
     lv_obj_t *dots = lv_obj_create(s_main);
     lv_obj_remove_style_all(dots);
     lv_obj_set_size(dots, 120, 12);
-    lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -10);
+    lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -25);
+    s_dot_row = dots;
     lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(dots, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(dots, 6, 0);

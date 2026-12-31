@@ -9,6 +9,7 @@
 #include "icons.h"
 #include "now.h"
 #include "ui.h"
+#include "ui_ring.h"
 
 void ui_set_face(lv_obj_t *f);
 
@@ -27,10 +28,10 @@ static void set_hidden(lv_obj_t *o, bool hide)
 /* ===================================== HOME ======================================================= */
 #define FACE_Y 46
 static struct {
-    lv_obj_t *root, *clock, *date, *face, *mic, *spinner, *moon;
+    lv_obj_t *root, *clock, *date, *battery, *face, *mic, *ring, *moon;
     lv_obj_t *now, *now_icon, *now_text;
     now_kind_t kind;
-    bool now_hidden;
+    bool now_hidden, listening, thinking;
 } H;
 
 static void face_event_cb(lv_event_t *e)
@@ -57,6 +58,7 @@ static void now_cb(lv_event_t *e)
 {
     (void)e;
     switch (H.kind) {
+    case NOW_NAV: helper_open_nav(); break;
     case NOW_TIMER: helper_open_timer(); break;
     case NOW_FOCUS: helper_open_pomodoro(); break;
     case NOW_STOPWATCH: helper_open_stopwatch(); break;
@@ -72,15 +74,18 @@ static void now_cb(lv_event_t *e)
 void page_home_create(lv_obj_t *tile)
 {
     H.root = ui_page_root(tile);
-    lv_obj_set_style_bg_opa(H.root, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(H.root, COL_BG, 0);
+    lv_obj_set_style_bg_color(H.root, lv_color_hex(0x060A1A), 0);   /* seen at night only */
 
+    H.ring = ui_ring(H.root, COL_ACCENT);
     H.date = ui_label(H.root, &font_edith_s, COL_MUTED, "");
-    lv_obj_align(H.date, LV_ALIGN_TOP_MID, 0, 28);
+    lv_obj_align(H.date, LV_ALIGN_TOP_MID, 0, 38);
     H.clock = ui_label(H.root, &font_edith_clock, COL_TEXT, "--:--");
-    lv_obj_align(H.clock, LV_ALIGN_TOP_MID, 0, 62);
+    lv_obj_align(H.clock, LV_ALIGN_TOP_MID, 0, 68);
+    H.battery = ui_label(H.root, &font_edith_s, COL_MUTED, "");
+    lv_obj_set_style_text_align(H.battery, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(H.battery, LV_ALIGN_LEFT_MID, 38, 0);
     H.moon = ui_label(H.root, &font_edith_l, lv_color_hex(0xFFF2B3), ICON_MOON);
-    lv_obj_align(H.moon, LV_ALIGN_LEFT_MID, 34, 0);
+    lv_obj_align(H.moon, LV_ALIGN_LEFT_MID, 44, -42);
     lv_obj_add_flag(H.moon, LV_OBJ_FLAG_HIDDEN);
 
     H.face = face_create(H.root, 250);
@@ -113,18 +118,9 @@ void page_home_create(lv_obj_t *tile)
     lv_obj_set_height(H.now_text, lv_font_get_line_height(&font_edith_m));
     lv_obj_add_event_cb(H.now, now_cb, LV_EVENT_CLICKED, NULL);
 
-    H.spinner = lv_spinner_create(H.root);
-    lv_obj_set_size(H.spinner, 72, 72);
-    lv_obj_align(H.spinner, LV_ALIGN_RIGHT_MID, -4, 0);
-    lv_obj_set_style_arc_color(H.spinner, COL_AI, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_width(H.spinner, 5, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_width(H.spinner, 5, LV_PART_MAIN);
-    lv_obj_set_style_arc_opa(H.spinner, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_add_flag(H.spinner, LV_OBJ_FLAG_HIDDEN);
-
     /* hold to talk; only there while the AI can answer */
     H.mic = ui_round_btn(H.root, 60, COL_AI, ICON_MIC, NULL, NULL, NULL);
-    lv_obj_align(H.mic, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_align(H.mic, LV_ALIGN_RIGHT_MID, -32, 0);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_PRESS_LOST, NULL);
@@ -132,15 +128,30 @@ void page_home_create(lv_obj_t *tile)
     lv_obj_remove_flag(H.mic, LV_OBJ_FLAG_SCROLL_CHAIN);
 }
 
+static void ring_state(void)
+{
+    ui_dots_show(!H.listening);                 /* the voice begins where the dots are */
+    ui_ring_color(H.ring, H.listening || H.thinking ? COL_AI : face_tint(H.face));
+    if (H.listening) ui_ring_wave(H.ring, hal_mic_level);
+    else if (H.thinking) ui_ring_spin(H.ring);
+    else page_home_tick();
+}
+
 void page_home_set_listening(bool on)
 {
+    if (H.ring && on != H.listening) {
+        H.listening = on;
+        ring_state();
+    }
     if (H.mic) lv_obj_set_style_bg_color(H.mic, on ? COL_BAD : ui_tint(COL_AI), 0);
     if (H.mic) lv_obj_set_style_text_color(lv_obj_get_child(lv_obj_get_child(H.mic, 0), 0), on ? COL_TEXT : COL_AI, 0);
 }
 
 void page_home_set_thinking(bool on)
 {
-    if (H.spinner) set_hidden(H.spinner, !on);
+    if (!H.ring || on == H.thinking) return;
+    H.thinking = on;
+    ring_state();
 }
 
 void page_home_bubble(int32_t height)
@@ -180,6 +191,7 @@ static void now_refresh(void)
         [NOW_NEED] = { ICON_HEART, 0xFF7286 },      [NOW_BATTERY] = { ICON_BATTERY_1, 0xFF5563 },
         [NOW_FOCUS] = { ICON_BRAIN, 0xFF7286 },     [NOW_TIMER] = { ICON_HOURGLASS, 0xFFA447 },
         [NOW_STOPWATCH] = { ICON_STOPWATCH, 0x5EB0FF },
+        [NOW_NAV] = { ICON_ROUTE, 0x5EB0FF },
     };
     const phone_t *ph = &app()->phone;
     const int64_t now = hal_clock();
@@ -211,13 +223,46 @@ static void now_refresh(void)
         in.event_all_day = ev->all_day;
         in.event_title = ev->title;
     }
+    char road[140];
+    if (ph->nav_on) {
+        snprintf(road, sizeof(road), "%s%s%s", ph->nav_dist, ph->nav_dist[0] && ph->nav_street[0] ? ", " : "",
+                 ph->nav_street);
+        in.nav_text = road[0] ? road : "Жол";
+    }
     char text[96];
     H.kind = now_pick(&in, text, sizeof(text));
     if (strcmp(lv_label_get_text(H.now_icon), LOOK[H.kind].icon) != 0) {
         lv_label_set_text(H.now_icon, LOOK[H.kind].icon);
         lv_obj_set_style_text_color(H.now_icon, lv_color_hex(LOOK[H.kind].color), 0);
     }
-    ui_set_text(H.now_text, text);
+    /* the width comes from the text itself: the label would shorten it to the width it had before */
+    static char shown[sizeof(text)];
+    if (strcmp(shown, text) != 0) {
+        snprintf(shown, sizeof(shown), "%s", text);
+        lv_point_t size;
+        lv_text_get_size(&size, text, &font_edith_m, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_set_width(H.now_text, LV_MIN(size.x + 2, 236));
+        lv_label_set_text(H.now_text, text);
+    }
+}
+
+/* The rim shows one thing: Edith listening or thinking, else what is running, else the minute. */
+static void home_ring(int minute)
+{
+    if (H.listening || H.thinking) return;
+    const int left = app_timer_left(), focus = app_pomo_left();
+    if (left >= 0) {
+        const uint32_t total = app()->timer_total_s ? app()->timer_total_s : 1;
+        ui_ring_color(H.ring, COL_FOOD);
+        ui_ring_progress(H.ring, (int)((uint32_t)left * 1000 / total));
+    } else if (focus >= 0) {
+        const bool rest = app()->pomo == POMO_BREAK;
+        ui_ring_color(H.ring, rest ? COL_GOOD : COL_HEALTH);
+        ui_ring_progress(H.ring, focus * 1000 / (rest ? 5 * 60 : 25 * 60));
+    } else {
+        ui_ring_color(H.ring, face_tint(H.face));
+        ui_ring_mark(H.ring, minute);
+    }
 }
 
 void page_home_tick(void)
@@ -230,10 +275,13 @@ void page_home_tick(void)
     ui_set_text(H.clock, b);
     static const char *const WD[7] = { "жс", "дс", "сс", "ср", "бс", "жм", "сб" };
     const int bat = hal_battery_percent();
-    int n = snprintf(b, sizeof(b), "%s, %d %s", WD[tm.tm_wday], tm.tm_mday, MONTH_KK[tm.tm_mon]);
-    if (bat >= 0) snprintf(b + n, sizeof(b) - (size_t)n, "  %s%d%%", hal_charging() ? ICON_CHARGE " " : "", bat);
+    snprintf(b, sizeof(b), "%s, %d %s", WD[tm.tm_wday], tm.tm_mday, MONTH_KK[tm.tm_mon]);
     ui_set_text(H.date, b);
+    if (bat < 0) b[0] = 0;
+    else snprintf(b, sizeof(b), "%s%d%%", hal_charging() ? ICON_CHARGE "\n" : "", bat);
+    ui_set_text(H.battery, b);
     now_refresh();
+    home_ring(tm.tm_min);
 }
 
 void page_home_refresh(void)
@@ -241,7 +289,7 @@ void page_home_refresh(void)
     if (!H.root) return;
     const pet_t *p = &app()->pet;
     const bool night = p->asleep && p->lights_off;
-    lv_obj_set_style_bg_color(H.root, night ? lv_color_hex(0x060A1A) : COL_BG, 0);
+    lv_obj_set_style_bg_opa(H.root, night ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     set_hidden(H.moon, !night);
     set_hidden(H.now, H.now_hidden || pet_is_egg(p));
 
@@ -249,6 +297,7 @@ void page_home_refresh(void)
     face_look_from_pet(&look, p, hal_clock());
     look.lights_off = night;
     face_set_look(H.face, &look);
+    ui_home_light(face_tint(H.face));
 
     set_hidden(H.mic, !(app()->set.ai_on && hal_net_state() == HAL_NET_AI_READY));
     page_home_tick();

@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MIT
+// The next turn on the way, sent by the phone's map through Gadgetbridge: a big arrow, how far, which
+// street. The ring fills up as the turn comes closer. Nothing of it is stored or sent on.
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "app.h"
+#include "hal.h"
+#include "icons.h"
+#include "ui.h"
+#include "ui_ring.h"
+
+#define ARROW_W 170
+#define ARROW_H 140
+#define STROKE  20
+
+static struct {
+    lv_obj_t *scr, *ring, *arrow, *icon, *row, *dist, *unit, *street, *eta;
+    gb_nav_t action;
+    float farthest;           /* metres to this turn when it was announced */
+    char street_was[96];
+} N;
+
+bool ui_nav_open(void) { return N.scr != NULL; }
+
+static void deleted_cb(lv_event_t *e)
+{
+    if (lv_event_get_target(e) == N.scr) memset(&N, 0, sizeof(N));
+}
+
+/* Which way the arrow leaves, degrees clockwise from straight on. */
+static int way(gb_nav_t a)
+{
+    switch (a) {
+    case GB_NAV_LEFT: case GB_NAV_ROUND_LEFT: return -90;
+    case GB_NAV_LEFT_SLIGHT: return -45;
+    case GB_NAV_LEFT_SHARP: return -135;
+    case GB_NAV_RIGHT: case GB_NAV_ROUND_RIGHT: return 90;
+    case GB_NAV_RIGHT_SLIGHT: return 45;
+    case GB_NAV_RIGHT_SHARP: return 135;
+    case GB_NAV_KEEP_LEFT: return -28;
+    case GB_NAV_KEEP_RIGHT: return 28;
+    default: return 0;
+    }
+}
+
+typedef struct {
+    lv_layer_t *layer;
+    float x, y;
+    lv_color_t color;
+} pen_t;
+
+static void stroke(const pen_t *p, float x1, float y1, float x2, float y2)
+{
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color = p->color;
+    d.width = STROKE;
+    d.round_start = d.round_end = 1;
+    d.p1.x = (lv_value_precise_t)(p->x + x1);
+    d.p1.y = (lv_value_precise_t)(p->y + y1);
+    d.p2.x = (lv_value_precise_t)(p->x + x2);
+    d.p2.y = (lv_value_precise_t)(p->y + y2);
+    lv_draw_line(p->layer, &d);
+}
+
+static void bow(const pen_t *p, float x, float y, int r, int a1, int a2)
+{
+    lv_draw_arc_dsc_t d;
+    lv_draw_arc_dsc_init(&d);
+    d.color = p->color;
+    d.width = STROKE;
+    d.center.x = (int32_t)(p->x + x);
+    d.center.y = (int32_t)(p->y + y);
+    d.radius = (uint16_t)(r + STROKE / 2);
+    d.start_angle = a1;
+    d.end_angle = a2;
+    lv_draw_arc(p->layer, &d);
+}
+
+/* From (x, y) `len` px along `deg` (0 = up), with a head at the end. */
+static void arrow_out(const pen_t *p, float x, float y, float deg, float len)
+{
+    const float a = deg * 0.0174533f, ex = x + sinf(a) * len, ey = y - cosf(a) * len;
+    stroke(p, x, y, ex, ey);
+    for (int s = -1; s <= 1; s += 2) {
+        const float h = a + (float)s * 2.36f;      /* 135 degrees back */
+        stroke(p, ex, ey, ex + sinf(h) * 34, ey - cosf(h) * 34);
+    }
+}
+
+static void arrow_cb(lv_event_t *e)
+{
+    lv_area_t c;
+    lv_obj_get_coords(lv_event_get_target(e), &c);
+    pen_t p = { lv_event_get_layer(e), (float)(c.x1 + ARROW_W / 2), (float)c.y1, COL_TEXT };
+    const int deg = way(N.action);
+    switch (N.action) {
+    case GB_NAV_FINISH:
+    case GB_NAV_OFFROUTE: return;                 /* an icon instead */
+    case GB_NAV_ROUND_UTURN:                      /* all the way round is a turn back, too */
+    case GB_NAV_UTURN_LEFT:
+    case GB_NAV_UTURN_RIGHT: {
+        const float s = N.action == GB_NAV_UTURN_RIGHT ? 1 : -1;
+        stroke(&p, -s * 32, 128, -s * 32, 44);
+        bow(&p, 0, 44, 32, 180, 360);
+        arrow_out(&p, s * 32, 44, 180, 62);
+        return;
+    }
+    case GB_NAV_ROUND_LEFT:
+    case GB_NAV_ROUND_RIGHT:
+    case GB_NAV_ROUND_STRAIGHT: {
+        const float a = (float)deg * 0.0174533f;
+        p.color = COL_MUTED;                      /* the roundabout itself */
+        bow(&p, 0, 76, 28, 0, 360);
+        p.color = COL_TEXT;
+        stroke(&p, 0, 128, 0, 106);
+        arrow_out(&p, sinf(a) * 30, 76 - cosf(a) * 30, (float)deg, 36);
+        return;
+    }
+    default: break;
+    }
+    if (abs(deg) > 90) {                          /* back and to the side: the way out needs room */
+        const float s = deg < 0 ? 1 : -1;
+        stroke(&p, s * 38, 128, s * 38, 26);
+        arrow_out(&p, s * 38, 26, (float)deg, 92);
+        return;
+    }
+    if (deg == 0) {
+        arrow_out(&p, 0, 128, 0, 114);
+        return;
+    }
+    const float my = abs(deg) == 90 ? 48 : 72;
+    stroke(&p, 0, 128, 0, my);
+    arrow_out(&p, 0, my, (float)deg, 62);
+}
+
+/* "1,2 km" -> 1200; 0 when there is no number. */
+static float metres(const char *d)
+{
+    float v = 0, unit = 1;
+    bool frac = false;
+    const char *s = d;
+    for (; *s && (strchr("0123456789., ", *s) != NULL); s++) {
+        if (*s == '.' || *s == ',') frac = true;
+        else if (*s != ' ') {
+            v = v * 10 + (float)(*s - '0');
+            if (frac) unit *= 10;
+        }
+    }
+    const bool km = strstr(s, "km") || strstr(s, "км");
+    return v / unit * (km ? 1000 : 1);
+}
+
+void ui_nav_changed(void)
+{
+    if (!N.scr) return;
+    const phone_t *ph = &app()->phone;
+    const bool on = ph->nav_on;
+    const gb_nav_t act = on ? ph->nav_action : GB_NAV_CONTINUE;
+    const bool pic = on && (act == GB_NAV_FINISH || act == GB_NAV_OFFROUTE);
+    if (act != N.action) {
+        N.action = act;
+        lv_obj_invalidate(N.arrow);
+    }
+    lv_obj_set_flag(N.arrow, LV_OBJ_FLAG_HIDDEN, !on || pic);
+    lv_obj_set_flag(N.icon, LV_OBJ_FLAG_HIDDEN, on && !pic);
+    lv_obj_set_flag(N.row, LV_OBJ_FLAG_HIDDEN, !on);
+    ui_set_text(N.icon, !on ? ICON_ROUTE : act == GB_NAV_FINISH ? ICON_FLAG : ICON_QUESTION);
+    if (!on) {
+        ui_set_text(N.street, "Телефондағы картада\nбағыт таңда. Бұрылысты\nмен көрсетемін.");
+        ui_set_text(N.eta, "");
+        ui_set_text(N.dist, "");
+        ui_ring_progress(N.ring, 0);
+        return;
+    }
+    /* the number large, its unit small */
+    const size_t k = strspn(ph->nav_dist, "0123456789.,");
+    char num[16];
+    snprintf(num, sizeof(num), "%.*s", (int)LV_MIN(k, sizeof(num) - 1), ph->nav_dist);
+    ui_set_text(N.dist, num);
+    const char *u = ph->nav_dist + k;
+    while (*u == ' ') u++;
+    ui_set_text(N.unit, u);
+    const char *street = ph->nav_street[0] ? ph->nav_street : act == GB_NAV_FINISH ? "Жеттің!" : "";
+    ui_set_text(N.street, act == GB_NAV_OFFROUTE ? "Жолдан шықтың" : street);
+    char b[48] = "";
+    if (ph->nav_eta[0]) snprintf(b, sizeof(b), ICON_CLOCK "  %s", ph->nav_eta);
+    ui_set_text(N.eta, b);
+
+    const float m = metres(ph->nav_dist);
+    if (strcmp(N.street_was, ph->nav_street) != 0 || m > N.farthest) {
+        snprintf(N.street_was, sizeof(N.street_was), "%s", ph->nav_street);
+        N.farthest = m;
+    }
+    ui_ring_progress(N.ring, N.farthest > 0 ? (int)(1000 - m * 1000 / N.farthest) : 0);
+}
+
+void helper_open_nav(void)
+{
+    lv_obj_t *scr = ui_sub_screen("Жол", COL_ENERGY);
+    memset(&N, 0, sizeof(N));
+    N.scr = scr;
+    lv_obj_add_event_cb(scr, deleted_cb, LV_EVENT_DELETE, NULL);
+    ui_glow(scr, COL_ENERGY, 50, true);
+    N.ring = ui_ring(scr, COL_ENERGY);
+
+    N.arrow = lv_obj_create(scr);
+    lv_obj_remove_style_all(N.arrow);
+    lv_obj_set_size(N.arrow, ARROW_W, ARROW_H);
+    lv_obj_align(N.arrow, LV_ALIGN_TOP_MID, 0, 88);
+    lv_obj_remove_flag(N.arrow, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(N.arrow, arrow_cb, LV_EVENT_DRAW_MAIN, NULL);
+    N.icon = ui_label(scr, &font_edith_icon, COL_ENERGY, "");
+    lv_obj_align(N.icon, LV_ALIGN_TOP_MID, 0, 120);
+
+    N.row = lv_obj_create(scr);
+    lv_obj_remove_style_all(N.row);
+    lv_obj_set_size(N.row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(N.row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(N.row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(N.row, 8, 0);
+    lv_obj_align(N.row, LV_ALIGN_TOP_MID, 0, 230);
+    lv_obj_remove_flag(N.row, LV_OBJ_FLAG_CLICKABLE);
+    N.dist = ui_label(N.row, &font_edith_xl, COL_TEXT, "");
+    N.unit = ui_label(N.row, &font_edith_l, COL_ENERGY, "");
+    lv_obj_set_style_pad_bottom(N.unit, 10, 0);
+
+    N.street = ui_label(scr, &font_edith_m, COL_TEXT, "");
+    lv_obj_set_width(N.street, 330);
+    lv_obj_set_style_max_height(N.street, 3 * lv_font_get_line_height(&font_edith_m), 0);
+    lv_label_set_long_mode(N.street, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_align(N.street, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(N.street, LV_ALIGN_TOP_MID, 0, 314);
+    N.eta = ui_label(scr, &font_edith_s, COL_MUTED, "");
+    lv_obj_align(N.eta, LV_ALIGN_BOTTOM_MID, 0, -40);
+    N.action = GB_NAV_COUNT;
+    ui_nav_changed();
+}

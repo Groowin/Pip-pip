@@ -53,6 +53,9 @@ int main(void)
     in.timer_paused = true; in.timer_left = 5;
     IS(NOW_TIMER, "00:05 кідірді");
 
+    in.nav_text = "650 m, Абай даңғылы";      /* on the road nothing matters more */
+    IS(NOW_NAV, "650 m, Абай даңғылы");
+
     char b[16];
     now_fmt_count(b, sizeof(b), 0); CHECK(!strcmp(b, "0"));
     now_fmt_count(b, sizeof(b), 999); CHECK(!strcmp(b, "999"));

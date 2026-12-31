@@ -97,6 +97,7 @@ void scene_app(void)
     ui_close_sub_screen();
     sim_run(400);
 
+    app_timer_stop();
     helper_open_pomodoro();
     app_pomo_start();
     sim_advance_wall(9 * 60 + 12);
@@ -371,4 +372,73 @@ void scene_app(void)
     ui_idle();
     sim_run(1200);
     sim_shot("app_48_dock");
+
+    /* 2.1.0: the dial, the timer set on the rim, angle, repetitions, the way */
+    sim_set_battery(76, false);
+    ui_wake_screen();
+    sim_run(6000);
+    ui_open_apps();
+    sim_run(400);
+    sim_swipe(233 + 100, 233 - 160, 233 + 170, 233 + 80);
+    sim_shot("app_49_dial_body");
+    sim_touch(233 - 60, 233 + 181, 60);
+    sim_shot("app_50_dial_phone");
+    ui_close_sub_screen();
+    sim_run(400);
+    helper_open_timer();
+    sim_run(400);
+    sim_swipe(233 + 150, 233 - 120, 233 + 190, 233 + 40);
+    sim_shot("app_51_timer_rim");
+    helper_open_level();
+    sim_set_tilt(0.52f, 0.80f);
+    sim_run(1200);
+    sim_shot("app_52_angle");
+    sim_touch(233, 233 + 138, 60);
+    sim_touch(233, 233 + 138, 60);
+    sim_set_tilt(0.5f, 0.866f);
+    sim_run(1200);
+    sim_shot("app_53_angle_exact");
+    helper_open_reps();
+    sim_run(400);
+    sim_add_reps(8);
+    sim_run(300);
+    sim_shot("app_54_reps");
+    sim_add_reps(4);
+    sim_run(300);
+    sim_shot("app_55_reps_done");
+    ui_close_sub_screen();
+    sim_run(400);
+    helper_open_nav();
+    sim_run(400);
+    sim_shot("app_56_nav_none");
+    ui_close_sub_screen();
+    sim_run(400);
+    static const struct { const char *action, *dist, *shot; } WAY[] = {
+        { "right", "650 m", "app_57_nav_right" },          { "left_slight", "1,2 km", "app_58_nav_slight" },
+        { "roundabout_left", "80 m", "app_59_nav_round" }, { "uturn_left", "40 m", "app_60_nav_uturn" },
+        { "continue", "3.4 km", "app_61_nav_on" },         { "finish", "20 m", "app_62_nav_finish" },
+        { "left_sharp", "200 m", "app_63_nav_sharp" },     { "roundabout_straight", "90 m", "app_64_nav_round_s" },
+    };
+    for (size_t i = 0; i < sizeof(WAY) / sizeof(WAY[0]); i++) {
+        char l[300];
+        /* Abai dangyly */
+        snprintf(l, sizeof(l), "GB({\"t\":\"nav\",\"instr\":\"\\u0410\\u0431\\u0430\\u0439 \\u0434\\u0430\\u04a3\\u0493\\u044b"
+                 "\\u043b\\u044b\",\"distance\":\"%s\",\"action\":\"%s\",\"eta\":\"08:39\"})", WAY[i].dist, WAY[i].action);
+        sim_phone_push(l);
+        sim_run(500);
+        if (i == 0) {
+            sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"\\u0410\\u0431\\u0430\\u0439 \\u0434\\u0430\\u04a3\\u0493\\u044b"
+                           "\\u043b\\u044b\",\"distance\":\"250 m\",\"action\":\"right\",\"eta\":\"08:39\"})");
+            sim_run(500);
+        }
+        sim_shot(WAY[i].shot);
+    }
+    ui_go_home();
+    sim_run(1200);
+    sim_shot("app_65_home_nav");
+    sim_phone_push("GB({\"t\":\"nav\"})");
+    app_timer_start(600);
+    sim_advance_wall(200);
+    sim_run(1200);
+    sim_shot("app_66_home_timer");
 }

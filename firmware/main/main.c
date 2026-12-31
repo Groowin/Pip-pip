@@ -12,6 +12,7 @@
 #include <sys/time.h>
 
 #include "app.h"
+#include "reps.h"
 #include "ble_gb.h"
 #include "board.h"
 #include "bsp/esp-bsp.h"
@@ -38,6 +39,8 @@ typedef struct {
 } board_ev_t;
 
 volatile float g_tilt_x, g_tilt_y;
+volatile bool g_reps_on;        /* set by the UI, read by the sensor task */
+volatile uint32_t g_reps;
 static QueueHandle_t s_events;
 
 static void post(ev_kind_t kind, uint32_t value)
@@ -50,6 +53,8 @@ static void post(ev_kind_t kind, uint32_t value)
 static void sensor_task(void *arg)
 {
     static motion_t motion;
+    static reps_t reps;
+    bool reps_was_on = false;
     motion_init(&motion);
     const bool imu_ok = imu_init() == ESP_OK;
     uint32_t boot_down_at = 0;
@@ -72,6 +77,10 @@ static void sensor_task(void *arg)
                 motion_tilt(&motion, &tx, &ty);
                 g_tilt_x = tx;
                 g_tilt_y = ty;
+                const bool on = g_reps_on;
+                if (on && !reps_was_on) reps_init(&reps);
+                if (on && reps_feed(&reps, s.ax, s.ay, s.az, now)) g_reps = g_reps + 1;
+                reps_was_on = on;
             }
         }
 

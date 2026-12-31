@@ -38,6 +38,10 @@ static void trim_utf8(char *s)
 static now_kind_t pick(const now_in_t *in, char *text, size_t n)
 {
     char t[24];
+    if (in->nav_text) {
+        snprintf(text, n, "%s", in->nav_text);
+        return NOW_NAV;
+    }
     if (in->timer_left >= 0) {
         fmt_time(t, sizeof(t), in->timer_left);
         snprintf(text, n, "%s%s", t, in->timer_paused ? " кідірді" : "");

@@ -20,6 +20,7 @@ LV_FONT_DECLARE(font_edith_m)
 LV_FONT_DECLARE(font_edith_l)
 LV_FONT_DECLARE(font_edith_xl)
 LV_FONT_DECLARE(font_edith_clock)
+LV_FONT_DECLARE(font_edith_icon)   /* 64 px, the icons of the dial only */
 
 #define UI_W 466
 #define UI_H 466
@@ -68,12 +69,14 @@ bool ui_screen_on(void);
 bool ui_touching(void);    /* a finger is on the screen, or was in the last 0.7 s (a swipe settling) */
 void ui_go_page(ui_page_t page, bool anim);
 void ui_go_home(void);
+void ui_dots_show(bool on);
 
 void ui_alarm_overlay(bool show, const char *title, const char *subtitle);
 void ui_set_listening(bool on);
 void ui_set_thinking(bool on);
 void ui_set_talking(bool on);
 lv_obj_t *ui_face(void);
+void ui_home_light(lv_color_t color);             /* glow on the rim of the home page: Edith's colour */
 
 /* Shared widget helpers for the pages. */
 lv_obj_t *ui_page_root(lv_obj_t *parent);                       /* full round page container */
@@ -119,17 +122,29 @@ void helper_open_breath(void);
 void helper_open_magic(void);
 void helper_open_settings(void);
 
-/* ui_extra.c: torch, level, coin and dice, what to say, first-run hints. */
+/* ui_dial.c: every tool on a dial. */
+void ui_open_apps(void);
+void ui_dial_tick(void);                         /* once a second: the running tool's time */
+
+/* ui_move.c: tools that feel how Edith is held. */
+void helper_open_level(void);                    /* lying: a level; standing: the angle */
+void helper_open_reps(void);
+bool ui_reps_open(void);                         /* the movement is an exercise, not a cuddle or a shake */
+
+/* ui_nav.c: the next turn, from the phone's map. */
+void helper_open_nav(void);
+bool ui_nav_open(void);
+void ui_nav_changed(void);
+
+/* ui_extra.c: torch, coin and dice, what to say, first-run hints. */
 void helper_open_torch(void);
-void helper_open_level(void);
 void helper_open_toss(void);
 void helper_open_voice_help(void);
 void ui_tips_open(void);
 void ui_tips_close(void);
 
-/* ui_tools.c: quick panel, all tools, stopwatch, calendar, owner card, power. */
+/* ui_tools.c: quick panel, stopwatch, calendar, owner card, power. */
 void ui_open_quick(void);
-void ui_open_apps(void);
 void helper_open_stopwatch(void);
 void helper_open_calendar(void);
 void helper_open_card(void);

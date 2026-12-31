@@ -784,6 +784,12 @@ void face_set_listening(lv_obj_t *obj, bool on)
     }
 }
 
+lv_color_t face_tint(lv_obj_t *obj)
+{
+    const face_t *f = lv_obj_get_user_data(obj);
+    return f ? eye_color(f, PET_FACE_IDLE) : lv_color_white();
+}
+
 void face_set_mic_level(lv_obj_t *obj, float level)
 {
     face_t *f = lv_obj_get_user_data(obj);

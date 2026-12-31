@@ -959,6 +959,59 @@ static void a_need_leaves_the_game_open(void)
     sim_run(600);
 }
 
+/* A question answered by the Edith app on the phone, without any Wi-Fi. */
+static void phone_answers(void)
+{
+    sim_set_net(HAL_NET_OFF);
+    app()->set.ai_on = true;
+    sim_phone_set_state(HAL_PHONE_WAITING);
+    sim_run(300);
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_run(300);
+    CHECK(!app_ai_ready());
+    app_listen_start();
+    CHECK(!app()->listening);
+
+    CHECK(sim_phone_push("GB({\"t\":\"edith\",\"ai\":true})"));
+    sim_run(300);
+    CHECK(app_ai_ready());
+    sim_phone_log_clear();
+    app_listen_start();
+    CHECK(app()->listening && strstr(sim_phone_log(), "\"n\":\"start\""));
+    sim_run(1000);
+    app_listen_stop();
+    CHECK(app()->thinking && strstr(sim_phone_log(), "\"n\":\"end\"") && strstr(sim_phone_log(), "\"st\":{\"name\""));
+    sim_run(500);
+    CHECK(sim_phone_push("GB({\"t\":\"ai\",\"face\":\"happy\",\"heard\":\"5 минут\",\"line\":\"Жарайды!\",\"action\":\"timer:300\",\"ok\":true})"));
+    sim_run(300);
+    CHECK(!app()->thinking && app_timer_left() > 290);
+    app()->timer_end = 0;
+
+    /* an answer nobody waits for changes nothing */
+    CHECK(sim_phone_push("GB({\"t\":\"ai\",\"line\":\"кеш\",\"action\":\"timer:60\",\"ok\":true})"));
+    sim_run(300);
+    CHECK(app_timer_left() == -1);
+
+    /* no answer, and a lost link: Edith never waits for ever */
+    app_listen_start();
+    sim_run(300);
+    app_listen_stop();
+    sim_run(24000);
+    CHECK(app()->thinking);
+    sim_run(1500);
+    CHECK(!app()->thinking);
+    app_listen_start();
+    sim_run(300);
+    app_listen_stop();
+    sim_phone_set_state(HAL_PHONE_WAITING);
+    sim_run(300);
+    CHECK(!app()->thinking && !app()->listening && !app_ai_ready());
+    app_listen_start();
+    CHECK(!app()->listening);
+    sim_set_net(HAL_NET_AI_READY);
+    sim_run(300);
+}
+
 int scene_regress(void)
 {
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);
@@ -1004,6 +1057,7 @@ int scene_regress(void)
     route_from_the_phone();
     focus_keeps_messages_quiet();
     repetitions_and_angle();
+    phone_answers();
     a_need_leaves_the_game_open();
     screens_closed_early_or_late();
     power_off_saves_and_cuts();

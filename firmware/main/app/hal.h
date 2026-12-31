@@ -107,6 +107,10 @@ hal_phone_state_t hal_phone_state(void);
 void hal_phone_pairing(bool open);            /* «Телефон қосу» screen open/closed */
 bool hal_phone_send(const char *line);        /* queued, chunked by MTU-3; false when not connected */
 bool hal_phone_poll(gb_event_t *out);         /* next parsed event from the phone */
+/* The owner's question for the Edith app: starts recording and streams it to the phone while it is spoken.
+ * stop sends our state (JSON) after the last of it. The answer comes as a GB_AI event. */
+bool hal_phone_voice_start(void);
+void hal_phone_voice_stop(const char *state_json);
 void hal_phone_forget(void);                  /* delete bonds (and drop the connection) */
 void hal_set_time(int64_t epoch);             /* time from the phone: clock + RTC; reported as a jump */
 

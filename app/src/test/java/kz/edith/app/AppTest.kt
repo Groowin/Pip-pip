@@ -1,0 +1,107 @@
+package kz.edith.app
+
+import android.Manifest
+import android.app.Notification
+import android.content.Intent
+import android.os.Looper
+import android.os.Process
+import android.service.notification.StatusBarNotification
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.core.app.ApplicationProvider
+import kz.edith.app.ai.Action
+import kz.edith.app.phone.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSettings
+import java.time.LocalDateTime
+
+/** The whole app as it starts on a phone: the real Application, activity and services. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29, 34], qualifiers = "w393dp-h852dp-xhdpi")
+class AppTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val app get() = ApplicationProvider.getApplicationContext<App>()
+
+    @Test fun startsAndEveryTabOpens() {
+        rule.onNodeWithText("Эдит қосылмаған").assertExists()
+        rule.onNodeWithText("Сөйлесу").performClick(); rule.onNodeWithText("Кілт қою").assertExists().performClick()
+        rule.onNodeWithText("Кілт алатын бет").assertExists()
+        rule.onNodeWithText("Рұқсаттар").performScrollTo()
+    }
+
+    @Test fun theServiceRunsOnceEdithIsPaired() {
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        app.edith.store.device = "AA:BB:CC:DD:EE:FF"
+        val s = Robolectric.buildService(EdithService::class.java).create().startCommand(0, 1).get()
+        assertNotNull(shadowOf(s).lastForegroundNotification)
+        assertEquals(Link.SEARCHING, app.edith.now.value.link)
+        app.edith.onReady(true); app.edith.onLine("{\"t\":\"status\",\"bat\":61,\"chg\":1}")
+        assertEquals(61, app.edith.now.value.battery)
+        app.edith.onLine("{\"t\":\"voice\",\"n\":\"start\"}"); assertTrue(app.edith.now.value.listening)
+        app.edith.onLine("{\"t\":\"voice\",\"n\":\"end\",\"samples\":5,\"st\":{}}"); assertFalse(app.edith.now.value.listening)
+        app.edith.onLost(); assertEquals(Link.SEARCHING, app.edith.now.value.link)
+    }
+
+    private fun posted(pkg: String, id: Int, ongoing: Boolean, title: String, text: String, sub: String) = StatusBarNotification(pkg, pkg, id, null, 1, 1, 0,
+        Notification.Builder(app, "x").setSmallIcon(R.drawable.ic_eyes).setContentTitle(title).setContentText(text).setSubText(sub).setOngoing(ongoing).build(), Process.myUserHandle(), 0)
+
+    @Test fun aMapBecomesATurnAndGoesAway() {
+        val l = Robolectric.buildService(Listener::class.java).create().get()
+        val n = posted("com.google.android.apps.maps", 1, true, "150 м", "Абай даңғылы", "13 мин · 4,6 км · 11:55")
+        l.onNotificationPosted(n)
+        assertEquals(Turn("150 м", "Абай даңғылы", "11:55"), app.edith.now.value.turn)
+        l.onNotificationRemoved(n)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+        assertNull(app.edith.now.value.turn)
+        l.onNotificationPosted(posted("org.telegram", 2, false, "Әлия", "Сәлем", ""))
+        assertEquals(mapOf("org.telegram" to true), app.edith.store.apps())
+    }
+
+    @Test fun remindersRingOnceAndOldOnesAreRefused() {
+        val d = Doer(app, app.edith)
+        assertNotNull(d.run(Action.Reminder("2020-01-01T10:00", "ескі")))
+        assertNull(d.run(Action.Reminder(LocalDateTime.now().plusHours(1).withSecond(0).withNano(0).toString(), "Дәрі ішу")))
+        val r = app.edith.store.reminders.single()
+        Reminders.Alarm().onReceive(app, Intent().putExtra("id", r.id))
+        assertTrue(app.edith.store.reminders.isEmpty())
+        assertNotNull(shadowOf(Notes.manager(app)).getNotification(Notes.ID_REMINDER + r.id))
+    }
+
+    @Test fun aRouteOpensOrWaitsInANotification() {
+        ShadowSettings.setCanDrawOverlays(true)
+        assertNull(Doer(app, app.edith).run(Action.Route("Арбат, Алматы")))
+        val i = shadowOf(app).nextStartedActivity
+        assertTrue(i.dataString!!.contains("%D0%90%D1%80%D0%B1%D0%B0%D1%82"))
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        ShadowSettings.setCanDrawOverlays(false)
+        assertTrue(Doer(app, app.edith).run(Action.Route("Арбат"))!!.contains("хабарламаны бас"))
+        assertNotNull(shadowOf(Notes.manager(app)).getNotification(Notes.ID_ACTION))
+    }
+
+    /** The installer's answers, as they come back to the app. */
+    @Test fun anUpdateGoesToAndroidsInstaller() {
+        val f = java.io.File.createTempFile("edith", ".apk").apply { writeBytes(ByteArray(5000)) }
+        val inst = app.packageManager.packageInstaller
+        val id = kz.edith.app.update.Updater.commit(app, f)
+        val r = kz.edith.app.update.Release(2, "1.0.1", "edith-1.0.1.apk", "0".repeat(64), 5000, emptyList())
+        val u = kz.edith.app.update.Updater
+        assertTrue(id > 0 && inst.getSessionInfo(id)?.appPackageName.let { it == null || it == app.packageName })
+        fun back(status: Int, ask: Intent? = null) = kz.edith.app.update.Updater.Result().onReceive(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, status).putExtra(Intent.EXTRA_INTENT, ask))
+        u.state.value = kz.edith.app.update.Updater.State.Installing(r)
+        back(android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION, Intent("confirm"))
+        assertEquals("confirm", shadowOf(app).nextStartedActivity.action)
+        back(android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED)
+        assertEquals(kz.edith.app.update.Updater.State.Found(r), u.state.value)
+        rule.onNodeWithText("Жаңа нұсқа 1.0.1").assertExists()
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertNotNull(shadowOf(Notes.manager(app)).getNotification(Notes.ID_UPDATE))
+        u.state.value = kz.edith.app.update.Updater.State.Idle
+    }
+}

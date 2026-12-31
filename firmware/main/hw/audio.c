@@ -71,11 +71,14 @@ static void record_chunk(void)
         return;
     }
     double acc = 0;
+    size_t n = s_rec_n;
     for (int i = 0; i < 320; i++) {
         int32_t m = ((int32_t)st[2 * i] + st[2 * i + 1]) / 2;
         acc += (double)m * m;
-        if (s_rec_n < REC_SAMPLES) s_rec[s_rec_n++] = (int16_t)m;
+        if (n < REC_SAMPLES) s_rec[n++] = (int16_t)m;
     }
+    __atomic_thread_fence(__ATOMIC_RELEASE);   /* audio_rec_peek() reads it on the other core */
+    s_rec_n = n;
     float lvl = sqrtf((float)(acc / 320)) / 5000.0f;
     if (lvl > 1) lvl = 1;
     s_level = s_level * 0.6f + lvl * 0.4f;
@@ -288,6 +291,20 @@ const int16_t *audio_rec_stop(size_t *samples)
     *samples = s_rec_n;
     s_level = 0;
     return s_rec;
+}
+
+const int16_t *audio_rec_peek(size_t *samples)
+{
+    *samples = s_rec_n;
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    return s_rec;
+}
+
+void audio_rec_halt(void)
+{
+    s_rec_req = false;
+    s_recording = false;
+    s_level = 0;
 }
 
 float audio_mic_level(void) { return s_level; }

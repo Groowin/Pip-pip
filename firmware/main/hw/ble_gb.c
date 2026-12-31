@@ -6,6 +6,8 @@
 // open (hal_phone_pairing). Anything else is disconnected. Lines from the phone are parsed in the
 // NimBLE host task and handed to the LVGL task through a queue; notification text stays on the device.
 #include "ble_gb.h"
+#include "adpcm.h"
+#include "board.h"
 
 #include <string.h>
 
@@ -28,7 +30,9 @@ static const char *TAG = "ble_gb";
 #define DEVICE_NAME    "Bangle.js Edith"
 #define EVENT_QUEUE    8
 #define TX_QUEUE       8
-#define TX_LINE_MAX    200
+#define TX_LINE_MAX    1000      /* a question carries our state */
+#define VOICE_BLOCK    480       /* samples in a block: 244 bytes, one notification */
+#define VOICE_TAIL_MS  60        /* the recorder may still add its last 20 ms */
 #define TRUST_WAIT_MS  15000     /* a connection must be encrypted with a bond within this time */
 #define CONN_NONE      0xFFFF
 
@@ -40,6 +44,9 @@ static const ble_uuid128_t NUS_RX = BLE_UUID128_INIT(0x9e, 0xca, 0xdc, 0x24, 0x0
 static const ble_uuid128_t NUS_TX = BLE_UUID128_INIT(0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0, 0x93, 0xf3,
                                                      0xa3, 0xb5, 0x03, 0x00, 0x40, 0x6e);
 
+static const ble_uuid128_t VOICE_TX = BLE_UUID128_INIT(0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0, 0x93, 0xf3,
+                                                       0xa3, 0xb5, 0x04, 0x00, 0x40, 0x6e);   /* ours: ADPCM blocks */
+
 typedef struct { char s[TX_LINE_MAX]; } tx_line_t;
 
 static bool s_ready;                       /* host synced */
@@ -49,14 +56,23 @@ static volatile bool s_trusted;
 static volatile bool s_pairing;
 static volatile int s_bonds;
 static int64_t s_conn_at_ms;
-static uint16_t s_tx_handle;
+static uint16_t s_tx_handle, s_voice_handle;
 static uint16_t s_mtu = 23;
 static QueueHandle_t s_events, s_tx;
 static gb_rx_t s_rx;                       /* host task only */
 static gb_event_t s_ev;                    /* host task only */
-static tx_line_t s_tx_cur;                 /* LVGL task only */
+static EXT_RAM_BSS_ATTR tx_line_t s_tx_cur, s_tx_new;   /* LVGL task only */
 static size_t s_tx_off;
 static bool s_tx_busy;
+/* the question being streamed; LVGL task only */
+static struct {
+    bool     on, ending;
+    int64_t  stopped_at;
+    size_t   sent;                         /* samples */
+    uint8_t  tag;
+    adpcm_t  st;
+} s_voice;
+static EXT_RAM_BSS_ATTR char s_voice_state[TX_LINE_MAX - 80];
 
 static int gap_event(struct ble_gap_event *ev, void *arg);
 
@@ -145,6 +161,12 @@ static const struct ble_gatt_svc_def SVCS[] = {
                 .uuid = &NUS_TX.u,
                 .access_cb = tx_access,
                 .val_handle = &s_tx_handle,
+                .flags = BLE_GATT_CHR_F_NOTIFY,
+            },
+            {
+                .uuid = &VOICE_TX.u,
+                .access_cb = tx_access,
+                .val_handle = &s_voice_handle,
                 .flags = BLE_GATT_CHR_F_NOTIFY,
             },
             { 0 },
@@ -283,9 +305,56 @@ void hal_phone_pairing(bool open)
 bool hal_phone_send(const char *line)
 {
     if (!s_tx || hal_phone_state() != HAL_PHONE_CONNECTED) return false;
-    tx_line_t t;
-    strlcpy(t.s, line, sizeof(t.s));
-    return xQueueSend(s_tx, &t, 0) == pdTRUE;
+    strlcpy(s_tx_new.s, line, sizeof(s_tx_new.s));
+    return xQueueSend(s_tx, &s_tx_new, 0) == pdTRUE;
+}
+
+bool hal_phone_voice_start(void)
+{
+    if (hal_phone_state() != HAL_PHONE_CONNECTED || !audio_rec_start()) return false;
+    memset(&s_voice, 0, sizeof(s_voice));
+    s_voice.on = true;
+    gb_fmt_voice(s_tx_new.s, sizeof(s_tx_new.s), "start", 0, NULL);
+    xQueueSend(s_tx, &s_tx_new, 0);
+    return true;
+}
+
+void hal_phone_voice_stop(const char *state_json)
+{
+    audio_rec_halt();
+    if (!s_voice.on) return;
+    strlcpy(s_voice_state, state_json, sizeof(s_voice_state));
+    s_voice.ending = true;
+    s_voice.stopped_at = now_ms();
+}
+
+/* Sends what has been recorded since the last poll. A block that finds no room is encoded again next time. */
+static void voice_pump(uint16_t conn)
+{
+    if (!s_voice.on) return;
+    const bool all = s_voice.ending && now_ms() - s_voice.stopped_at >= VOICE_TAIL_MS;
+    size_t n;
+    const int16_t *pcm = audio_rec_peek(&n);
+    const size_t fits = s_mtu > 3 + ADPCM_HEAD ? ((size_t)s_mtu - 3 - ADPCM_HEAD) * 2 : 0;
+    const size_t block = fits < VOICE_BLOCK ? fits : VOICE_BLOCK;
+    for (int i = 0; i < 8 && block && n > s_voice.sent; i++) {
+        size_t k = n - s_voice.sent;
+        if (k < block && !all) return;
+        if (k > block) k = block;
+        k &= ~(size_t)1;
+        if (!k) break;
+        uint8_t buf[ADPCM_HEAD + VOICE_BLOCK / 2];
+        adpcm_t st = s_voice.st;
+        const size_t len = adpcm_encode(&st, pcm + s_voice.sent, k, s_voice.tag, buf);
+        struct os_mbuf *om = ble_hs_mbuf_from_flat(buf, (uint16_t)len);
+        if (!om || ble_gatts_notify_custom(conn, s_voice_handle, om) != 0) return;
+        s_voice.st = st;
+        s_voice.tag++;
+        s_voice.sent += k;
+    }
+    if (!all || n > s_voice.sent + 1) return;
+    gb_fmt_voice(s_tx_new.s, sizeof(s_tx_new.s), "end", (uint32_t)s_voice.sent, s_voice_state);
+    if (xQueueSend(s_tx, &s_tx_new, 0) == pdTRUE) s_voice.on = false;
 }
 
 /* Sends queued lines in MTU-3 chunks; a chunk that does not fit (no mbufs) is retried next poll. */
@@ -294,9 +363,11 @@ static void tx_pump(void)
     const uint16_t conn = s_conn;
     if (conn == CONN_NONE || !s_trusted) {
         s_tx_busy = false;
+        s_voice.on = false;
         xQueueReset(s_tx);
         return;
     }
+    voice_pump(conn);
     for (int chunks = 0; chunks < 6; chunks++) {
         if (!s_tx_busy) {
             if (xQueueReceive(s_tx, &s_tx_cur, 0) != pdTRUE) return;

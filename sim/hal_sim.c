@@ -231,6 +231,23 @@ bool hal_phone_poll(gb_event_t *out)
     return true;
 }
 
+static bool s_phone_voice;
+bool hal_phone_voice_start(void)
+{
+    char l[64];
+    gb_fmt_voice(l, sizeof(l), "start", 0, NULL);
+    s_phone_voice = hal_phone_send(l);
+    return s_phone_voice;
+}
+void hal_phone_voice_stop(const char *state_json)
+{
+    static char l[1000];
+    if (!s_phone_voice) return;
+    s_phone_voice = false;
+    gb_fmt_voice(l, sizeof(l), "end", 16000, state_json);
+    hal_phone_send(l);
+}
+
 void hal_phone_forget(void) { s_phone = s_pairing ? HAL_PHONE_PAIRING : HAL_PHONE_OFF; }
 void hal_set_time(int64_t epoch) { s_now = epoch; }
 

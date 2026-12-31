@@ -74,6 +74,8 @@ typedef struct {
     bool     nav_on;
     gb_nav_t nav_action;
     char     nav_street[96], nav_dist[32], nav_eta[16];
+    uint8_t  nav_icon[GB_ICON_BYTES];   /* the map's own arrow, when it sent one */
+    bool     nav_pic;
     int64_t  nav_at;          /* last word from the map */
     /* call */
     bool     call_active;
@@ -85,6 +87,7 @@ typedef struct {
     int64_t  next_status, next_steps;
     uint32_t steps_sent;
     bool     charging;
+    bool     ai;              /* the Edith app is there and can answer questions */
 } phone_t;
 
 typedef struct {
@@ -111,6 +114,8 @@ typedef struct {
     /* AI */
     bool       listening;
     bool       thinking;
+    bool       asked_phone;         /* the question went to the phone, not to the bridge */
+    uint32_t   answer_by_ms;        /* no answer by then: say so (0 = not waiting for the phone) */
     bool       hands_free;          /* started by "Edith" or a double tap: ends on its own */
     vad_end_t  vad;
     bool       wake_on;             /* what hal_wake_enable() was last told */
@@ -165,6 +170,7 @@ int  app_pomo_left(void);
 void app_alarm_dismiss(void);
 
 /* AI helper. */
+bool app_ai_ready(void);             /* someone can answer: the Edith app on the phone, or the bridge */
 void app_listen_start(void);
 void app_listen_stop(void);
 /* Listening that stops by itself after a pause (wake word, double tap on the face). */

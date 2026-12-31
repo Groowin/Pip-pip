@@ -517,7 +517,10 @@ void app_alarm_dismiss(void)
 }
 
 /* ---- AI ------------------------------------------------------------------------------------------- */
-static bool ai_ready(void) { return s_app.set.ai_on && hal_net_state() == HAL_NET_AI_READY; }
+#define PHONE_ANSWER_MS   25000
+static bool phone_ai(void) { return s_app.set.ai_on && s_app.phone.ai && hal_phone_state() == HAL_PHONE_CONNECTED; }
+static bool bridge_ai(void) { return s_app.set.ai_on && hal_net_state() == HAL_NET_AI_READY; }
+bool app_ai_ready(void) { return phone_ai() || bridge_ai(); }
 
 #define WAKE_SILENCE_MS   900
 #define WAKE_MAX_MS       8000
@@ -648,7 +651,7 @@ static void wake_tick(bool audio_busy)
 {
     const uint32_t now = hal_millis();
     const int id = hal_voice_heard();
-    if (id >= 0) voice_run(vlisten_heard(&s_app.voice, id, now, ai_ready()));
+    if (id >= 0) voice_run(vlisten_heard(&s_app.voice, id, now, app_ai_ready()));
     vlisten_expired(&s_app.voice, now);   /* the bubble times out by itself */
     const wake_inputs_t in = {
         .enabled = s_app.set.wake_word && !s_app.phone.call_active && !s_app.alarm_ringing,
@@ -708,16 +711,33 @@ size_t app_state_json(char *buf, size_t len)
     return (size_t)n < len ? (size_t)n : len - 1;   /* truncated: report what is in buf */
 }
 
+static void thinking_end(void)
+{
+    s_app.thinking = false;
+    s_app.answer_by_ms = 0;
+    ui_set_thinking(false);
+}
+
+static void ai_failed(const char *why)
+{
+    thinking_end();
+    ui_sfx(SFX_ERROR);
+    if (why && why[0]) ui_say(why, 5000);
+    else say(L_AI_ERROR);
+}
+
 void app_listen_start(void)
 {
     if (s_app.listening) return;
     ui_wake_screen();
-    if (!ai_ready()) {
+    if (!app_ai_ready()) {
         ui_sfx(SFX_ERROR);
         say(L_OFFLINE);
         return;
     }
-    if (!hal_ai_listen_start()) {
+    if (s_app.thinking && s_app.asked_phone) thinking_end();   /* asked again before the answer came */
+    s_app.asked_phone = phone_ai();
+    if (!(s_app.asked_phone ? hal_phone_voice_start() : hal_ai_listen_start())) {
         ui_sfx(SFX_ERROR);
         say(L_AI_ERROR);
         return;
@@ -745,7 +765,13 @@ void app_listen_stop(void)
     ui_sfx(SFX_LISTEN_STOP);
     char json[840];
     app_state_json(json, sizeof(json));
-    hal_ai_listen_stop(json);
+    if (s_app.asked_phone) {
+        hal_phone_voice_stop(json);
+        s_app.answer_by_ms = hal_millis() + PHONE_ANSWER_MS;
+        if (!s_app.answer_by_ms) s_app.answer_by_ms = 1;
+    } else {
+        hal_ai_listen_stop(json);
+    }
     s_app.thinking = true;
     ui_set_thinking(true);
     say(L_THINKING);
@@ -753,7 +779,7 @@ void app_listen_stop(void)
 
 void app_ai_event(const char *event)
 {
-    if (!ai_ready() || s_app.listening || s_app.thinking) return;
+    if (!bridge_ai() || s_app.listening || s_app.thinking) return;
     int64_t now = hal_clock();
     if (now - s_last_ai_event < AI_EVENT_GAP_S && strcmp(event, "hatch") != 0 &&
         strcmp(event, "evolve") != 0 && strcmp(event, "legend") != 0)
@@ -805,8 +831,7 @@ static void handle_ai(const hal_ai_msg_t *m)
         ui_set_thinking(true);
         break;
     case HAL_AI_REPLY: {
-        s_app.thinking = false;
-        ui_set_thinking(false);
+        thinking_end();
         ui_wake_screen();
         pet_face_t f = PET_FACE_HAPPY;
         pet_face_from_name(m->face, &f);
@@ -819,12 +844,7 @@ static void handle_ai(const hal_ai_msg_t *m)
         apply_action(m->action);
         break;
     }
-    case HAL_AI_ERROR:
-        s_app.thinking = false;
-        ui_set_thinking(false);
-        ui_sfx(SFX_ERROR);
-        say(L_AI_ERROR);
-        break;
+    case HAL_AI_ERROR: ai_failed(m->text); break;
     default: break;
     }
 }
@@ -1085,6 +1105,8 @@ void app_phone_event(const gb_event_t *e)
         copy_text(ph->nav_street, sizeof(ph->nav_street), e->title);
         copy_text(ph->nav_dist, sizeof(ph->nav_dist), e->sender);
         copy_text(ph->nav_eta, sizeof(ph->nav_eta), e->src);
+        ph->nav_pic = e->icon_len == GB_ICON_BYTES;
+        if (ph->nav_pic) memcpy(ph->nav_icon, e->body, GB_ICON_BYTES);
         if (turn) ui_wake_screen();
         if (began && !ph->call_active && !s_app.alarm_ringing) helper_open_nav();
         ui_nav_changed();
@@ -1113,6 +1135,20 @@ void app_phone_event(const gb_event_t *e)
         ui_calendar_changed();
         break;
     case GB_CAL_SYNC: cal_send_ids(); break;
+    case GB_APP: ph->ai = e->on; break;
+    case GB_AI: {
+        if (!s_app.answer_by_ms || s_app.listening) break;   /* too late, or not asked */
+        static hal_ai_msg_t m;   /* off the stack */
+        memset(&m, 0, sizeof(m));
+        m.kind = e->on ? HAL_AI_REPLY : HAL_AI_ERROR;
+        copy_text(m.face, sizeof(m.face), e->src);
+        copy_text(m.text, sizeof(m.text), e->body);
+        copy_text(m.heard, sizeof(m.heard), e->title);
+        copy_text(m.action, sizeof(m.action), e->sender);
+        handle_ai(&m);
+        if (e->on) ui_sfx(SFX_WAKE);   /* the phone sends no voice: a sound says the answer is there */
+        break;
+    }
     case GB_TIME:
         if (gb_should_set_clock(hal_time_valid(), hal_clock(), e->ts)) hal_set_time(e->ts);
         if (e->tz_min != s_app.set.utc_offset_min && e->tz_min >= -12 * 60 && e->tz_min <= 14 * 60) {
@@ -1208,6 +1244,9 @@ static void phone_link(int64_t now)
                 ui_phone_call(false);
             }
             if (ph->nav_on) nav_end();
+            ph->ai = false;
+            if (s_app.listening && s_app.asked_phone) app_listen_stop();
+            if (s_app.answer_by_ms) ai_failed("Телефонмен байланыс үзілді.");
             ui_toast(line_pick(L_PHONE_OFF, hal_rand()));
         }
         ph->state = (uint8_t)st;
@@ -1385,6 +1424,7 @@ static void tick_fast(lv_timer_t *t)
     static gb_event_t ev;    /* ~800 bytes: off the stack too */
     for (int i = 0; i < 4 && hal_phone_poll(&ev); i++) app_phone_event(&ev);
     phone_link(hal_clock());
+    if (s_app.answer_by_ms && (int32_t)(hal_millis() - s_app.answer_by_ms) >= 0) ai_failed("Телефоннан жауап болмады.");
     phone_t *ph = &s_app.phone;
     if (ph->finding) {
         ui_activity();   /* keep the screen on */

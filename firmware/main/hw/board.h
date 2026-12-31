@@ -55,6 +55,10 @@ bool      audio_busy(void);
 bool      audio_rec_start(void);
 /* Stops recording and returns the clip (mono s16le). The buffer stays valid until the next start. */
 const int16_t *audio_rec_stop(size_t *samples);
+/* The same clip without waiting: how much of it is there so far, and an end that returns at once (the last
+ * 20 ms may still come in). */
+const int16_t *audio_rec_peek(size_t *samples);
+void      audio_rec_halt(void);
 float     audio_mic_level(void);
 /* Offline "Edith" phrases: listen while on (and idle); it keeps listening after a hit. */
 void      audio_wake_enable(bool on);

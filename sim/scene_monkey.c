@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "map_arrow.h"
 #include "app.h"
 #include "hal_sim.h"
 #include "lvgl.h"
@@ -75,11 +76,12 @@ static void text(char *out, size_t n)
 static void phone(void)
 {
     static const char *const NAV[] = { "left", "right", "uturn_left", "roundabout_left", "finish", "offroute", "zzz" };
+    static const char *const ACT[] = { "", "timer:5", "pomodoro", "feed", "alarm:07:30", "bad:1" };
     static char l[2600], a[700], b[700];
     text(a, sizeof(a));
     text(b, sizeof(b));
     const uint32_t id = rnd(40);
-    switch (rnd(12)) {
+    switch (rnd(15)) {
     case 0: case 1: case 2:
         snprintf(l, sizeof(l), "GB({\"t\":\"notify\",\"id\":%u,\"src\":\"T\",\"title\":\"%s\",\"body\":\"%s\"})", id, a, b); break;
     case 3: snprintf(l, sizeof(l), "GB({\"t\":\"notify-\",\"id\":%u})", id); break;
@@ -92,8 +94,13 @@ static void phone(void)
                      (long long)hal_clock() - 90000 + rnd(400000), rnd(200000), a, rnd(4) ? "false" : "true"); break;
     case 9: snprintf(l, sizeof(l), "GB({t:\"calendar-\",id:%u})", id); break;
     case 10: snprintf(l, sizeof(l), "GB({\"t\":\"find\",\"n\":%s})", rnd(2) ? "true" : "false"); break;
+    case 11: snprintf(l, sizeof(l), "GB({\"t\":\"edith\",\"ai\":%s})", rnd(4) ? "true" : "false"); break;
+    case 12: case 13:
+        snprintf(l, sizeof(l), "GB({\"t\":\"ai\",\"ok\":%s,\"face\":\"happy\",\"line\":\"%s\",\"heard\":\"%s\",\"action\":\"%s\"})",
+                 rnd(4) ? "true" : "false", a, b, ACT[rnd(6)]); break;
     default:
-        if (rnd(4)) snprintf(l, sizeof(l), "GB({\"t\":\"nav\",\"instr\":\"%s\",\"distance\":\"%u m\",\"action\":\"%s\",\"eta\":\"08:39\"})", a, rnd(900), NAV[rnd(7)]);
+        if (!rnd(3)) snprintf(l, sizeof(l), "GB({\"t\":\"nav\",\"instr\":\"%s\",\"distance\":\"%u m\",\"action\":\"continue\",\"icon\":\"%s\"})", a, rnd(900), MAP_ARROW);
+        else if (rnd(4)) snprintf(l, sizeof(l), "GB({\"t\":\"nav\",\"instr\":\"%s\",\"distance\":\"%u m\",\"action\":\"%s\",\"eta\":\"08:39\"})", a, rnd(900), NAV[rnd(7)]);
         else snprintf(l, sizeof(l), "GB({\"t\":\"nav\"})");
     }
     NOTE("phone %.140s", l);

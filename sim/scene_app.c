@@ -5,6 +5,7 @@
 
 #include "app.h"
 #include "hal_sim.h"
+#include "map_arrow.h"
 #include "ui.h"
 
 void sim_run(uint32_t ms);
@@ -433,6 +434,11 @@ void scene_app(void)
         }
         sim_shot(WAY[i].shot);
     }
+    /* the map's own arrow, from the phone app */
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"\\u0410\\u0431\\u0430\\u0439 \\u0434\\u0430\\u04a3\\u0493\\u044b"
+                   "\\u043b\\u044b\",\"distance\":\"150 m\",\"action\":\"continue\",\"eta\":\"08:39\",\"icon\":\"" MAP_ARROW "\"})");
+    sim_run(500);
+    sim_shot("app_67_nav_map");
     ui_go_home();
     sim_run(1200);
     sim_shot("app_65_home_nav");

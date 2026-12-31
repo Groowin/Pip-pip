@@ -14,7 +14,6 @@
 #define CARD_SHOW_MS   8000
 #define CARD_CPS       35        /* typing speed, characters per second */
 #define CARD_CHARS     140       /* the card shows the start of the text; the list has it all */
-#define PHONE_NAME     "Bangle.js Edith"
 #define CARD_Y         (-96)     /* card bottom 96 px above the screen bottom */
 
 /* ---- utf-8 ------------------------------------------------------------------------------------- */
@@ -492,12 +491,12 @@ void phone_open_pairing(void)
     hal_phone_pairing(true);
 
     lv_obj_t *steps = ui_label(scr, &font_edith_s, COL_TEXT,
-                               "1. QR-мен Gadgetbridge орнат\n"
-                               "2. Ондағы «+» түймесін бас\n"
-                               "3. «" PHONE_NAME "» таңда");
+                               "1. QR-ды телефонмен оқы\n"
+                               "2. «Эдит» қосымшасын орнат\n"
+                               "3. Онда «Қосу» түймесін бас");
     lv_obj_align(steps, LV_ALIGN_TOP_MID, 0, 84);
-    /* scan with the phone: the Gadgetbridge page on F-Droid */
-    lv_obj_t *qr = ui_gadgetbridge_qr(scr, 156);
+    /* scan with the phone: the page of the Edith app */
+    lv_obj_t *qr = ui_app_qr(scr, 156);
     lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, 186);
     R.state = ui_label(scr, &font_edith_s, COL_ACCENT, "");
     lv_obj_align(R.state, LV_ALIGN_BOTTOM_MID, 0, -58);

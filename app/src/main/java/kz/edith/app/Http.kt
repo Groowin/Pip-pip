@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+package kz.edith.app
+
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+class HttpError(val code: Int, val body: String) : IOException("HTTP $code")
+
+/** The few plain HTTPS requests the app makes. Blocking: never call them from the main thread. */
+object Http {
+    fun <T> open(url: String, headers: Map<String, String> = emptyMap(), body: ByteArray? = null, timeoutMs: Int = 15000, read: (InputStream, Long) -> T): T {
+        require(url.startsWith("https://"))
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = minOf(timeoutMs, 8000)
+            c.readTimeout = timeoutMs
+            for ((k, v) in headers) c.setRequestProperty(k, v)
+            if (body != null) {
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setFixedLengthStreamingMode(body.size)
+                c.outputStream.use { it.write(body) }
+            }
+            if (c.responseCode !in 200..299) throw HttpError(c.responseCode, c.errorStream?.use { it.readBytes().decodeToString().take(2000) } ?: "")
+            return c.inputStream.use { read(it, c.contentLengthLong) }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun text(url: String, headers: Map<String, String> = emptyMap(), body: ByteArray? = null, timeoutMs: Int = 15000): String =
+        open(url, headers, body, timeoutMs) { s, _ -> s.readBytes().decodeToString() }
+}

@@ -43,6 +43,10 @@ test_eyes: test_eyes.c $(CORE)/eyes.c $(CORE)/eyes.h $(CORE)/pet.h
 test_gb: test_gb.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/rules.c $(CORE)/notif.c $(CORE)/notif.h
 	$(CC) $(CFLAGS) -o $@ test_gb.c $(CORE)/gb_proto.c $(CORE)/rules.c $(CORE)/notif.c -lm
 
+# not part of run: needs the lines the app's own tests write
+app_lines: app_lines.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/rules.c $(CORE)/notif.c $(CORE)/notif.h
+	$(CC) $(CFLAGS) -o $@ app_lines.c $(CORE)/gb_proto.c $(CORE)/rules.c $(CORE)/notif.c -lm
+
 test_wake: test_wake.c $(CORE)/wake_gate.c $(CORE)/wake_gate.h
 	$(CC) $(CFLAGS) -o $@ test_wake.c $(CORE)/wake_gate.c
 

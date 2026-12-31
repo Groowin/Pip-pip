@@ -150,7 +150,7 @@ void helper_open_calendar(void);
 void helper_open_card(void);
 void ui_power_off_ask(void);
 void ui_restart_ask(void);
-lv_obj_t *ui_gadgetbridge_qr(lv_obj_t *parent, int32_t size);       /* where to get Gadgetbridge */
+lv_obj_t *ui_app_qr(lv_obj_t *parent, int32_t size);       /* where to get Gadgetbridge */
 const cal_event_t *ui_next_event(int64_t now);                      /* not ended yet, NULL if none */
 void ui_calendar_changed(void);                  /* the phone sent or removed an event */
 lv_obj_t *ui_qr(lv_obj_t *parent, int32_t size, const char *text);   /* QR code on a white tile */

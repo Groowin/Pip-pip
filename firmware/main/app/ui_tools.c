@@ -11,7 +11,7 @@
 #include "ui_ring.h"
 
 #define FLASH_URL        "https://groowin.github.io/Pip-pip/flash/"
-#define GADGETBRIDGE_URL "https://f-droid.org/packages/nodomain.freeyourgadget.gadgetbridge/"
+#define APP_URL "https://groowin.github.io/Pip-pip/app/"
 
 static const char *const MONTHS[12] = { "қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым",
                                         "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан" };
@@ -428,7 +428,7 @@ static void cal_fill_list(void)
     }
     if (n == 0) {
         if (app()->cal.n == 0)
-            snprintf(buf, sizeof(buf), "Gadgetbridge-те «Sync calendar» қос");
+            snprintf(buf, sizeof(buf), "«Эдит» қосымшасында күнтізбеге рұқсат бер");
         else
             snprintf(buf, sizeof(buf), "Бұл күні іс жоқ");
     }
@@ -588,4 +588,4 @@ void helper_open_card(void)
 }
 
 /* ===================================== PAIRING QR ================================================= */
-lv_obj_t *ui_gadgetbridge_qr(lv_obj_t *parent, int32_t size) { return ui_qr(parent, size, GADGETBRIDGE_URL); }
+lv_obj_t *ui_app_qr(lv_obj_t *parent, int32_t size) { return ui_qr(parent, size, APP_URL); }

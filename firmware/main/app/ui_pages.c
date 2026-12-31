@@ -299,7 +299,7 @@ void page_home_refresh(void)
     face_set_look(H.face, &look);
     ui_home_light(face_tint(H.face));
 
-    set_hidden(H.mic, !(app()->set.ai_on && hal_net_state() == HAL_NET_AI_READY));
+    set_hidden(H.mic, !app_ai_ready());
     page_home_tick();
 }
 

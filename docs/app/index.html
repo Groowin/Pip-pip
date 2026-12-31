@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>«Эдит» қосымшасы: Android үшін жүктеу</title>
+<meta name="description" content="Эдит роботының Android қосымшасы: хабарлама, карта бағыты, дауыспен сұрау.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16'/%3E%3Crect x='7' y='10' width='7' height='11' rx='3' fill='%23ffb454'/%3E%3Crect x='18' y='10' width='7' height='11' rx='3' fill='%23ffb454'/%3E%3C/svg%3E">
+<link rel="preload" href="../flash/fonts/nunito-900.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  @font-face { font-family: Nunito; font-weight: 700; src: url(../flash/fonts/nunito-700.woff2) format("woff2"); font-display: swap; }
+  @font-face { font-family: Nunito; font-weight: 900; src: url(../flash/fonts/nunito-900.woff2) format("woff2"); font-display: swap; }
+  :root { color-scheme: dark; --bg: #000; --panel: #181820; --line: #292c39; --text: #f6f8fb; --muted: #a4adbb; --accent: #ffb454; --ink: #0c0e12; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 700 18px/1.5 Nunito, system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: clamp(24px, 6vw, 72px) clamp(20px, 5vw, 40px) 72px; }
+  h1, h2 { font-weight: 900; line-height: 1.1; margin: 0; text-wrap: balance; }
+  h1 { font-size: clamp(36px, 7vw, 60px); }
+  h2 { font-size: clamp(26px, 4vw, 34px); margin-top: 72px; }
+  p { margin: 16px 0 0; max-width: 58ch; color: var(--muted); }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 12px; }
+  .top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 260px); gap: clamp(28px, 6vw, 72px); align-items: center; }
+  .btn { display: inline-block; margin-top: 28px; background: var(--accent); color: var(--ink); font-weight: 900; font-size: 20px; line-height: 1.2;
+         padding: 18px 32px; border-radius: 999px; text-decoration: none; }
+  .btn:hover { background: #ffc67d; }
+  .top small { display: block; margin-top: 12px; color: var(--muted); font-size: 16px; }
+  .shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 28px; }
+  img { width: 100%; height: auto; display: block; border-radius: 28px; border: 2px solid var(--line); }
+  ol { list-style: none; counter-reset: s; margin: 24px 0 0; padding: 0; display: grid; gap: 12px; }
+  li { counter-increment: s; background: var(--panel); border-radius: 24px; padding: 18px 22px 18px 66px; position: relative; }
+  li::before { content: counter(s); position: absolute; left: 24px; top: 12px; font-weight: 900; font-size: 28px; color: var(--accent); }
+  li span { display: block; color: var(--muted); font-size: 16px; }
+  @media (max-width: 700px) { .top { grid-template-columns: 1fr; } .top img { max-width: 220px; } .shots { gap: 8px; } img { border-radius: 16px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>«Эдит» қосымшасы</h1>
+      <p>Хабарлама, қоңырау және карта бағыты Эдит экранына шығады. «Эдит, Арбатқа апар» десең, телефон маршрутты ашады.</p>
+      <a class="btn" href="edith-1.0.0.apk" download>APK жүктеу</a>
+      <small>Нұсқасы <b data-ver>1.0.0</b>, Android 10 және жаңасы. Тегін.</small>
+    </div>
+    <img src="home.png" width="786" height="1704" alt="Қосымшаның басты беті: Эдиттің көзі, заряды және батырма">
+  </div>
+
+  <h2>Орнату</h2>
+  <ol>
+    <li>«APK жүктеу» бас, файлды аш.<span>Телефон «белгісіз қосымшаға» рұқсат сұраса, осы браузерге рұқсат бер.</span></li>
+    <li>Эдитте «Баптау», «Телефон қосу» аш. Қосымшада «Қосу» бас.<span>Бұған дейін Gadgetbridge қолдансаң, алдымен одан Эдитті ажырат: екеуі бірге жұмыс істемейді. Эдиттің прошивкасы <a href="../flash/">2.2.0</a> болуы керек.</span></li>
+    <li>Қосымша сұраған рұқсаттарды бер.<span>«Шектеулі параметр» деп шықса: телефон баптауындағы «Эдит» қосымшасының беті, оң жақ жоғарғы ⋮, «Шектеулі параметрлерге рұқсат беру».</span></li>
+    <li>ЖИ кілтін қой.<span><a href="https://aistudio.google.com/apikey">Google AI Studio</a> бетінен тегін аласың. Кілт тек телефоныңда шифрланып тұрады.</span></li>
+  </ol>
+  <p>Келесі нұсқалар шыққанда қосымша өзі хабарлайды, бір түймемен өзі жүктеп орнатады.</p>
+
+  <h2>Не көрінеді</h2>
+  <div class="shots">
+    <img src="talk.png" width="786" height="1704" loading="lazy" alt="Эдитпен сөйлесу беті">
+    <img src="route.png" width="786" height="1704" loading="lazy" alt="Келесі бұрылыс: 150 метр, Абай даңғылы">
+    <img src="update.png" width="786" height="1704" loading="lazy" alt="Жаңа нұсқа шықты деген карточка">
+  </div>
+
+  <h2>Құпиялық</h2>
+  <p>ЖИ-ге тек «Эдит» дегеннен кейінгі сұрағың, алдыңғы бірнеше сұрақ-жауап, Эдиттің күйі, қалаң және ол есте сақтаған жайттар барады. Тегін кілтпен жіберілгенін Google өз қызметін жақсартуға қолдана алады. Хабарлама мәтіні, контакт, күнтізбе және карта көшелері телефон мен Эдиттен шықпайды. Ауа райы үшін open-meteo.com сайтына тек қаланың аты барады.</p>
+</main>
+</body>
+</html>

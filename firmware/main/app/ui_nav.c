@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The next turn on the way, sent by the phone's map through Gadgetbridge: a big arrow, how far, which
+// The next turn on the way, sent by the phone's map through the Edith app or Gadgetbridge: a big arrow, how far, which
 // street. The ring fills up as the turn comes closer. Nothing of it is stored or sent on.
 #include <math.h>
 #include <stdio.h>
@@ -15,13 +15,23 @@
 #define ARROW_W 170
 #define ARROW_H 140
 #define STROKE  20
+#define PIC_SCALE 3                /* the map's own arrow: 44 px, three times as large */
 
 static struct {
-    lv_obj_t *scr, *ring, *arrow, *icon, *row, *dist, *unit, *street, *eta;
+    lv_obj_t *scr, *ring, *arrow, *pic, *icon, *row, *dist, *unit, *street, *eta;
     gb_nav_t action;
     float farthest;           /* metres to this turn when it was announced */
     char street_was[96];
 } N;
+
+/* The map's arrow as LVGL draws it: a byte of cover for each pixel. */
+static uint8_t s_pic_px[GB_ICON * GB_ICON];
+static uint8_t s_pic_from[GB_ICON_BYTES];
+static const lv_image_dsc_t PIC = {
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = GB_ICON, .h = GB_ICON, .stride = GB_ICON },
+    .data_size = sizeof(s_pic_px),
+    .data = s_pic_px,
+};
 
 bool ui_nav_open(void) { return N.scr != NULL; }
 
@@ -165,8 +175,16 @@ void ui_nav_changed(void)
         N.action = act;
         lv_obj_invalidate(N.arrow);
     }
-    lv_obj_set_flag(N.arrow, LV_OBJ_FLAG_HIDDEN, !on || pic);
-    lv_obj_set_flag(N.icon, LV_OBJ_FLAG_HIDDEN, on && !pic);
+    const bool own = on && ph->nav_pic;           /* Google Maps names no turn, it draws it */
+    if (own && memcmp(s_pic_from, ph->nav_icon, sizeof(s_pic_from)) != 0) {
+        memcpy(s_pic_from, ph->nav_icon, sizeof(s_pic_from));
+        for (int i = 0; i < GB_ICON * GB_ICON; i++)
+            s_pic_px[i] = (uint8_t)(((s_pic_from[i / 4] >> (6 - 2 * (i % 4))) & 3) * 85);
+        lv_obj_invalidate(N.pic);
+    }
+    lv_obj_set_flag(N.pic, LV_OBJ_FLAG_HIDDEN, !own);
+    lv_obj_set_flag(N.arrow, LV_OBJ_FLAG_HIDDEN, !on || pic || own);
+    lv_obj_set_flag(N.icon, LV_OBJ_FLAG_HIDDEN, on && (!pic || own));
     lv_obj_set_flag(N.row, LV_OBJ_FLAG_HIDDEN, !on);
     ui_set_text(N.icon, !on ? ICON_ROUTE : act == GB_NAV_FINISH ? ICON_FLAG : ICON_QUESTION);
     if (!on) {
@@ -213,6 +231,13 @@ void helper_open_nav(void)
     lv_obj_align(N.arrow, LV_ALIGN_TOP_MID, 0, 88);
     lv_obj_remove_flag(N.arrow, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(N.arrow, arrow_cb, LV_EVENT_DRAW_MAIN, NULL);
+    N.pic = lv_image_create(scr);
+    lv_image_set_src(N.pic, &PIC);
+    lv_image_set_scale(N.pic, 256 * PIC_SCALE);
+    lv_obj_set_style_image_recolor(N.pic, COL_TEXT, 0);
+    lv_obj_set_style_image_recolor_opa(N.pic, LV_OPA_COVER, 0);
+    lv_obj_align(N.pic, LV_ALIGN_TOP_MID, 0, 88 + ARROW_H / 2 - GB_ICON / 2);
+    lv_obj_add_flag(N.pic, LV_OBJ_FLAG_HIDDEN);
     N.icon = ui_label(scr, &font_edith_icon, COL_ENERGY, "");
     lv_obj_align(N.icon, LV_ALIGN_TOP_MID, 0, 120);
 

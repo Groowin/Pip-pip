@@ -31,6 +31,10 @@ static const char *TAG = "bota";
 #define BOOT_GPIO        GPIO_NUM_0
 #define TALK_HOLD_MS     350   /* hold BOOT this long to talk */
 #define SENSOR_PERIOD_MS 20
+/* The whole app runs in the LVGL task. The adapter's default of 8 KB is not enough: random use in an
+ * ESP32-S3 emulator took 8148 bytes of the 8192, without the panel driver, and the board froze or
+ * restarted. Settings shows how much was never used. */
+#define UI_STACK         (20 * 1024)
 
 typedef enum { EV_MOTION, EV_STEPS, EV_KEY, EV_TALK_START, EV_TALK_STOP } ev_kind_t;
 typedef struct {
@@ -159,7 +163,14 @@ void app_main(void)
     };
     gpio_config(&boot);
 
-    lv_display_t *disp = bsp_display_start();
+    bsp_display_cfg_t cfg = {
+        .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
+        .rotation = ESP_LV_ADAPTER_ROTATE_0,
+        .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
+        .touch_flags = {.mirror_x = 1, .mirror_y = 1},
+    };
+    cfg.lv_adapter_cfg.task_stack_size = UI_STACK;
+    lv_display_t *disp = bsp_display_start_with_config(&cfg);
     if (!disp) {
         ESP_LOGE(TAG, "display init failed");
         return;

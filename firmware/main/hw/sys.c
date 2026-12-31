@@ -149,6 +149,7 @@ void hal_health(hal_health_t *out)
     out->ram_kb = (uint32_t)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
     out->touch_errors = touch_errors();
     out->screen_errors = screen_errors();
+    out->stack_left = (uint32_t)uxTaskGetStackHighWaterMark(NULL);   /* called from the UI task */
     out->ram_block_kb = (uint32_t)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024);
 }
 

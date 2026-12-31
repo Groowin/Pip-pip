@@ -59,8 +59,8 @@ static int64_t s_conn_at_ms;
 static uint16_t s_tx_handle, s_voice_handle;
 static uint16_t s_mtu = 23;
 static QueueHandle_t s_events, s_tx;
-static gb_rx_t s_rx;                       /* host task only */
-static gb_event_t s_ev;                    /* host task only */
+static EXT_RAM_BSS_ATTR gb_rx_t s_rx;                       /* host task only */
+static EXT_RAM_BSS_ATTR gb_event_t s_ev;                    /* host task only */
 static EXT_RAM_BSS_ATTR tx_line_t s_tx_cur, s_tx_new;   /* LVGL task only */
 static size_t s_tx_off;
 static bool s_tx_busy;

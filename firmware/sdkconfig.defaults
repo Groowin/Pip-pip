@@ -19,8 +19,12 @@ CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=49152
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# without it EXT_RAM_BSS_ATTR does nothing and those buffers stay in internal RAM
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 CONFIG_FREERTOS_HZ=1000
+# a task that runs out of stack stops at that very instruction, not later in somebody else's memory
+CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 # The watchdog follows the screen (health_watch_ui), not the idle tasks: a UI that hangs for 10 s
 # restarts the board and the next boot says where it hung.
@@ -52,6 +56,8 @@ CONFIG_LV_OBJ_STYLE_CACHE=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
 # draw threads at FreeRTOS priority 4 (default 3): above the idle-time work, so swipes stay smooth
 CONFIG_LV_DRAW_THREAD_PRIO=4
+# measured: under 2 KB used; the rest went to the LVGL task (UI_STACK in main.c)
+CONFIG_LV_DRAW_THREAD_STACK_SIZE=4096
 # LVGL hot paths stay in flash/PSRAM (cached): with Bluetooth, 106 KB of LVGL in IRAM pushes the
 # debug exception handler out of jump range of its vector and the link fails.
 CONFIG_LV_FONT_MONTSERRAT_14=y

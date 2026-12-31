@@ -2,8 +2,8 @@
 // One audio task owns the I2S bus: it plays synthesized sound effects, streams the bridge's voice
 // reply and records push-to-talk clips. Both codecs run at 16 kHz, 16 bit, 2 slots (as Waveshare's
 // examples do); we write the mono signal to both slots and average the two microphones.
-// When nothing plays or records and the app allows it, the microphone feeds the offline "Edith"
-// phrase recogniser (wake.c).
+// When nothing plays or records and the app allows it, the microphone feeds the detector of the name
+// (core/kws.c) and, when nobody smarter can answer, the offline phrase recogniser (wake.c).
 #include "board.h"
 
 #include <math.h>
@@ -21,9 +21,12 @@
 static const char *TAG = "audio";
 
 #define FRAMES        256                         /* per write: 16 ms */
-#define VOICE_BUF     (AUDIO_RATE * 2 * 3)        /* 3 s of mono PCM */
+#define VOICE_BUF     (AUDIO_RATE * 2 * 10)       /* 10 s of mono PCM */
+#define VOICE_LEAD    (AUDIO_RATE * 2 * 35 / 100) /* that much is there before it starts: no holes in the words */
+#define VOICE_LOST_MS 2500                        /* the sender went away without an end */
+#define PRE_SAMPLES   (AUDIO_RATE * 14 / 10)      /* heard before the recording began */
 #define REC_SAMPLES   (AUDIO_RATE * AUDIO_REC_MAX_S)
-#define MIC_GAIN_DB   27.0f
+#define MIC_GAIN_DB   30.0f
 
 static esp_codec_dev_handle_t s_spk, s_mic;
 static TaskHandle_t s_task;
@@ -33,7 +36,9 @@ static sfx_player_t s_player;
 static volatile int  s_pending_sfx = -1;
 static volatile bool s_sfx_on;
 static volatile bool s_voice_on, s_voice_ending;
-static volatile bool s_rec_req, s_recording;
+static bool s_voice_plays;             /* enough has come to begin */
+static TickType_t s_voice_last;
+static volatile bool s_rec_req, s_recording, s_rec_pre;
 static volatile TickType_t s_rec_at;   /* start recording after this tick (lets the beep play) */
 static volatile float s_level;
 static int16_t *s_rec;
@@ -41,7 +46,15 @@ static volatile size_t s_rec_n;
 static volatile int s_volume = 70;
 static volatile bool s_volume_new;   /* the audio task writes it to the codec (I2C can wait 100 ms) */
 static bool s_wake_ok;                 /* model loaded */
-static volatile bool s_wake_on;
+static volatile bool s_wake_on, s_wake_cmds;
+static volatile kws_level_t s_level_name = KWS_NORMAL;
+static volatile bool s_name;           /* the name was heard */
+static kws_t *s_kws;
+static int16_t *s_pre;                 /* ring of what the waiting microphone heard */
+static size_t s_pre_at, s_pre_n;
+static vad_t s_vad;                    /* audio task */
+static volatile vad_state_t s_speech;
+static volatile float s_room;          /* how loud the quiet here is */
 static volatile int s_voice_id = -1;   /* last phrase heard, -1 when none */
 static int16_t *s_wake_buf;            /* one MultiNet chunk of mono samples */
 static int s_wake_n;
@@ -70,32 +83,70 @@ static void record_chunk(void)
         vTaskDelay(pdMS_TO_TICKS(5));
         return;
     }
-    double acc = 0;
+    float acc = 0;
     size_t n = s_rec_n;
     for (int i = 0; i < 320; i++) {
         int32_t m = ((int32_t)st[2 * i] + st[2 * i + 1]) / 2;
-        acc += (double)m * m;
+        acc += (float)m * (float)m;
         if (n < REC_SAMPLES) s_rec[n++] = (int16_t)m;
     }
     __atomic_thread_fence(__ATOMIC_RELEASE);   /* audio_rec_peek() reads it on the other core */
     s_rec_n = n;
-    float lvl = sqrtf((float)(acc / 320)) / 5000.0f;
+    const float rms = sqrtf(acc / 320);
+    s_speech = vad_frame(&s_vad, rms);
+    s_room = vad_room(&s_vad);
+    float lvl = rms / 4000.0f;
     if (lvl > 1) lvl = 1;
     s_level = s_level * 0.6f + lvl * 0.4f;
     if (s_rec_n >= REC_SAMPLES) s_recording = false; /* full: hal_ai_listen_stop() still sends it */
 }
 
-/* 20 ms of microphone into the phrase recogniser. */
+/* The last second of the waiting microphone becomes the beginning of the clip. */
+static void rec_begin(void)
+{
+    size_t n = 0;
+    if (s_rec_pre && s_pre) {
+        n = s_pre_n;
+        for (size_t i = 0; i < n; i++) s_rec[i] = s_pre[(s_pre_at + PRE_SAMPLES - n + i) % PRE_SAMPLES];
+    }
+    s_pre_n = 0;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    s_rec_n = n;
+    s_level = 0;
+    vad_start(&s_vad, s_room);
+    s_speech = VAD_WAIT;
+    s_recording = true;
+}
+
+/* 20 ms of microphone into the detector of the name and the phrase recogniser. */
 static void wake_listen_chunk(void)
 {
-    static int16_t st[320 * 2];
+    static int16_t st[320 * 2], mono[320];
     if (esp_codec_dev_read(s_mic, st, sizeof(st)) != ESP_CODEC_DEV_OK) {
         vTaskDelay(pdMS_TO_TICKS(5));
         return;
     }
+    static float acc;
+    static int frames;
+    for (int i = 0; i < 320; i++) {
+        mono[i] = (int16_t)(((int32_t)st[2 * i] + st[2 * i + 1]) / 2);
+        acc += (float)mono[i] * (float)mono[i];
+        s_pre[s_pre_at] = mono[i];
+        s_pre_at = (s_pre_at + 1) % PRE_SAMPLES;
+    }
+    s_pre_n = s_pre_n + 320 < PRE_SAMPLES ? s_pre_n + 320 : PRE_SAMPLES;
+    /* the quiet of the room: falls at once, rises slowly */
+    if (++frames == 5) {
+        const float rms = sqrtf(acc / (320 * 5));
+        s_room = s_room <= 0 || rms < s_room ? rms : s_room + (rms - s_room) * 0.02f;
+        frames = 0;
+        acc = 0;
+    }
+    if (kws_feed(s_kws, mono, s_level_name)) s_name = true;
+    if (!s_wake_ok || !s_wake_cmds) return;
     const int chunk = wake_chunk_samples();
     for (int i = 0; i < 320; i++) {
-        s_wake_buf[s_wake_n++] = (int16_t)(((int32_t)st[2 * i] + st[2 * i + 1]) / 2);
+        s_wake_buf[s_wake_n++] = mono[i];
         if (s_wake_n == chunk) {
             s_wake_n = 0;
             int id = wake_detect(s_wake_buf);
@@ -111,6 +162,7 @@ static void audio_task(void *arg)
     static int16_t mono[FRAMES];
     static uint8_t vbuf[FRAMES * 2 + 1];
     size_t carry = 0; /* an odd byte left from the voice stream */
+    bool waiting = false;
 
     for (;;) {
         if (s_volume_new) {
@@ -136,17 +188,28 @@ static void audio_task(void *arg)
                 continue;
             }
             s_rec_req = false;
-            s_rec_n = 0;
-            s_level = 0;
-            s_recording = true;
+            rec_begin();
         }
         if (s_recording) {
             record_chunk();
             continue;
         }
+        if (s_voice_on && !s_voice_plays) {
+            const TickType_t t = xTaskGetTickCount();
+            if (xStreamBufferBytesAvailable(s_voice) >= VOICE_LEAD || s_voice_ending) {
+                s_voice_plays = true;
+                s_voice_last = t;
+            } else if (t - s_voice_last > pdMS_TO_TICKS(VOICE_LOST_MS)) {
+                s_voice_on = false;
+            } else {
+                vTaskDelay(pdMS_TO_TICKS(10));
+            }
+            continue;
+        }
         if (s_voice_on) {
             size_t got = xStreamBufferReceive(s_voice, vbuf + carry, sizeof(vbuf) - 1 - carry, pdMS_TO_TICKS(30));
             size_t have = carry + got;
+            if (got) s_voice_last = xTaskGetTickCount();
             if (have >= 2) {
                 size_t even = have & ~(size_t)1;
                 memcpy(mono, vbuf, even);
@@ -155,7 +218,8 @@ static void audio_task(void *arg)
                 if (carry) vbuf[0] = vbuf[even];
             } else {
                 carry = have;
-                if (!got && s_voice_ending && xStreamBufferIsEmpty(s_voice)) {
+                if (!got && xStreamBufferIsEmpty(s_voice) &&
+                    (s_voice_ending || xTaskGetTickCount() - s_voice_last > pdMS_TO_TICKS(VOICE_LOST_MS))) {
                     s_voice_on = false;
                     carry = 0;
                 }
@@ -163,8 +227,14 @@ static void audio_task(void *arg)
             continue;
         }
         if (s_wake_on) {
+            waiting = true;
             wake_listen_chunk();
             continue;
+        }
+        if (waiting) {
+            waiting = false;
+            s_pre_n = 0;
+            kws_reset(s_kws);
         }
         if (s_wake_n) {   /* stopped mid-chunk: start clean next time */
             s_wake_n = 0;
@@ -196,7 +266,10 @@ esp_err_t audio_init(void)
 
     s_rec = heap_caps_malloc(REC_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     s_voice = xStreamBufferCreateWithCaps(VOICE_BUF, 1, MALLOC_CAP_SPIRAM);
-    if (!s_rec || !s_voice) return ESP_ERR_NO_MEM;
+    s_pre = heap_caps_malloc(PRE_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    s_kws = heap_caps_malloc(sizeof(kws_t), MALLOC_CAP_INTERNAL);
+    if (!s_rec || !s_voice || !s_pre || !s_kws) return ESP_ERR_NO_MEM;
+    kws_reset(s_kws);
     if (wake_init() == ESP_OK) {
         s_wake_buf = heap_caps_malloc(wake_chunk_samples() * sizeof(int16_t), MALLOC_CAP_INTERNAL);
         s_wake_ok = s_wake_buf != NULL;
@@ -234,8 +307,11 @@ void audio_play_sfx(sfx_id_t id)
 void audio_voice_begin(void)
 {
     if (!s_voice) return;
+    if (s_recording || s_rec_req) return;   /* the owner is talking */
     xStreamBufferReset(s_voice);
     s_voice_ending = false;
+    s_voice_plays = false;
+    s_voice_last = xTaskGetTickCount();
     s_voice_on = true;
     wake();
 }
@@ -243,8 +319,8 @@ void audio_voice_begin(void)
 size_t audio_voice_push(const uint8_t *pcm, size_t len, uint32_t timeout_ms)
 {
     if (!s_voice || !s_voice_on) return 0;
-    size_t sent = 0;
-    TickType_t until = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
+    size_t sent = xStreamBufferSend(s_voice, pcm, len, 0);
+    const TickType_t until = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
     while (sent < len && s_voice_on) {
         TickType_t now = xTaskGetTickCount();
         if ((int32_t)(until - now) <= 0) break;
@@ -271,12 +347,14 @@ bool audio_busy(void)
     return s_sfx_on || s_pending_sfx >= 0 || s_voice_on;
 }
 
-bool audio_rec_start(void)
+bool audio_rec_start(bool pre)
 {
     if (!s_task || !s_rec) return false;
     s_voice_on = false; /* the owner talks over Bota: stop the reply */
     s_rec_n = 0;
-    s_rec_at = xTaskGetTickCount() + pdMS_TO_TICKS(60);
+    s_speech = VAD_WAIT;
+    s_rec_pre = pre;
+    s_rec_at = xTaskGetTickCount() + pdMS_TO_TICKS(pre ? 0 : 60);
     s_rec_req = true;
     wake();
     return true;
@@ -309,13 +387,23 @@ void audio_rec_halt(void)
 
 float audio_mic_level(void) { return s_level; }
 
-void audio_wake_enable(bool on)
+vad_state_t audio_rec_speech(void) { return s_rec_n >= REC_SAMPLES ? VAD_DONE : s_speech; }
+
+void audio_wake_enable(bool on, bool commands, kws_level_t level)
 {
-    s_wake_on = on && s_wake_ok;
+    if (on && !s_wake_on) s_name = false;
+    s_wake_cmds = commands;
+    s_level_name = level;
+    s_wake_on = on && s_kws;
     wake();
 }
 
 int audio_voice_heard(void)
 {
     return __atomic_exchange_n(&s_voice_id, -1, __ATOMIC_ACQ_REL);
+}
+
+bool audio_name_heard(void)
+{
+    return __atomic_exchange_n(&s_name, false, __ATOMIC_ACQ_REL);
 }

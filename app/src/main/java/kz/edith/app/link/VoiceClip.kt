@@ -29,8 +29,9 @@ class VoiceClip {
         }
     }
 
+    /** As a WAV file, the words as loud as if they were said close by. */
     fun wav(): ByteArray {
-        val data = pcm.toByteArray()
+        val data = louder(pcm.toByteArray())
         val out = ByteArrayOutputStream(44 + data.size)
         fun str(s: String) = out.write(s.toByteArray(Charsets.US_ASCII))
         fun le(v: Int, bytes: Int) = repeat(bytes) { out.write(v shr (8 * it)) }
@@ -43,6 +44,29 @@ class VoiceClip {
 
     companion object {
         const val RATE = 16000
+
+        /** A far voice is quiet and sits on a constant offset: both make words hard to recognise. */
+        fun louder(d: ByteArray): ByteArray {
+            val n = d.size / 2
+            if (n == 0) return d
+            fun at(i: Int) = (d[2 * i].toInt() and 0xFF) or (d[2 * i + 1].toInt() shl 8)
+            var sum = 0L
+            for (i in 0 until n) sum += at(i)
+            val mean = (sum / n).toInt()
+            // the loudest 0.1% are clicks
+            val sizes = IntArray(n) { kotlin.math.abs(at(it) - mean) }.apply { sort() }
+            val peak = sizes[(n - 1) - n / 1000]
+            if (peak < 40) return d   // nothing in it
+            val gain = (22000f / peak).coerceIn(1f, 12f)
+            val out = ByteArray(d.size)
+            for (i in 0 until n) {
+                val v = ((at(i) - mean) * gain).toInt().coerceIn(-32768, 32767)
+                out[2 * i] = v.toByte()
+                out[2 * i + 1] = (v shr 8).toByte()
+            }
+            return out
+        }
+
         private const val MAX_LOST = 50
         private const val MAX_SAMPLES = RATE * 15
     }

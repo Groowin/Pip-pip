@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Drives the real app through its screens and saves a screenshot of each.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "app.h"
@@ -28,6 +29,10 @@ void scene_app(void)
 {
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);   /* 2025-12-17 09:40 local (UTC+5) */
     app_init();
+    if (getenv("EDITH_THEME")) {    /* every screen in another style */
+        app()->set.theme = (uint8_t)atoi(getenv("EDITH_THEME"));
+        ui_restyle((ui_theme_t)app()->set.theme);
+    }
     sim_run(800);
     sim_shot("app_00_tips");
     ui_tips_close();
@@ -365,6 +370,9 @@ void scene_app(void)
     helper_open_voice_help();
     sim_run(400);
     sim_shot("app_47_voice");
+    helper_open_style();
+    sim_run(500);
+    sim_shot("app_68_style");
     helper_open_reminders();
     sim_run(400);
     ui_close_sub_screen();

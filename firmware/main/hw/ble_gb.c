@@ -54,6 +54,7 @@ static uint8_t s_own_addr_type;
 static volatile uint16_t s_conn = CONN_NONE;
 static volatile bool s_trusted;
 static volatile bool s_pairing;
+static volatile bool s_voice_ok = true;    /* the owner lets Edith speak now */
 static volatile int s_bonds;
 static int64_t s_conn_at_ms;
 static uint16_t s_tx_handle, s_voice_handle;
@@ -122,6 +123,10 @@ static void on_line(const char *line, void *u)
 {
     (void)u;
     if (!gb_parse_line(line, &s_ev)) return;
+    if (s_ev.type == GB_SAY) {   /* right here, in step with the sound that follows */
+        if (!s_ev.on) audio_voice_end();
+        else if (s_voice_ok) audio_voice_begin();
+    }
     if (xQueueSend(s_events, &s_ev, 0) != pdTRUE) ESP_LOGW(TAG, "event queue full");
 }
 
@@ -134,6 +139,12 @@ static int rx_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *
     static uint8_t buf[512];
     uint16_t len = 0;
     if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof(buf), &len) != 0) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if (len && buf[0] == GB_SOUND) {
+        static EXT_RAM_BSS_ATTR int16_t pcm[1024];
+        const size_t n = adpcm_decode(buf + 1, len - 1u, pcm, 1024, NULL);
+        audio_voice_push((const uint8_t *)pcm, n * 2, 0);
+        return 0;
+    }
     gb_rx_feed(&s_rx, buf, len, on_line, NULL);
     return 0;
 }
@@ -309,9 +320,11 @@ bool hal_phone_send(const char *line)
     return xQueueSend(s_tx, &s_tx_new, 0) == pdTRUE;
 }
 
-bool hal_phone_voice_start(void)
+void hal_phone_voice_allow(bool on) { s_voice_ok = on; }
+
+bool hal_phone_voice_start(bool pre)
 {
-    if (hal_phone_state() != HAL_PHONE_CONNECTED || !audio_rec_start()) return false;
+    if (hal_phone_state() != HAL_PHONE_CONNECTED || !audio_rec_start(pre)) return false;
     memset(&s_voice, 0, sizeof(s_voice));
     s_voice.on = true;
     gb_fmt_voice(s_tx_new.s, sizeof(s_tx_new.s), "start", 0, NULL);
@@ -328,6 +341,15 @@ void hal_phone_voice_stop(const char *state_json)
     s_voice.stopped_at = now_ms();
 }
 
+void hal_phone_voice_cancel(void)
+{
+    audio_rec_halt();
+    if (!s_voice.on) return;
+    s_voice.on = false;
+    gb_fmt_voice(s_tx_new.s, sizeof(s_tx_new.s), "cancel", 0, NULL);
+    xQueueSend(s_tx, &s_tx_new, 0);
+}
+
 /* Sends what has been recorded since the last poll. A block that finds no room is encoded again next time. */
 static void voice_pump(uint16_t conn)
 {
@@ -337,7 +359,7 @@ static void voice_pump(uint16_t conn)
     const int16_t *pcm = audio_rec_peek(&n);
     const size_t fits = s_mtu > 3 + ADPCM_HEAD ? ((size_t)s_mtu - 3 - ADPCM_HEAD) * 2 : 0;
     const size_t block = fits < VOICE_BLOCK ? fits : VOICE_BLOCK;
-    for (int i = 0; i < 8 && block && n > s_voice.sent; i++) {
+    for (int i = 0; i < 12 && block && n > s_voice.sent; i++) {
         size_t k = n - s_voice.sent;
         if (k < block && !all) return;
         if (k > block) k = block;

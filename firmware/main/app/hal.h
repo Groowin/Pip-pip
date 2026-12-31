@@ -10,8 +10,10 @@
 #include <time.h>
 
 #include "gb_proto.h"
+#include "kws.h"
 #include "profile.h"
 #include "sfx.h"
+#include "wake_gate.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -61,12 +63,17 @@ const char     *hal_net_ip(void);
 
 /* Push-to-talk: start recording from the microphones; stop sends the clip with the pet's state
  * (JSON) to the bridge. The reply arrives later through hal_ai_poll(). */
-bool hal_ai_listen_start(void);
+/* pre: the clip begins with the last second before now (the question came in one breath with the name). */
+bool hal_ai_listen_start(bool pre);
 void hal_ai_listen_stop(const char *state_json);
+void hal_ai_listen_cancel(void);              /* nothing was said */
+vad_state_t hal_rec_speech(void);             /* of the running recording: is the owner talking, done, silent? */
 float hal_mic_level(void);                    /* 0..1 recent loudness, for the listening animation */
-/* Offline voice ("Edith ..."): run the engine only while enabled (see wake_gate). hal_voice_heard()
- * returns the last phrase heard (a voice_cmd id) once, or -1. */
-void hal_wake_enable(bool on);
+/* Waiting for the name, only while enabled (see wake_gate). commands: the offline phrases ("Edith, play music")
+ * too; they cost much more work than the name alone. hal_voice_heard() returns the last phrase heard (a
+ * voice_cmd id) once, or -1; hal_name_heard() tells once that the name was said. */
+void hal_wake_enable(bool on, bool commands, kws_level_t level);
+bool hal_name_heard(void);
 int  hal_voice_heard(void);
 
 /* Ask the bridge to react to an event (hatched, evolved, morning, shake ...). Non-blocking. */
@@ -81,7 +88,7 @@ typedef enum {
 
 /* UTF-8 bytes incl. NUL: the bridge caps the line at 400 bytes and heard at 300 (brain.py
  * MAX_LINE_BYTES / MAX_HEARD_BYTES); Kazakh letters take 2 bytes each. */
-#define HAL_AI_TEXT_MAX  416
+#define HAL_AI_TEXT_MAX  1200   /* the Edith app sends longer answers than the bridge */
 #define HAL_AI_HEARD_MAX 320
 
 typedef struct {
@@ -109,8 +116,10 @@ bool hal_phone_send(const char *line);        /* queued, chunked by MTU-3; false
 bool hal_phone_poll(gb_event_t *out);         /* next parsed event from the phone */
 /* The owner's question for the Edith app: starts recording and streams it to the phone while it is spoken.
  * stop sends our state (JSON) after the last of it. The answer comes as a GB_AI event. */
-bool hal_phone_voice_start(void);
+bool hal_phone_voice_start(bool pre);         /* pre: see hal_ai_listen_start() */
 void hal_phone_voice_stop(const char *state_json);
+void hal_phone_voice_cancel(void);
+void hal_phone_voice_allow(bool on);          /* may the Edith app's voice sound here now? */
 void hal_phone_forget(void);                  /* delete bonds (and drop the connection) */
 void hal_set_time(int64_t epoch);             /* time from the phone: clock + RTC; reported as a jump */
 

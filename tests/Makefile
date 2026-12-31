@@ -9,7 +9,7 @@ test_pet: test_pet.c $(CORE)/pet.c $(CORE)/pet.h
 test_motion: test_motion.c $(CORE)/motion.c $(CORE)/motion.h
 	$(CC) $(CFLAGS) -o $@ test_motion.c $(CORE)/motion.c -lm
 
-run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm
+run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws
 	./test_pet
 	./test_motion
 	./test_sfx
@@ -25,9 +25,10 @@ run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_v
 	./test_now
 	./test_reps
 	./test_adpcm
+	./test_kws
 
 clean:
-	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm
+	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws
 
 .PHONY: all run clean
 
@@ -73,3 +74,6 @@ test_reps: test_reps.c $(CORE)/reps.c $(CORE)/reps.h
 
 test_adpcm: test_adpcm.c $(CORE)/adpcm.c $(CORE)/adpcm.h
 	$(CC) $(CFLAGS) -o $@ test_adpcm.c $(CORE)/adpcm.c -lm
+
+test_kws: test_kws.c $(CORE)/kws.c $(CORE)/kws.h $(CORE)/kws_model.h
+	$(CC) $(CFLAGS) -O2 -D_GNU_SOURCE -o $@ test_kws.c $(CORE)/kws.c -lm

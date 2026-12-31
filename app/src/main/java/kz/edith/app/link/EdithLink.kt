@@ -7,6 +7,7 @@ import android.content.*
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import java.util.UUID
 
 /**
@@ -38,6 +39,11 @@ class EdithLink(private val ctx: Context, private val listener: Listener) {
     private var bondTries = 0
     private val out = ArrayDeque<ByteArray>()
     private var rest: ByteArray? = null
+    /** Edith's voice: lines around it and blocks of sound, in this order; and how far it has been sent. */
+    private val sound = ArrayDeque<ByteArray>()
+    private var soundFrom = 0L
+    private var soundMs = 0L
+    private val later = Runnable { pump() }
     private var busy = false
     private val toEnable = ArrayDeque<BluetoothGattCharacteristic>()
     private var voice = false
@@ -97,6 +103,31 @@ class EdithLink(private val ctx: Context, private val listener: Listener) {
         pump()
     }
 
+    /** 16 kHz speech for her loudspeaker. Pieces of one text follow each other; end closes it. */
+    fun say(pcm: ShortArray?, first: Boolean, end: Boolean) = h.post {
+        if (!ready || mtu < 100) return@post
+        if (first) {
+            sound.clear()
+            sound.addLast(ToEdith.say(true).toByteArray())
+            encoder = Adpcm.Encoder()
+        }
+        if (pcm != null) {
+            val per = (mtu - 3 - 1 - Adpcm.HEAD) * 2
+            for (at in 0 until pcm.size - 1 step per) sound.addLast(encoder.block(pcm, at, minOf(per, pcm.size - at) and 1.inv(), 1).also { it[0] = ToEdith.SOUND })
+        }
+        if (end) sound.addLast(ToEdith.say(false).toByteArray())
+        pump()
+    }
+    private var encoder = Adpcm.Encoder()
+
+    /** The owner speaks: she falls silent. */
+    fun hush() = h.post {
+        if (sound.isEmpty()) return@post
+        sound.clear()
+        sound.addLast(ToEdith.say(false).toByteArray())
+        pump()
+    }
+
     /** While a question is spoken the link has to be quick; otherwise it should spare the battery. */
     fun hurry(on: Boolean) = h.post {
         gatt?.requestConnectionPriority(if (on) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
@@ -130,6 +161,8 @@ class EdithLink(private val ctx: Context, private val listener: Listener) {
     private fun close() {
         h.removeCallbacks(stuck)
         h.removeCallbacks(retry)
+        h.removeCallbacks(later)
+        sound.clear()
         val was = ready
         ready = false
         busy = false
@@ -236,10 +269,12 @@ class EdithLink(private val ctx: Context, private val listener: Listener) {
         val g = gatt ?: return
         val c = rx ?: return
         if (busy || !ready) return
-        val data = rest ?: out.removeFirstOrNull() ?: return
+        val data = rest ?: nextSound() ?: out.removeFirstOrNull() ?: return
         val n = minOf(data.size, mtu - 3)
         val piece = data.copyOfRange(0, n)
-        val type = if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        // sound cannot wait for an answer to every block, it would come slower than it plays
+        val quick = data[0] == ToEdith.SOUND && c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
+        val type = if (!quick && c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         val ok = if (Build.VERSION.SDK_INT >= 33) g.writeCharacteristic(c, piece, type) == BluetoothStatusCodes.SUCCESS
         else { c.writeType = type; c.value = piece; g.writeCharacteristic(c) }
@@ -253,7 +288,25 @@ class EdithLink(private val ctx: Context, private val listener: Listener) {
         expect(8000)
     }
 
+    /** The next piece of her voice, but never more than her buffer holds. */
+    private fun nextSound(): ByteArray? {
+        val s = sound.firstOrNull() ?: return null
+        val now = SystemClock.elapsedRealtime()
+        if (s[0] == ToEdith.SOUND) {
+            if (soundMs == 0L || now - soundFrom > soundMs) { soundFrom = now - soundMs }   // it had run dry
+            val ahead = soundMs - (now - soundFrom)
+            if (ahead > AHEAD_MS) {
+                h.removeCallbacks(later)
+                h.postDelayed(later, ahead - AHEAD_MS + 20)
+                return null
+            }
+            soundMs += (s.size - 1 - Adpcm.HEAD) * 2 / 16
+        } else soundMs = 0
+        return sound.removeFirst()
+    }
+
     private companion object {
+        const val AHEAD_MS = 4000L
         val NUS: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
         val RX: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
         val TX: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")

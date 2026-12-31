@@ -2,6 +2,7 @@
 // Regression checks for UI bugs that only show up with LVGL running. Build the simulator with
 // -fsanitize=address,undefined and run: bota_sim OUT regress (exit code = number of failures).
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -279,8 +280,10 @@ static void wake_word_hands_free(void)
 {
     CHECK(sim_wake_enabled());
     sim_set_mic_level(0.6f);
-    CHECK(sim_voice_say("hey edith"));  /* the name alone with the AI reachable: talk to it */
+    CHECK(!sim_voice_say("hey edith"));  /* with the AI the offline phrases rest */
+    CHECK(sim_say_name());               /* the name with the AI reachable: talk to it */
     sim_run(100);
+    CHECK(sim_rec_pre());                /* nothing said right after the name is lost */
     CHECK(app()->listening);
     CHECK(!sim_wake_enabled());          /* no wake word while recording */
     sim_run(1000);                       /* talking */
@@ -288,8 +291,9 @@ static void wake_word_hands_free(void)
     sim_set_mic_level(0.0f);
     sim_run(700);
     CHECK(app()->listening);             /* a short pause does not end it */
-    sim_run(400);
-    CHECK(!app()->listening);            /* 900 ms of quiet after speech */
+    sim_run(700);
+    CHECK(!app()->listening);            /* 1.2 s of quiet after speech */
+    CHECK(app()->thinking);
     sim_push_ai("happy", "Жақсы", "", "");   /* the reply ends "thinking" */
     sim_run(200);
 }
@@ -391,15 +395,157 @@ static void voice_offline_commands(void)
     sim_run(200);
 }
 
+static lv_obj_t *mic_button(void)
+{
+    lv_obj_t *root = lv_obj_get_parent(ui_face());
+    for (int32_t i = 0; i < (int32_t)lv_obj_get_child_count(root); i++) {
+        lv_obj_t *o = lv_obj_get_child(root, i);
+        if (lv_obj_get_width(o) == 60 && lv_obj_get_height(o) == 60) return o;
+    }
+    return NULL;
+}
+
+/* A tap on the microphone is enough; holding it works too, and a second tap ends it. */
+static void mic_tap_and_hold(void)
+{
+    ui_go_home();
+    sim_run(300);
+    lv_obj_t *m = mic_button();
+    CHECK(m != NULL);
+    if (!m) return;
+    sim_set_mic_level(0.0f);
+    lv_obj_send_event(m, LV_EVENT_PRESSED, NULL);
+    sim_run(100);
+    lv_obj_send_event(m, LV_EVENT_RELEASED, NULL);
+    sim_run(1500);
+    CHECK(app()->listening);                 /* it used to send a click, and "I did not hear" came back */
+    sim_set_mic_level(0.6f);
+    sim_run(1200);
+    sim_set_mic_level(0.0f);
+    sim_run(1500);
+    CHECK(!app()->listening && app()->thinking);
+    sim_push_ai("happy", "Жақсы", "", "");
+    sim_run(200);
+    /* held */
+    lv_obj_send_event(m, LV_EVENT_PRESSED, NULL);
+    sim_run(9000);
+    CHECK(app()->listening);                 /* silence does not end it while the finger stays */
+    lv_obj_send_event(m, LV_EVENT_RELEASED, NULL);
+    sim_run(50);
+    CHECK(!app()->listening && app()->thinking);
+    sim_push_ai("happy", "Жақсы", "", "");
+    sim_run(200);
+    /* tapped, and tapped again */
+    lv_obj_send_event(m, LV_EVENT_PRESSED, NULL);
+    lv_obj_send_event(m, LV_EVENT_RELEASED, NULL);
+    sim_run(1000);
+    lv_obj_send_event(m, LV_EVENT_PRESSED, NULL);
+    lv_obj_send_event(m, LV_EVENT_RELEASED, NULL);
+    sim_run(50);
+    CHECK(!app()->listening && app()->thinking);
+    sim_push_ai("happy", "Жақсы", "", "");
+    sim_run(200);
+}
+
+/* Edith asks by herself, waits until she has finished speaking, then listens. */
+static void edith_asks(void)
+{
+    ui_go_home();
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_run(300);
+    CHECK(sim_phone_push("GB({\"t\":\"edith\",\"ai\":true,\"owner\":\"\\u0410\\u043b\\u043c\\u0430\\u0441\"})"));
+    sim_run(100);
+    CHECK(!strcmp(app()->prof.owner, "Алмас") && !strcmp(app()->set.owner, "Алмас"));
+    sim_set_mic_level(0.0f);
+    /* an answer nobody waits for is late; a question of her own is not */
+    CHECK(sim_phone_push("GB({\"t\":\"ai\",\"ok\":true,\"face\":\"happy\",\"line\":\"\\u041a\\u0435\\u0448 \\u049b\\u0430\\u043b\\u0434\\u044b\"})"));
+    sim_run(100);
+    CHECK(!said("Кеш қалды"));
+    CHECK(sim_phone_push("GB({\"t\":\"ai\",\"ok\":true,\"face\":\"happy\",\"line\":\"\\u0421\\u0443 \\u0456\\u0448\\u0442\\u0456\\u04a3 \\u0431\\u0435?\",\"asks\":true,\"more\":true,\"voice\":true})"));
+    sim_run(100);
+    CHECK(said("Су іштің бе?"));
+    CHECK(!app()->listening && app()->more);
+    sim_set_audio_busy(true);                /* her voice */
+    sim_run(6000);
+    CHECK(!app()->listening);
+    sim_set_audio_busy(false);
+    sim_run(600);
+    CHECK(app()->listening && app()->hands_free);
+    sim_phone_log_clear();
+    sim_run(6500);                           /* nobody answers: no harm done */
+    CHECK(!app()->listening && !app()->thinking);
+    CHECK(strstr(sim_phone_log(), "\"cancel\"") != NULL);
+    /* not into work */
+    app_pomo_start();
+    sim_run(100);
+    CHECK(sim_phone_push("GB({\"t\":\"ai\",\"ok\":true,\"line\":\"\\u0428\\u0430\\u0440\\u0448\\u0430\\u0434\\u044b\\u04a3 \\u0431\\u0430?\",\"asks\":true})"));
+    sim_run(100);
+    CHECK(!said("Шаршадың ба?"));
+    app_pomo_stop();
+    /* may she speak now? */
+    CHECK(sim_voice_allowed());
+    app()->set.sound = false;
+    sim_run(100);
+    CHECK(!sim_voice_allowed());
+    app()->set.sound = true;
+    app()->prof.owner[0] = app()->set.owner[0] = 0;
+    sim_phone_set_state(HAL_PHONE_OFF);
+    sim_run(300);
+}
+
+static uint32_t text_bytes(lv_obj_t *o)
+{
+    uint32_t n = lv_obj_check_type(o, &lv_label_class) ? (uint32_t)strlen(lv_label_get_text(o)) : 0;
+    for (int32_t i = 0; i < (int32_t)lv_obj_get_child_count(o); i++) n += text_bytes(lv_obj_get_child(o, i));
+    return n;
+}
+
+/* The whole message is one tap away, however long. */
+static void long_message_opens_whole(void)
+{
+    static char line[8000];
+    ui_go_home();
+    sim_phone_set_state(HAL_PHONE_CONNECTED);
+    sim_run(300);
+    int n = snprintf(line, sizeof(line), "GB({\"t\":\"notify\",\"id\":77,\"src\":\"WhatsApp\",\"title\":\"Ана\",\"body\":\"");
+    for (int i = 0; i < 900; i++) n += snprintf(line + n, sizeof(line) - (size_t)n, "\\u049b");
+    snprintf(line + n, sizeof(line) - (size_t)n, "\"})");
+    CHECK(sim_phone_push(line));
+    sim_run(400);
+    CHECK(strlen(notif_get(app()->phone.notifs, 0)->body) == 1800);
+    sim_touch(233, 280, 60);                 /* the card */
+    sim_run(500);
+    CHECK(ui_sub_active() != NULL);
+    if (ui_sub_active()) CHECK(text_bytes(ui_sub_active()) > 1800);
+    ui_go_home();
+    sim_run(400);
+    app_phone_clear();
+    /* a long answer opens as a page too */
+    lv_obj_send_event(ui_face(), LV_EVENT_DOUBLE_CLICKED, NULL);
+    sim_set_mic_level(0.6f);
+    sim_run(100);
+    app_listen_stop();
+    char big[900];
+    memset(big, 'a', sizeof(big) - 1);
+    big[sizeof(big) - 1] = 0;
+    sim_push_ai("happy", big, "", "");
+    sim_run(500);
+    CHECK(ui_sub_active() != NULL);
+    ui_go_home();
+    sim_phone_set_state(HAL_PHONE_OFF);
+    sim_run(300);
+}
+
 static void double_tap_listens(void)
 {
     sim_set_mic_level(0.0f);
     lv_obj_send_event(ui_face(), LV_EVENT_DOUBLE_CLICKED, NULL);
     sim_run(100);
     CHECK(app()->listening);
-    sim_run(8100);                       /* nobody talks: stops at 8 s */
-    CHECK(!app()->listening);
-    sim_push_ai("happy", "Жақсы", "", "");   /* the reply ends "thinking" */
+    sim_run(3000);
+    CHECK(app()->listening);             /* time to think */
+    sim_run(3200);                       /* nobody talks: nothing is sent */
+    CHECK(!app()->listening && !app()->thinking);
     sim_set_mic_level(0.5f);
     sim_run(200);
 }
@@ -605,7 +751,7 @@ static void profile_from_web_page(void)
     sim_run(300);
     CHECK(strstr(sim_serial_out(), "EDITH OK") != NULL);
     CHECK(!strcmp(app()->prof.owner, "Алмас") && !strcmp(app()->set.owner, "Алмас"));
-    CHECK(said("Сәлем, Алмас"));
+    CHECK(said("Сәлем, Алмас") || said("Туған күніңмен, Алмас"));   /* the second may come at once */
     sim_run(1500);
     CHECK(said("Туған күніңмен, Алмас"));       /* today is the birthday */
     static profile_t saved;
@@ -822,12 +968,12 @@ static void timer_set_on_the_rim(void)
     rim(10, 60, 200, &x, &y);
     rim(20, 60, 200, &x2, &y2);
     sim_swipe(x, y, x2, y2);
-    /* the finger is sampled every 30 ms, so its last step may be missed */
-    CHECK((sub_has("20:00") || sub_has("19:00")) && ui_sub_active() != NULL && app_timer_left() == -1);
+    /* the finger is sampled every 30 ms, so its last steps may be missed */
+    CHECK((sub_has("20:00") || sub_has("19:00") || sub_has("18:00")) && ui_sub_active() != NULL && app_timer_left() == -1);
     sim_touch(233, 233 + 82, 60);
-    CHECK(app_timer_left() >= 19 * 60 - 1 && app_timer_left() <= 20 * 60);
+    CHECK(app_timer_left() >= 18 * 60 - 1 && app_timer_left() <= 20 * 60);
     sim_swipe(x, y, x2, y2);                                    /* a running timer is not turned by mistake */
-    CHECK(app_timer_left() > 18 * 60);
+    CHECK(app_timer_left() > 17 * 60);
     app_timer_stop();
     ui_close_sub_screen();
     sim_run(400);
@@ -1012,6 +1158,43 @@ static void phone_answers(void)
     sim_run(300);
 }
 
+/* Another style builds the main screen again while everything goes on. */
+static void styles_change_at_once(void)
+{
+    const uint8_t was = app()->set.theme;
+    for (int round = 0; round < 6; round++) {
+        helper_open_style();
+        sim_run(400);
+        const uint8_t next = !app()->set.theme;
+        sim_touch(next ? 331 : 135, 223, 60);
+        sim_run(round & 1 ? 40 : 700);          /* also touched again while it still slides */
+        CHECK(app()->set.theme == next && ui_space() == (next == UI_THEME_SPACE) && ui_sub_active() == NULL);
+        ui_open_apps();
+        sim_run(round & 1 ? 40 : 400);
+        for (int i = 0; i < 5; i++) sim_touch(330 + i * 12, 60 + i * 26, 30);
+        sim_run(200);
+        ui_go_home();
+        sim_run(400);
+        ui_say("Сәлем", 300);
+        app_listen_start();
+        sim_run(200);
+        ui_restyle((ui_theme_t)next);            /* and in the middle of a sentence */
+        sim_run(200);
+        CHECK(app()->listening);
+        app_listen_stop();
+        sim_run(300);
+        sim_run(500);
+    }
+    static settings_t saved;
+    app_save_now();
+    CHECK(hal_store_load("set", &saved, sizeof(saved)) && saved.theme == app()->set.theme);
+    helper_open_style();
+    sim_run(400);
+    if (app()->set.theme != was) sim_touch(was ? 331 : 135, 223, 60);
+    ui_go_home();
+    sim_run(500);
+}
+
 int scene_regress(void)
 {
     sim_set_now(1765929600 + 4 * 3600 + 40 * 60);
@@ -1021,6 +1204,10 @@ int scene_regress(void)
     v2_settings_kept();
     sim_run(800);
     first_run_hints();
+    if (getenv("EDITH_THEME")) {   /* all of it in another style */
+        app()->set.theme = (uint8_t)atoi(getenv("EDITH_THEME"));
+        ui_restyle((ui_theme_t)app()->set.theme);
+    }
     unexpected_reset_is_told();
     settings_upgrade_paths();
     sim_advance_wall(200);   /* hatch so games are allowed */
@@ -1037,7 +1224,11 @@ int scene_regress(void)
     phone_time();
     wake_word_gate();
     wake_word_hands_free();
+    if (getenv("EDITH_LATE")) goto late;   /* the emulator of the chip is slow: only the last ones */
     double_tap_listens();
+    mic_tap_and_hold();
+    edith_asks();
+    long_message_opens_whole();
     voice_offline_commands();
     pages_have_no_shadows();
     care_is_for_a_robot();
@@ -1052,6 +1243,7 @@ int scene_regress(void)
     water_is_logged_by_hand();
     night_clock();
     tools_open_and_switch();
+late:
     dial_chooses_and_opens();
     timer_set_on_the_rim();
     route_from_the_phone();
@@ -1060,6 +1252,7 @@ int scene_regress(void)
     phone_answers();
     a_need_leaves_the_game_open();
     screens_closed_early_or_late();
+    styles_change_at_once();
     power_off_saves_and_cuts();
     printf("regress: %d failures\n", failures);
     return failures;

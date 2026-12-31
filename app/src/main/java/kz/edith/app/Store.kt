@@ -30,6 +30,30 @@ class Store(ctx: Context) {
     var place: String?
         get() = p.getString("place", null)
         set(v) = p.edit().putString("place", v).apply()
+    /** The owner's own name, as they typed it. */
+    var owner: String
+        get() = p.getString("owner", "") ?: ""
+        set(v) = p.edit().putString("owner", v.trim().take(30)).apply()
+    /** Are answers said aloud? */
+    var aloud: Boolean
+        get() = p.getBoolean("aloud", true)
+        set(v) = p.edit().putBoolean("aloud", v).apply()
+    /** How often Edith speaks first: 0 never, 1 now and then, 2 often. */
+    var asks: Int
+        get() = p.getInt("asks", 1)
+        set(v) = p.edit().putInt("asks", v).apply()
+    var askedAt: Long
+        get() = p.getLong("asked_at", 0)
+        set(v) = p.edit().putLong("asked_at", v).apply()
+    /** The calendar event a way was prepared for. */
+    var tripFor: Long
+        get() = p.getLong("trip_for", 0)
+        set(v) = p.edit().putLong("trip_for", v).apply()
+    /** The voice was being loaded and never finished: the library crashed on this phone. */
+    var voiceTrying: Int
+        get() = p.getInt("voice_trying", 0)
+        @android.annotation.SuppressLint("ApplySharedPref")
+        set(v) { p.edit().putInt("voice_trying", v).commit() }   // must be on disk before the attempt
     var notifications: Boolean
         get() = p.getBoolean("notifications", true)
         set(v) = p.edit().putBoolean("notifications", v).apply()
@@ -89,28 +113,44 @@ class Store(ctx: Context) {
 
     // --- the AI key: encrypted with a key that never leaves the phone's key store ---
 
-    val hasKey: Boolean get() = p.contains("ai_key")
+    /** Google's key, and beside it one of another service (Groq, xAI). */
+    val hasKey: Boolean get() = p.contains(MAIN) || p.contains(OTHER)
+    val hasMain: Boolean get() = p.contains(MAIN)
+    val hasOther: Boolean get() = p.contains(OTHER)
+    var otherFirst: Boolean
+        get() = p.getBoolean("other_first", false)
+        set(v) = p.edit().putBoolean("other_first", v).apply()
+
+    /** The keys in the order they are asked. */
+    val aiKeys: List<String> get() = listOfNotNull(aiKey, otherKey).let { if (otherFirst) it.reversed() else it }
 
     var aiKey: String?
-        get() = try {
-            p.getString("ai_key", null)?.let { s ->
-                val b = Base64.decode(s, Base64.NO_WRAP)
-                val c = Cipher.getInstance(AES)
-                c.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, b, 0, 12))
-                String(c.doFinal(b, 12, b.size - 12))
-            }
-        } catch (_: Exception) {
-            null   // the key store was cleared: the owner enters the key again
-        }
-        set(v) {
-            if (v.isNullOrBlank()) {
-                p.edit().remove("ai_key").apply()
-                return
-            }
+        get() = read(MAIN)
+        set(v) = write(MAIN, v)
+    var otherKey: String?
+        get() = read(OTHER)
+        set(v) = write(OTHER, v)
+
+    private fun read(name: String): String? = try {
+        p.getString(name, null)?.let { s ->
+            val b = Base64.decode(s, Base64.NO_WRAP)
             val c = Cipher.getInstance(AES)
-            c.init(Cipher.ENCRYPT_MODE, secret())
-            p.edit().putString("ai_key", Base64.encodeToString(c.iv + c.doFinal(v.trim().toByteArray()), Base64.NO_WRAP)).apply()
+            c.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, b, 0, 12))
+            String(c.doFinal(b, 12, b.size - 12))
         }
+    } catch (_: Exception) {
+        null   // the key store was cleared: the owner enters the key again
+    }
+
+    private fun write(name: String, v: String?) {
+        if (v.isNullOrBlank()) {
+            p.edit().remove(name).apply()
+            return
+        }
+        val c = Cipher.getInstance(AES)
+        c.init(Cipher.ENCRYPT_MODE, secret())
+        p.edit().putString(name, Base64.encodeToString(c.iv + c.doFinal(v.trim().toByteArray()), Base64.NO_WRAP)).apply()
+    }
 
     private fun secret(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -126,5 +166,7 @@ class Store(ctx: Context) {
     private companion object {
         const val AES = "AES/GCM/NoPadding"
         const val ALIAS = "edith_ai"
+        const val MAIN = "ai_key"
+        const val OTHER = "ai_key2"
     }
 }

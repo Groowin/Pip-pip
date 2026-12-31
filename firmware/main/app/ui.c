@@ -28,6 +28,7 @@ static uint32_t s_last_activity;
 static lv_obj_t *g_face;
 static lv_obj_t *s_dot_row;
 static lv_obj_t *s_glow;          /* behind the pages */
+static uint32_t s_glow_color = UINT32_MAX;
 
 lv_obj_t *ui_face(void) { return g_face; }
 void ui_set_face(lv_obj_t *f) { g_face = f; }
@@ -148,6 +149,7 @@ lv_obj_t *ui_list_row(lv_obj_t *list, const char *icon, lv_color_t color, const 
     lv_obj_set_style_bg_color(r, COL_PANEL, 0);
     lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(r, 34, 0);
+    ui_edge(r);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *c = lv_obj_create(r);
     lv_obj_remove_style_all(c);
@@ -236,7 +238,7 @@ static void dock_show(bool on)
     s_dock = lv_obj_create(lv_layer_sys());
     lv_obj_remove_style_all(s_dock);
     lv_obj_set_size(s_dock, UI_W, UI_H);
-    lv_obj_set_style_bg_color(s_dock, COL_BG, 0);
+    lv_obj_set_style_bg_color(s_dock, lv_color_black(), 0);   /* unlit in every style */
     lv_obj_set_style_bg_opa(s_dock, LV_OPA_COVER, 0);
     lv_obj_add_flag(s_dock, LV_OBJ_FLAG_CLICKABLE);
     s_dock_clock = ui_label(s_dock, &font_edith_clock, COL_ACCENT, "");
@@ -309,6 +311,14 @@ static void bubble_hide(void)
     page_home_bubble(0);
     if (s_bubble_timer) lv_timer_delete(s_bubble_timer);
     s_bubble_timer = NULL;
+}
+
+/* Gone too soon? A tap keeps the words on a page of their own. */
+static void bubble_cb(lv_event_t *e)
+{
+    (void)e;
+    ui_read("", lv_label_get_text(s_bubble_lbl));
+    bubble_hide();
 }
 
 static char s_said[160];
@@ -398,10 +408,9 @@ void page_home_set_thinking(bool on);
 
 void ui_home_light(lv_color_t color)
 {
-    static uint32_t shown = UINT32_MAX;
     const uint32_t c = lv_color_to_u32(color);
-    if (c == shown || !s_glow) return;
-    shown = c;
+    if (c == s_glow_color || !s_glow) return;
+    s_glow_color = c;
     ui_glow_set(s_glow, color, 45);
 }
 
@@ -466,7 +475,7 @@ static void update_dots(void)
     for (int i = 0; i < PAGE_COUNT; i++) {
         bool on = s_tiles[i] == act;
         lv_obj_set_size(s_dots[i], on ? 20 : 8, 8);
-        lv_obj_set_style_bg_color(s_dots[i], on ? COL_TEXT : lv_color_hex(0x4A515E), 0);
+        lv_obj_set_style_bg_color(s_dots[i], on ? COL_TEXT : lv_color_lighten(lv_color_hex(ui_pal->track), 40), 0);
     }
 }
 
@@ -551,6 +560,7 @@ lv_obj_t *ui_sub_screen_from(const char *title, lv_color_t accent, ui_from_t fro
     if (s_sub) ui_close_sub_screen();
     lv_obj_t *scr = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(scr, COL_BG, 0);
+    ui_sky_behind(scr);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr, sub_gesture_cb, LV_EVENT_GESTURE, NULL);
 
@@ -563,7 +573,8 @@ lv_obj_t *ui_sub_screen_from(const char *title, lv_color_t accent, ui_from_t fro
         lv_obj_set_style_pad_hor(h, 18, 0);
         lv_obj_set_style_bg_color(h, COL_PANEL2, LV_STATE_PRESSED);
         lv_obj_set_style_bg_color(h, COL_BG, 0);
-        lv_obj_set_style_bg_opa(h, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_opa(h, ui_space() ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_opa(h, LV_OPA_COVER, LV_STATE_PRESSED);
         lv_obj_set_ext_click_area(h, 14);
         lv_obj_t *t = ui_label(h, &font_edith_m, accent, "");
         lv_label_set_text_fmt(t, ICON_LEFT "  %s", title);
@@ -665,14 +676,10 @@ static void render_ready_cb(lv_event_t *e)
 int ui_fps(void) { return s_fps; }
 
 /* ---- init ----------------------------------------------------------------------------------------- */
-void ui_init(void)
+/* The four pages, the light behind them and the dots, in the current style. */
+static void build_main(void)
 {
-    lv_display_t *disp = lv_display_get_default();
-    s_fps_t0 = lv_tick_get();
-    lv_display_add_event_cb(disp, render_ready_cb, LV_EVENT_RENDER_READY, NULL);
-    lv_theme_t *th = lv_theme_default_init(disp, COL_ACCENT, COL_AI, true, &font_edith_m);
-    lv_display_set_theme(disp, th);
-
+    s_glow_color = UINT32_MAX;
     s_main = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(s_main, COL_BG, 0);
     lv_obj_remove_flag(s_main, LV_OBJ_FLAG_SCROLLABLE);
@@ -711,6 +718,37 @@ void ui_init(void)
         lv_obj_set_style_radius(s_dots[i], 4, 0);
         lv_obj_set_style_bg_opa(s_dots[i], LV_OPA_COVER, 0);
     }
+}
+
+void ui_restyle(ui_theme_t t)
+{
+    lv_obj_t *old = s_main;
+    bubble_hide();
+    ui_theme_set(t);
+    build_main();
+    ui_go_page(PAGE_HOME, false);
+    page_home_set_listening(app()->listening);
+    page_home_set_thinking(app()->thinking);
+    ui_refresh();
+    if (s_sub) {
+        ui_close_sub_screen();      /* slides away and shows the new home */
+    } else {
+        lv_screen_load(s_main);
+    }
+    lv_obj_set_user_data(old, s_closed);
+    s_closed = old;
+    lv_timer_resume(s_screens_timer);
+}
+
+void ui_init(void)
+{
+    lv_display_t *disp = lv_display_get_default();
+    s_fps_t0 = lv_tick_get();
+    lv_display_add_event_cb(disp, render_ready_cb, LV_EVENT_RENDER_READY, NULL);
+    lv_theme_t *th = lv_theme_default_init(disp, COL_ACCENT, COL_AI, true, &font_edith_m);
+    lv_display_set_theme(disp, th);
+    ui_theme_set((ui_theme_t)app()->set.theme);
+    build_main();
 
     /* speech bubble (top layer so it shows on every page) */
     s_bubble = lv_obj_create(lv_layer_top());
@@ -722,7 +760,8 @@ void ui_init(void)
     lv_obj_set_style_radius(s_bubble, 24, 0);
     lv_obj_set_style_pad_hor(s_bubble, 18, 0);
     lv_obj_set_style_pad_ver(s_bubble, 10, 0);
-    lv_obj_remove_flag(s_bubble, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_bubble, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_bubble, bubble_cb, LV_EVENT_SHORT_CLICKED, NULL);
     s_bubble_lbl = ui_label(s_bubble, &font_edith_m, COL_INK, "");
     lv_label_set_long_mode(s_bubble_lbl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_max_width(s_bubble_lbl, 290, 0);

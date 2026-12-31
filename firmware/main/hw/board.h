@@ -8,6 +8,8 @@
 #include <stdint.h>
 #include <time.h>
 
+#include "kws.h"
+#include "wake_gate.h"
 #include "driver/i2c_master.h"
 #include "esp_err.h"
 #include "motion.h"
@@ -51,8 +53,12 @@ void      audio_voice_end(void);
 void      audio_voice_abort(void);
 bool      audio_busy(void);
 /* Recording into a PSRAM buffer (max AUDIO_REC_MAX_S seconds). */
-#define AUDIO_REC_MAX_S 12
-bool      audio_rec_start(void);
+#define AUDIO_REC_MAX_S 14
+/* pre: begin with the last second or so that was already heard while waiting for the name, so that a question
+ * spoken in one breath with it is whole. */
+bool      audio_rec_start(bool pre);
+/* Is the owner talking, done, or did nobody talk? For a recording that no finger ends. */
+vad_state_t audio_rec_speech(void);
 /* Stops recording and returns the clip (mono s16le). The buffer stays valid until the next start. */
 const int16_t *audio_rec_stop(size_t *samples);
 /* The same clip without waiting: how much of it is there so far, and an end that returns at once (the last
@@ -60,9 +66,11 @@ const int16_t *audio_rec_stop(size_t *samples);
 const int16_t *audio_rec_peek(size_t *samples);
 void      audio_rec_halt(void);
 float     audio_mic_level(void);
-/* Offline "Edith" phrases: listen while on (and idle); it keeps listening after a hit. */
-void      audio_wake_enable(bool on);
+/* Listens for the name while on (and idle), and with commands also for the offline phrases; it keeps listening
+ * after a hit. */
+void      audio_wake_enable(bool on, bool commands, kws_level_t level);
 int       audio_voice_heard(void);   /* last phrase heard (voice_cmd id) once, else -1 */
+bool      audio_name_heard(void);    /* the name was heard: once */
 
 /* ---- Wi-Fi, time sync and the AI bridge ---- */
 void      net_init(void);

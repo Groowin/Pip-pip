@@ -16,6 +16,9 @@ bool sim_wake_enabled(void);   /* what the app last passed to hal_wake_enable() 
 /* someone says an offline voice phrase, e.g. "edith" or "edith what time is it" (heard only while
  * enabled); false when it is not one of the phrases */
 bool sim_voice_say(const char *text);
+bool sim_say_name(void);       /* «Эдит»: heard by the name detector while it is on */
+bool sim_rec_pre(void);        /* the last recording began with what was heard before it */
+bool sim_voice_allowed(void);
 void sim_set_tilt(float x, float y);
 void sim_add_reps(uint32_t n);      /* repetitions the sensor saw; ignored while counting is off */
 bool sim_reps_enabled(void);

@@ -137,9 +137,24 @@ void helper_open_voice_help(void)
         { ICON_SMILE, "Қалайсың?", 0x43DB7D },
         { ICON_MOON, "Қайырлы түн", 0xA597FF },
     };
+    static const struct {
+        const char *icon, *say;
+        uint32_t color;
+    } ASK[] = {   /* the phone understands these in any words */
+        { ICON_BELL, "Тоғызда еске сал", 0xFFD54A },
+        { ICON_ROUTE, "Арбатқа апар", 0x5EB0FF },
+        { ICON_PHONE, "Анама қоңырау шал", 0x43DB7D },
+        { ICON_CLOUD, "Ауа райы қандай?", 0x5EB0FF },
+        { ICON_ID_CARD, "Атым кім?", 0xFFB454 },
+    };
+    const bool ai = app_ai_ready();
+    if (ai) {
+        for (size_t i = 0; i < sizeof(ASK) / sizeof(ASK[0]); i++)
+            ui_list_row(l, ASK[i].icon, lv_color_hex(ASK[i].color), ASK[i].say, "", NULL, NULL);
+    }
     for (size_t i = 0; i < sizeof(SAY) / sizeof(SAY[0]); i++)
         ui_list_row(l, SAY[i].icon, lv_color_hex(SAY[i].color), SAY[i].say, "", NULL, NULL);
-    lv_obj_t *f = ui_label(l, &font_edith_s, COL_MUTED, "Интернетсіз істейді.\nОрысша, ағылшынша да түсінеді.");
+    lv_obj_t *f = ui_label(l, &font_edith_s, COL_MUTED, ai ? "Өз сөзіңмен айта бер,\nқалғанын телефон түсінеді." : "Интернетсіз істейді.\nОрысша, ағылшынша да түсінеді.");
     lv_obj_set_style_text_align(f, LV_TEXT_ALIGN_CENTER, 0);
 }
 

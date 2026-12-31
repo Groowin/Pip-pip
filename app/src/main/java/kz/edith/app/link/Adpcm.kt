@@ -16,6 +16,39 @@ object Adpcm {
 
     fun tag(block: ByteArray): Int = block[3].toInt() and 0xFF
 
+    /** Encodes sound for Edith's loudspeaker; one for each piece of speech. */
+    class Encoder {
+        private var pred = 0
+        private var idx = 0
+        private var tag = 0
+
+        /** One block of n samples (an even number). lead: bytes left free before it. */
+        fun block(pcm: ShortArray, from: Int, n: Int, lead: Int = 0): ByteArray {
+            val out = ByteArray(lead + HEAD + n / 2)
+            out[lead] = pred.toByte()
+            out[lead + 1] = (pred shr 8).toByte()
+            out[lead + 2] = idx.toByte()
+            out[lead + 3] = tag++.toByte()
+            for (i in 0 until n - 1 step 2) out[lead + HEAD + i / 2] = (one(pcm[from + i].toInt()) or (one(pcm[from + i + 1].toInt()) shl 4)).toByte()
+            return out
+        }
+
+        private fun one(v: Int): Int {
+            var step = STEP[idx]
+            var d = v - pred
+            var code = 0
+            if (d < 0) { code = 8; d = -d }
+            var back = step shr 3
+            for (bit in intArrayOf(4, 2, 1)) {
+                if (d >= step) { code = code or bit; d -= step; back += step }
+                step = step shr 1
+            }
+            pred = (if (code and 8 != 0) pred - back else pred + back).coerceIn(-32768, 32767)
+            idx = (idx + INDEX[code and 7]).coerceIn(0, STEP.size - 1)
+            return code
+        }
+    }
+
     /** The samples of one block, or null when it is not one. */
     fun decode(block: ByteArray): ShortArray? {
         if (block.size <= HEAD) return null

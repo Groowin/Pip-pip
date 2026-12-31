@@ -73,6 +73,8 @@ typedef struct {
     float mic_level;
     uint32_t next_zzz, next_sparkle, next_tear;
     bool paused;
+    bool own_bg;
+    lv_color_t bg;
     /* redraw bookkeeping */
     bool dirty_all;
     bool have_drawn;
@@ -544,7 +546,7 @@ static void draw_cb(lv_event_t *e)
     face_t *f = lv_obj_get_user_data(obj);
     if (!f) return;
     pen_t p = world_pen(obj, f, lv_event_get_layer(e), NULL);
-    p.bg = bg_behind(obj);
+    p.bg = f->own_bg ? f->bg : bg_behind(obj);
     render(f, &p);
 }
 
@@ -658,6 +660,14 @@ static void delete_cb(lv_event_t *e)
 }
 
 /* ---- public ------------------------------------------------------------------------------------ */
+void face_set_bg(lv_obj_t *obj, lv_color_t c)
+{
+    face_t *f = lv_obj_get_user_data(obj);
+    f->own_bg = true;
+    f->bg = c;
+    f->dirty_all = true;
+}
+
 lv_obj_t *face_create(lv_obj_t *parent, int32_t size)
 {
     lv_obj_t *obj = lv_obj_create(parent);

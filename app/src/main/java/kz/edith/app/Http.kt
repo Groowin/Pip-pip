@@ -25,7 +25,7 @@ object Http {
             if (body != null) {
                 c.requestMethod = "POST"
                 c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
+                if ("Content-Type" !in headers) c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body) }
             }
             if (c.responseCode !in 200..299) throw HttpError(c.responseCode, c.errorStream?.use { it.readBytes().decodeToString().take(2000) } ?: "")
@@ -38,7 +38,7 @@ object Http {
     /** What went wrong on the way, in words for the owner. */
     fun why(e: IOException): String = when (e) {
         is UnknownHostException, is ConnectException, is NoRouteToHostException -> "Интернет жоқ сияқты."
-        is SocketTimeoutException -> "Google уақытында жауап бермеді. Қайта сұра."
+        is SocketTimeoutException -> "Жауап уақытында келмеді. Қайта сұра."
         is SSLException -> "Қауіпсіз байланыс ашылмады. Телефонның сағатын, VPN-ді тексер."
         else -> "Байланыс үзілді (${e.javaClass.simpleName})."
     }

@@ -40,14 +40,15 @@ extern volatile float g_tilt_x, g_tilt_y;
 void board_post_ai(int kind, const char *face, const char *text, const char *heard, const char *action)
 {
     if (!s_ai_q) return;
-    hal_ai_msg_t m;
-    memset(&m, 0, sizeof(m));
-    m.kind = (hal_ai_kind_t)kind;
-    snprintf(m.face, sizeof(m.face), "%s", face ? face : "");
-    snprintf(m.text, sizeof(m.text), "%s", text ? text : "");
-    snprintf(m.heard, sizeof(m.heard), "%s", heard ? heard : "");
-    snprintf(m.action, sizeof(m.action), "%s", action ? action : "");
-    if (xQueueSend(s_ai_q, &m, pdMS_TO_TICKS(100)) != pdTRUE) ESP_LOGW(TAG, "ai queue full");
+    hal_ai_msg_t *m = heap_caps_calloc(1, sizeof(*m), MALLOC_CAP_SPIRAM);   /* too big for a small stack */
+    if (!m) return;
+    m->kind = (hal_ai_kind_t)kind;
+    snprintf(m->face, sizeof(m->face), "%s", face ? face : "");
+    snprintf(m->text, sizeof(m->text), "%s", text ? text : "");
+    snprintf(m->heard, sizeof(m->heard), "%s", heard ? heard : "");
+    snprintf(m->action, sizeof(m->action), "%s", action ? action : "");
+    if (xQueueSend(s_ai_q, m, pdMS_TO_TICKS(100)) != pdTRUE) ESP_LOGW(TAG, "ai queue full");
+    heap_caps_free(m);
 }
 
 void board_time_stepped(int64_t delta)
@@ -240,12 +241,12 @@ static void store_flush(void)
 hal_net_state_t hal_net_state(void) { return (hal_net_state_t)net_state(); }
 const char *hal_net_ip(void) { return net_ip(); }
 
-bool hal_ai_listen_start(void)
+bool hal_ai_listen_start(bool pre)
 {
     if (s_talk_pending) return false;   /* the last question is still being handed over */
     /* talking over the reply is fine: the upload is done and audio_rec_start stops the voice */
     if (net_busy() && !net_streaming()) return false;
-    return audio_rec_start();
+    return audio_rec_start(pre);
 }
 
 void hal_ai_listen_stop(const char *state_json)
@@ -255,8 +256,12 @@ void hal_ai_listen_stop(const char *state_json)
     if (s_worker) xTaskNotifyGive(s_worker);
 }
 
+void hal_ai_listen_cancel(void) { audio_rec_halt(); }
+
+vad_state_t hal_rec_speech(void) { return audio_rec_speech(); }
 float hal_mic_level(void) { return audio_mic_level(); }
-void hal_wake_enable(bool on) { audio_wake_enable(on); }
+void hal_wake_enable(bool on, bool commands, kws_level_t level) { audio_wake_enable(on, commands, level); }
+bool hal_name_heard(void) { return audio_name_heard(); }
 int hal_voice_heard(void) { return audio_voice_heard(); }
 
 bool hal_ai_event(const char *event, const char *state_json) { return net_event(event, state_json); }

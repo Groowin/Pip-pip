@@ -29,6 +29,8 @@ static void set_hidden(lv_obj_t *o, bool hide)
 #define FACE_Y 46
 static struct {
     lv_obj_t *root, *clock, *date, *battery, *face, *mic, *ring, *moon;
+    lv_obj_t *orb, *deep;      /* the glass world her eyes are in, and its dark inside; only in the detailed style */
+    uint32_t orb_color;
     lv_obj_t *now, *now_icon, *now_text;
     now_kind_t kind;
     bool now_hidden, listening, thinking;
@@ -46,11 +48,21 @@ static void face_event_cb(lv_event_t *e)
     else if (c == LV_EVENT_PRESSING) face_look_at(H.face, p.x, p.y);
 }
 
+/* A tap: talk, and it ends by itself. Held: it listens as long as the finger stays. */
+#define TAP_MS 600
 static void mic_event_cb(lv_event_t *e)
 {
-    lv_event_code_t c = lv_event_get_code(e);
-    if (c == LV_EVENT_PRESSED) app_listen_start();
-    else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) app_listen_stop();
+    static uint32_t since;
+    static bool ends;   /* this touch was the one that ended the listening */
+    if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
+        ends = app()->listening;
+        since = lv_tick_get();
+        if (ends) app_listen_stop();
+        else app_listen_start();
+    } else if (!ends) {
+        if (lv_tick_elaps(since) < TAP_MS) app_listen_let_go();
+        else app_listen_stop();
+    }
 }
 
 /* The line opens the screen it is about. */
@@ -73,6 +85,7 @@ static void now_cb(lv_event_t *e)
 
 void page_home_create(lv_obj_t *tile)
 {
+    memset(&H, 0, sizeof(H));
     H.root = ui_page_root(tile);
     lv_obj_set_style_bg_color(H.root, lv_color_hex(0x060A1A), 0);   /* seen at night only */
 
@@ -88,7 +101,23 @@ void page_home_create(lv_obj_t *tile)
     lv_obj_align(H.moon, LV_ALIGN_LEFT_MID, 44, -42);
     lv_obj_add_flag(H.moon, LV_OBJ_FLAG_HIDDEN);
 
-    H.face = face_create(H.root, 250);
+    if (ui_space()) {
+        H.deep = lv_obj_create(H.root);
+        lv_obj_remove_style_all(H.deep);
+        lv_obj_set_size(H.deep, 234, 234);
+        lv_obj_set_style_radius(H.deep, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(H.deep, lv_color_hex(UI_CORE), 0);
+        lv_obj_set_style_bg_opa(H.deep, LV_OPA_COVER, 0);
+        lv_obj_remove_flag(H.deep, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(H.deep, LV_ALIGN_CENTER, 0, FACE_Y);
+    }
+    H.face = face_create(H.root, H.deep ? 214 : 250);
+    if (H.deep) {
+        face_set_bg(H.face, lv_color_hex(UI_CORE));
+        H.orb_color = 0x7FE7FF;
+        H.orb = ui_planet(H.root, 238, 20, lv_color_hex(H.orb_color), 7, -64);
+        if (H.orb) lv_obj_align(H.orb, LV_ALIGN_CENTER, 0, FACE_Y);
+    }
     lv_obj_align(H.face, LV_ALIGN_CENTER, 0, FACE_Y);
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_SHORT_CLICKED, NULL);
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_DOUBLE_CLICKED, NULL);
@@ -103,6 +132,7 @@ void page_home_create(lv_obj_t *tile)
     lv_obj_remove_style_all(H.now);
     lv_obj_set_size(H.now, LV_SIZE_CONTENT, 54);
     lv_obj_set_style_radius(H.now, 27, 0);
+    ui_edge(H.now);
     lv_obj_set_style_bg_color(H.now, COL_PANEL, 0);
     lv_obj_set_style_bg_color(H.now, COL_PANEL2, LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(H.now, LV_OPA_COVER, 0);
@@ -118,7 +148,7 @@ void page_home_create(lv_obj_t *tile)
     lv_obj_set_height(H.now_text, lv_font_get_line_height(&font_edith_m));
     lv_obj_add_event_cb(H.now, now_cb, LV_EVENT_CLICKED, NULL);
 
-    /* hold to talk; only there while the AI can answer */
+    /* only there while the AI can answer */
     H.mic = ui_round_btn(H.root, 60, COL_AI, ICON_MIC, NULL, NULL, NULL);
     lv_obj_align(H.mic, LV_ALIGN_RIGHT_MID, -32, 0);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_PRESSED, NULL);
@@ -162,7 +192,9 @@ void page_home_bubble(int32_t height)
     /* one line fits under the eyes; for more, they move up, over the clock at most */
     const int32_t up = LV_CLAMP(0, height - 54, 90);
     lv_obj_align(H.face, LV_ALIGN_CENTER, 0, FACE_Y - up);
-    set_hidden(H.clock, up > 40);
+    if (H.deep) lv_obj_align(H.deep, LV_ALIGN_CENTER, 0, FACE_Y - up);
+    if (H.orb) lv_obj_align(H.orb, LV_ALIGN_CENTER, 0, FACE_Y - up);
+    set_hidden(H.clock, up > (H.deep ? 8 : 40));
 }
 
 /* What Edith asks for, in words. */
@@ -289,7 +321,7 @@ void page_home_refresh(void)
     if (!H.root) return;
     const pet_t *p = &app()->pet;
     const bool night = p->asleep && p->lights_off;
-    lv_obj_set_style_bg_opa(H.root, night ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(H.root, night && !H.deep ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     set_hidden(H.moon, !night);
     set_hidden(H.now, H.now_hidden || pet_is_egg(p));
 
@@ -297,7 +329,14 @@ void page_home_refresh(void)
     face_look_from_pet(&look, p, hal_clock());
     look.lights_off = night;
     face_set_look(H.face, &look);
-    ui_home_light(face_tint(H.face));
+    const lv_color_t tint = face_tint(H.face);
+    ui_home_light(tint);
+    if (H.orb) {
+        const uint32_t c = lv_color_to_u32(tint) & 0xFFFFFF;
+        if (c != H.orb_color) ui_planet_paint(H.orb, tint, 7);
+        H.orb_color = c;
+        lv_obj_set_style_image_opa(H.orb, night ? LV_OPA_40 : LV_OPA_COVER, 0);
+    }
 
     set_hidden(H.mic, !app_ai_ready());
     page_home_tick();
@@ -335,6 +374,7 @@ static void more_cb(lv_event_t *e)
 
 void page_pet_create(lv_obj_t *tile)
 {
+    memset(&S, 0, sizeof(S));
     S.root = ui_page_root(tile);
     S.name = ui_label(S.root, &font_edith_l, COL_ACCENT, "Эдит");
     lv_obj_align(S.name, LV_ALIGN_TOP_MID, 0, 26);
@@ -349,6 +389,7 @@ void page_pet_create(lv_obj_t *tile)
         lv_obj_remove_style_all(t);
         lv_obj_set_size(t, 164, 114);
         lv_obj_set_style_radius(t, 34, 0);
+        ui_edge(t);
         lv_obj_set_style_bg_color(t, COL_PANEL, 0);
         lv_obj_set_style_bg_color(t, ui_tint(c), LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
@@ -473,6 +514,7 @@ static void today_cb(lv_event_t *e)
 
 void page_today_create(lv_obj_t *tile)
 {
+    memset(&D, 0, sizeof(D));
     D.root = ui_page_root(tile);
     D.title = ui_label(D.root, &font_edith_m, COL_TEXT, "");
     lv_obj_align(D.title, LV_ALIGN_TOP_MID, 0, 36);
@@ -482,6 +524,7 @@ void page_today_create(lv_obj_t *tile)
     lv_obj_set_size(c, 356, 92);
     lv_obj_set_style_radius(c, 36, 0);
     lv_obj_set_style_bg_color(c, COL_PANEL, 0);
+    ui_edge(c);
     lv_obj_set_style_bg_color(c, COL_PANEL2, LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, 84);

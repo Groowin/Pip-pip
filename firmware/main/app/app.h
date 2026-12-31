@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define SETTINGS_VERSION 4   /* 3 added wake_word, 4 the fields after it; older saves are converted on load */
+#define SETTINGS_VERSION 5   /* 3 added wake_word, 4 the fields after it, 5 those from theme on; older saves are converted on load */
 
 typedef struct {
     uint16_t version;
@@ -45,6 +45,8 @@ typedef struct {
     bool     dock_clock;      /* on the charger: a dim clock instead of a dark screen */
     uint8_t  water_goal;      /* glasses a day */
     bool     tips_seen;       /* the first-run hints were read */
+    uint8_t  theme;           /* ui_theme_t */
+    uint8_t  name_level;      /* kws_level_t: how easily «Эдит» is heard */
 } settings_t;
 
 typedef struct {
@@ -116,9 +118,11 @@ typedef struct {
     bool       thinking;
     bool       asked_phone;         /* the question went to the phone, not to the bridge */
     uint32_t   answer_by_ms;        /* no answer by then: say so (0 = not waiting for the phone) */
-    bool       hands_free;          /* started by "Edith" or a double tap: ends on its own */
-    vad_end_t  vad;
-    bool       wake_on;             /* what hal_wake_enable() was last told */
+    bool       hands_free;          /* started by "Edith" or a tap: ends on its own */
+    bool       more, more_voice;    /* she asked something: listen when she has finished (speaking) */
+    uint32_t   more_ms;             /* ... at this time */
+    bool       wake_on, wake_cmds;  /* what hal_wake_enable() was last told */
+    uint8_t    wake_level;
     vlisten_t  voice;               /* "Edith" heard alone: waiting for a command */
 
     bool       dirty;
@@ -172,9 +176,11 @@ void app_alarm_dismiss(void);
 /* AI helper. */
 bool app_ai_ready(void);             /* someone can answer: the Edith app on the phone, or the bridge */
 void app_listen_start(void);
-void app_listen_stop(void);
-/* Listening that stops by itself after a pause (wake word, double tap on the face). */
+void app_listen_stop(void);          /* the question is complete: send it */
+/* Listening that stops by itself after a pause (the name, a tap on the microphone or two on the face). */
 void app_listen_hands_free(void);
+/* The finger left the microphone at once: go on listening without it. */
+void app_listen_let_go(void);
 void app_ai_event(const char *event);
 
 /* Phone (Gadgetbridge). */

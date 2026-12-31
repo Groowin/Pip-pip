@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit
 /** Does what the owner asked for. Returns another line to say when it could not. */
 class Doer(private val c: Context, private val edith: Edith) {
     fun run(a: Action?): String? = when (a) {
-        null, is Action.OnEdith -> null
+        null, is Action.OnEdith, is Action.Look -> null
+        is Action.Name -> { edith.named(a.name); null }
         is Action.Route -> open(route(a.to), "Маршрут дайын", a.to)
         is Action.Call -> call(a.who)
         is Action.Music -> open(Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
@@ -33,6 +34,10 @@ class Doer(private val c: Context, private val edith: Edith) {
         is Action.Reminder -> remind(a)
         is Action.Player -> { edith.main.post { edith.music.command(a.command) }; null }
     }
+
+    /** The way is ready behind one tap; nothing opens by itself. */
+    fun prepare(place: String) =
+        Notes.show(c, Notes.ID_ACTION, Notes.build(c, Notes.URGENT, "Маршрут дайын", place, Notes.tap(c, route(place).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "trip".hashCode())).build())
 
     private fun web(u: String) = Intent(Intent.ACTION_VIEW, Uri.parse(u))
 
@@ -120,6 +125,7 @@ object Reminders {
             e.changed()
             Notes.show(c, Notes.ID_REMINDER + r.id, Notes.build(c, Notes.URGENT, r.text, "Эдит еске салды", Notes.tap(c, Edith.openApp(c))).build())
             e.send(ToEdith.notify(0x40000000L + r.id, "Еске салу", r.text, ""))
+            e.speaker.onEdith("Еске салу уақыты келді: ${r.text}.")
             // a process woken only for this may still be connecting to her
             if (e.now.value.link != Link.READY) e.io.schedule({ e.send(ToEdith.notify(0x40000000L + r.id, "Еске салу", r.text, "")) }, 8, TimeUnit.SECONDS)
         }

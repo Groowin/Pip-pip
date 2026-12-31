@@ -25,6 +25,7 @@ class EdithService : Service() {
     private val scope = MainScope()
     private var hears = false
     private var hourly: ScheduledFuture<*>? = null
+    private var curious: ScheduledFuture<*>? = null
     private val clock = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = Edith.of(c).sendTime()
     }
@@ -42,6 +43,7 @@ class EdithService : Service() {
         hourly = e.io.scheduleWithFixedDelay({
             if (e.now.value.link == Link.READY) { e.sendTime(); runCatching { Weather.send(e) } }
         }, 60, 60, TimeUnit.MINUTES)
+        curious = e.io.scheduleWithFixedDelay({ runCatching { e.wonder() } }, 5, 5, TimeUnit.MINUTES)
         e.connect()
     }
 
@@ -71,6 +73,7 @@ class EdithService : Service() {
     override fun onDestroy() {
         scope.cancel()
         hourly?.cancel(false)
+        curious?.cancel(false)
         runCatching { unregisterReceiver(clock) }
         super.onDestroy()
     }

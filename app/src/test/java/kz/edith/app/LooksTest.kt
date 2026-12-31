@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import kz.edith.app.phone.Turn
 import kz.edith.app.ui.*
 import kz.edith.app.update.*
+import kz.edith.app.voice.Speaker
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -62,7 +63,15 @@ class LooksTest {
 
     private val nothing = object : SettingsActions {
         override fun saveKey(key: String) {}
-        override fun dropKey() {}
+        override fun dropKey(main: Boolean) {}
+        override fun otherFirst(on: Boolean) {}
+        override fun openGroqPage() {}
+        override fun owner(name: String) {}
+        override fun aloud(on: Boolean) {}
+        override fun fetchVoice() {}
+        override fun tryVoice() {}
+        override fun asks(how: Int) {}
+        override fun playClip() {}
         override fun checkKey() {}
         override fun useAi(on: Boolean) {}
         override fun allowSpeech() {}
@@ -79,8 +88,8 @@ class LooksTest {
         override fun checkUpdate() {}
         override fun install(r: Release) {}
     }
-    @Test fun settings() = look("9-settings", Tab.SETTINGS) { SettingsScreen(ready, Settings(false, true, null, false, true, false, emptyList(), false, true, false, "Алматы", emptyList(), ""), Updater.State.Idle, "1.0.0", nothing) }
-    @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun settingsAll() = look("10-settings-all", Tab.SETTINGS) {
-        SettingsScreen(ready, Settings(true, true, "Кілт жұмыс істейді.", true, true, true, listOf(Triple("a", "Telegram", true), Triple("b", "WhatsApp", false)), true, true, false, "Алматы", listOf("Аты Арман"), "150 м | Абай даңғылы | 13 мин · 11:55"), Updater.State.Latest, "1.0.0", nothing)
+    @Test fun settings() = look("9-settings", Tab.SETTINGS) { SettingsScreen(ready, Settings(false, emptyList(), false, true, null, false, true, false, emptyList(), false, true, false, "Алматы", emptyList(), "", "", true, 1, false), Updater.State.Idle, Speaker.State.None, "1.0.0", nothing) }
+    @Test @Config(qualifiers = "w393dp-h2500dp-xhdpi") fun settingsAll() = look("10-settings-all", Tab.SETTINGS) {
+        SettingsScreen(ready, Settings(true, listOf(KeyShown("Gemini", true), KeyShown("Groq", false)), false, true, "Кілт жұмыс істейді.", true, true, true, listOf(Triple("a", "Telegram", true), Triple("b", "WhatsApp", false)), true, true, false, "Алматы", listOf("Аты Арман"), "150 м | Абай даңғылы | 13 мин · 11:55", "Алмас", true, 1, true), Updater.State.Latest, Speaker.State.Ready, "1.0.0", nothing)
     }
 }

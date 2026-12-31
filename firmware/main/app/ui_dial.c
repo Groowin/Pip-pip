@@ -49,13 +49,17 @@ static const tool_t TOOLS[] = {
 
 static struct {
     lv_obj_t *scr, *item[COUNT], *spot, *icon, *name, *hint;
+    lv_obj_t *world;     /* the detailed style: the chosen tool as a large planet */
+    lv_timer_t *paint;
     bool was_chosen;     /* the finger came down on the chosen icon and has not left it */
 } D;
 static int s_sel;        /* stays where it was: the same tool is often opened again */
 
 static void deleted_cb(lv_event_t *e)
 {
-    if (lv_event_get_target(e) == D.scr) memset(&D, 0, sizeof(D));
+    if (lv_event_get_target(e) != D.scr) return;
+    if (D.paint) lv_timer_delete(D.paint);
+    memset(&D, 0, sizeof(D));
 }
 
 static void now_text(int i, char *b, size_t n)
@@ -83,20 +87,33 @@ static void item_look(int i, bool on)
     const int16_t a = (int16_t)(i * 360 / COUNT);
     lv_obj_set_size(D.item[i], d, d);
     lv_obj_align(D.item[i], LV_ALIGN_CENTER, lv_trigo_sin(a) * R_ICON / 32768, -lv_trigo_cos(a) * R_ICON / 32768);
+    const bool planet = lv_obj_get_child_count(D.item[i]) > 1;
     lv_obj_set_style_bg_color(D.item[i], on ? c : ui_tint(c), 0);
-    lv_obj_t *l = lv_obj_get_child(D.item[i], 0);
-    lv_obj_set_style_text_color(l, on ? COL_INK : c, 0);
+    lv_obj_t *l = lv_obj_get_child(D.item[i], -1);
+    if (planet) lv_obj_set_flag(lv_obj_get_child(D.item[i], 0), LV_OBJ_FLAG_HIDDEN, on);
+    lv_obj_set_style_text_color(l, on ? COL_INK : planet ? COL_TEXT : c, 0);
     lv_obj_set_style_text_font(l, on ? &font_edith_l : &font_edith_m, 0);
     if (on) lv_obj_move_foreground(D.item[i]);
+}
+
+static void world_cb(lv_timer_t *t)
+{
+    (void)t;
+    ui_planet_paint(D.world, lv_color_hex(TOOLS[s_sel].color), (uint32_t)s_sel * 5 + 2);
+    lv_timer_pause(D.paint);
 }
 
 static void middle(void)
 {
     char b[48];
     const lv_color_t c = lv_color_hex(TOOLS[s_sel].color);
-    ui_spot_color(D.spot, c);
+    if (D.world) {               /* a new planet takes a moment: not for each one the finger passes */
+        lv_timer_reset(D.paint);
+        lv_timer_resume(D.paint);
+    }
+    if (D.spot) ui_spot_color(D.spot, c);
     lv_label_set_text(D.icon, TOOLS[s_sel].icon);
-    lv_obj_set_style_text_color(D.icon, c, 0);
+    lv_obj_set_style_text_color(D.icon, D.world ? COL_TEXT : c, 0);
     lv_label_set_text(D.name, TOOLS[s_sel].name);
     now_text(s_sel, b, sizeof(b));
     ui_set_text(D.hint, b);
@@ -151,6 +168,7 @@ void ui_dial_tick(void)
 void ui_open_apps(void)
 {
     lv_obj_t *scr = ui_sub_screen_from("", COL_TEXT, UI_FROM_BOTTOM);
+    if (D.paint) lv_timer_delete(D.paint);   /* the last menu may still be sliding away */
     memset(&D, 0, sizeof(D));
     D.scr = scr;
     lv_obj_add_event_cb(scr, deleted_cb, LV_EVENT_DELETE, NULL);
@@ -164,10 +182,15 @@ void ui_open_apps(void)
     lv_obj_remove_flag(m, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(m, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(m, middle_cb, LV_EVENT_SHORT_CLICKED, NULL);
-    D.spot = ui_spot(m, COL_TEXT);
-    lv_obj_align(D.spot, LV_ALIGN_CENTER, 0, -44);
+    if (ui_space()) D.world = ui_planet(m, 124, 10, lv_color_hex(TOOLS[s_sel].color), (uint32_t)s_sel * 5 + 2, 30);
+    if (D.world) D.paint = lv_timer_create(world_cb, 70, NULL);
+    if (D.world) lv_obj_align(D.world, LV_ALIGN_CENTER, 0, -70);
+    else {
+        D.spot = ui_spot(m, COL_TEXT);
+        lv_obj_align(D.spot, LV_ALIGN_CENTER, 0, -44);
+    }
     D.icon = ui_label(m, &font_edith_icon, COL_TEXT, "");
-    lv_obj_align(D.icon, LV_ALIGN_CENTER, 0, -66);
+    lv_obj_align(D.icon, LV_ALIGN_CENTER, 0, D.world ? -70 : -66);
     D.name = ui_label(m, &font_edith_l, COL_TEXT, "");
     lv_obj_align(D.name, LV_ALIGN_CENTER, 0, 10);
     D.hint = ui_label(m, &font_edith_s, COL_MUTED, "");
@@ -181,6 +204,10 @@ void ui_open_apps(void)
         lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
         lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        if (ui_space()) {
+            lv_obj_t *w = ui_planet_kept(o, i, D_ICON, lv_color_hex(TOOLS[i].color), (uint32_t)i * 5 + 2, 20);
+            if (w) lv_obj_center(w);
+        }
         lv_obj_center(ui_label(o, &font_edith_m, COL_TEXT, TOOLS[i].icon));
         item_look(i, i == s_sel);
     }

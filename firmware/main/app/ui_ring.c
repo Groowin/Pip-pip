@@ -15,7 +15,7 @@
 #define MARK_W   5
 #define WAVE_LEN 34           /* how far a loud mark reaches inwards */
 #define SECTOR   4            /* marks redrawn together: 15 areas, LVGL keeps up to 32 */
-#define TRACK    0x2B2E3B     /* an unlit mark */
+#define TRACK    (ui_pal->track)   /* an unlit mark */
 
 /* ---- glow ------------------------------------------------------------------------------------------ */
 typedef struct {
@@ -24,6 +24,40 @@ typedef struct {
 } glow_t;
 
 static const uint8_t BAYER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+
+/* The detailed style: a fine scale of 180 lines, longer every five minutes, inside a thin circle. Where its
+ * pixels are is computed once; after that a new screen only mixes them in. */
+#define SCALE_MAX 14000
+static void paint_scale(uint16_t *px)
+{
+    static uint32_t *s_at;     /* pixel << 8 | strength; the strong ones are also lighter */
+    static int s_n;
+    if (!s_at) {
+        s_at = lv_malloc(SCALE_MAX * sizeof(*s_at));
+        if (!s_at) return;
+        for (int y = 0; y < UI_H; y++) {
+            for (int x = 0; x < UI_W; x++) {
+                const int dx = x - CX, dy = y - CY, rr = dx * dx + dy * dy;
+                if (rr < 203 * 203 || rr > 227 * 227 || (rr > 206 * 206 && rr < 208 * 208) || s_n == SCALE_MAX) continue;
+                const float r = sqrtf((float)rr), a = atan2f((float)dx, (float)-dy) * (180 / 6.2831853f), i = roundf(a);
+                const int n = ((int)i + 180) % 180;
+                const bool hour = n % 15 == 0, five = n % 3 == 0;
+                const float off = fabsf(a - i) * r * (6.2831853f / 180), wide = hour ? 1.5f : five ? 1.1f : 0.6f;
+                const float in = hour ? 209 : five ? 214 : 219;
+                float m = r > in && r < 226 ? (wide + 0.5f - off) * (hour ? 1.3f : five ? 1.0f : 0.6f) : 0;
+                m = fmaxf(LV_MIN(m, hour ? 1.0f : 0.75f), (0.8f - fabsf(r - 204.0f)) * 0.55f);
+                if (m > 0.02f) s_at[s_n++] = (uint32_t)(y * UI_W + x) << 8 | (uint32_t)(m * 255);
+            }
+        }
+    }
+    const lv_color_t t = lv_color_lighten(lv_color_hex(TRACK), 30);
+    for (int i = 0; i < s_n; i++) {
+        uint16_t *p = &px[s_at[i] >> 8];
+        const uint8_t m = (uint8_t)s_at[i];
+        const lv_color_t under = lv_color_make((uint8_t)((*p >> 11) << 3), (uint8_t)(((*p >> 5) & 63) << 2), (uint8_t)((*p & 31) << 3));
+        *p = lv_color_to_u16(lv_color_mix(m > 200 ? lv_color_lighten(t, 90) : t, under, m));
+    }
+}
 
 static void paint_marks(uint16_t *px)
 {
@@ -61,6 +95,7 @@ static void paint_glow(const glow_t *g, lv_color_t color, int strength)
     }
     const uint32_t kr = color.red * 31u * 65536u / 65025u, kg = color.green * 63u * 65536u / 65025u,
                    kb = color.blue * 31u * 65536u / 65025u;
+    const uint16_t *sky = ui_sky();
     for (int y = 0; y < UI_H; y++) {
         const int dy = y - CY;
         const uint32_t row = (uint32_t)(170 - 85 * dy / CY);      /* 255 at the top, 85 at the bottom */
@@ -68,15 +103,19 @@ static void paint_glow(const glow_t *g, lv_color_t color, int strength)
         for (int x = 0; x < UI_W; x++) {
             const int dx = x - CX, k = (dx * dx + dy * dy) >> 5;
             const uint32_t v = k < n ? fall[k] * row >> 8 : 0;
+            const uint32_t under = sky ? sky[y * UI_W + x] : 0;
             if (!v) {
-                p[x] = 0;
+                p[x] = (uint16_t)under;
                 continue;
             }
             const uint32_t d = BAYER[y & 3][x & 3] * 4096u + 2048u;
-            p[x] = (uint16_t)((v * kr + d) >> 16 << 11 | (v * kg + d) >> 16 << 5 | (v * kb + d) >> 16);
+            const uint32_t r = ((v * kr + d) >> 16) + (under >> 11), gr = ((v * kg + d) >> 16) + (under >> 5 & 63),
+                           b = ((v * kb + d) >> 16) + (under & 31);
+            p[x] = (uint16_t)(LV_MIN(r, 31u) << 11 | LV_MIN(gr, 63u) << 5 | LV_MIN(b, 31u));
         }
     }
-    if (g->marks) paint_marks(px);
+    if (g->marks && sky) paint_scale(px);
+    else if (g->marks) paint_marks(px);
 }
 
 static void glow_deleted_cb(lv_event_t *e)
@@ -199,7 +238,7 @@ static void ring_draw_cb(lv_event_t *e)
     lv_obj_get_coords(o, &c);
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
-    d.width = MARK_W;
+    d.width = ui_space() ? 3 : MARK_W;
     d.round_start = d.round_end = 1;
     for (int i = 0; i < RING_N; i++) {
         if (!g->lit[i]) continue;

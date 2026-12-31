@@ -35,6 +35,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import kz.edith.app.ai.Brain
+import kz.edith.app.ai.Gemini
 import kz.edith.app.link.ToEdith
 import kz.edith.app.link.VoiceClip
 import kz.edith.app.phone.*
@@ -90,6 +92,7 @@ class MainActivity : ComponentActivity() {
         val update = i.getBooleanExtra("update", false)
         i.removeExtra("update")
         i.removeExtra("found")
+        edith.speaker.fetchIfFree()
         edith.io.execute {
             Updater.check(applicationContext, quiet = true, tell = false)
             // the owner tapped "new version" in the notification: that was the yes
@@ -113,6 +116,7 @@ class MainActivity : ComponentActivity() {
     private fun Screen() {
         val now by edith.now.collectAsState()
         val update by Updater.state.collectAsState()
+        val voice by edith.speaker.state.collectAsState()
         val visit = visits.intValue
         Column(Modifier.fillMaxSize().background(C.bg)) {
             Box(Modifier.weight(1f)) {
@@ -121,7 +125,7 @@ class MainActivity : ComponentActivity() {
                         ::install, ::pair, { edith.send(ToEdith.find(true)) }, { edith.finder.stop() }, { Reminders.remove(this@MainActivity, it) })
                     Tab.TALK -> TalkScreen(remember(now.stored) { edith.store.talk }, remember(now.stored) { edith.store.aiOn }, now.thinking, recording.value,
                         ::mic, { edith.askHere(null, listOf(it)) }, { tab.value = Tab.SETTINGS })
-                    Tab.SETTINGS -> SettingsScreen(now, remember(visit, now.stored, keyState.value) { settings() }, update, BuildConfig.VERSION_NAME, actions)
+                    Tab.SETTINGS -> SettingsScreen(now, remember(visit, now.stored, keyState.value) { settings() }, update, voice, BuildConfig.VERSION_NAME, actions)
                 }
             }
             Tabs(tab.value) { tab.value = it }
@@ -132,6 +136,7 @@ class MainActivity : ComponentActivity() {
 
     private fun steps(now: Now): List<Step> = buildList {
         if (now.link == Link.NONE) return@buildList   // first Edith herself
+        if (edith.store.owner.isBlank()) add(Step("Танысайық", "Атыңды жаз: Эдит сені атыңмен атайды.", "Атымды жазу") { tab.value = Tab.SETTINGS })
         if (!Listener.allowed(this@MainActivity)) add(Step("Хабарламаны көрсету", "Хабарлама, карта бағыты және музыка Эдит экранына шығады. Тізімнен «Эдит» дегенді қос.",
             "Рұқсат беру", if (Build.VERSION.SDK_INT >= 33) "«Шектеулі параметр» деп шықса: төмендегі бетті аш, оң жақ жоғарғы ⋮ белгісінен «Шектеулі параметрлерге рұқсат беру» дегенді бас, сосын қайта кел." else null,
             if (Build.VERSION.SDK_INT >= 33) "Қосымша беті" else null, { appPage(null) }) { actions.allowListening() })
@@ -146,18 +151,20 @@ class MainActivity : ComponentActivity() {
 
     private fun settings(): kz.edith.app.ui.Settings {
         val s = edith.store
-        return Settings(s.hasKey, s.useAi, keyState.value, has(Manifest.permission.RECORD_AUDIO), s.notifications, Listener.allowed(this),
+        val keys = listOfNotNull(if (s.hasMain) KeyShown("Gemini", true) else null, s.otherKey?.let { KeyShown(Brain.name(it), false) })
+        return Settings(keys.isNotEmpty(), keys, s.otherFirst, s.useAi, keyState.value, has(Manifest.permission.RECORD_AUDIO), s.notifications, Listener.allowed(this),
             s.apps().map { (p, on) -> Triple(p, Listener.appName(this, p), on) }.sortedBy { it.second.lowercase() },
-            has(Manifest.permission.READ_CALL_LOG), has(Manifest.permission.READ_CALENDAR), Settings.canDrawOverlays(this), s.city, s.facts, Listener.lastMap)
+            has(Manifest.permission.READ_CALL_LOG), has(Manifest.permission.READ_CALENDAR), Settings.canDrawOverlays(this), s.city, s.facts, Listener.lastMap,
+            s.owner, s.aloud, s.asks, edith.lastClip != null)
     }
 
     private val actions = object : SettingsActions {
         override fun saveKey(key: String) {
             keyState.value = "Тексеріп жатырмын"
             edith.io.execute {
-                val wrong = kz.edith.app.ai.Gemini(key.trim()).check()
+                val wrong = Brain.of(key).check()
                 // no internet or a used up limit is not the key's fault: keep it
-                if (wrong !in kz.edith.app.ai.Gemini.KEY_FAULTS) edith.store.aiKey = key
+                if (wrong !in Gemini.KEY_FAULTS) { if (Brain.isOther(key)) edith.store.otherKey = key else edith.store.aiKey = key }
                 edith.sendAi()
                 runOnUiThread { keyState.value = wrong ?: "Кілт жұмыс істейді."; edith.changed() }
             }
@@ -165,13 +172,25 @@ class MainActivity : ComponentActivity() {
         override fun checkKey() {
             keyState.value = "Тексеріп жатырмын"
             edith.io.execute {
-                val wrong = edith.store.aiKey?.let { kz.edith.app.ai.Gemini(it).check() } ?: if (edith.store.aiKey == null) kz.edith.app.ai.Gemini.BAD_KEY else null
-                runOnUiThread { keyState.value = wrong ?: "Кілт жұмыс істейді." }
+                val all = edith.store.aiKeys
+                val said = if (all.isEmpty()) Gemini.BAD_KEY else all.joinToString("\n") { k -> "${Brain.name(k)}: " + (Brain.of(k).check() ?: "жұмыс істейді.") }
+                runOnUiThread { keyState.value = said }
             }
         }
         override fun useAi(on: Boolean) { edith.store.useAi = on; edith.sendAi(); edith.changed() }
         override fun allowSpeech() = grant.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
-        override fun dropKey() { edith.store.aiKey = null; keyState.value = null; edith.sendAi(); edith.changed() }
+        override fun dropKey(main: Boolean) { if (main) edith.store.aiKey = null else edith.store.otherKey = null; keyState.value = null; edith.sendAi(); edith.changed() }
+        override fun otherFirst(on: Boolean) { edith.store.otherFirst = on; edith.changed() }
+        override fun openGroqPage() = go(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.groq.com/keys")))
+        override fun owner(name: String) = edith.named(name)
+        override fun aloud(on: Boolean) { edith.store.aloud = on; if (!on) edith.speaker.hush() else edith.speaker.fetchIfFree(); edith.changed() }
+        override fun fetchVoice() = edith.speaker.fetch()
+        override fun tryVoice() {
+            val line = "Сәлем" + (if (edith.store.owner.isBlank()) "" else ", ${edith.store.owner}") + "! Мен Эдитпін. Енді дауыстап сөйлеймін."
+            if (edith.speaker.reachesEdith()) edith.speaker.onEdith(line) else edith.speaker.here(line)
+        }
+        override fun asks(how: Int) { edith.store.asks = how; edith.changed() }
+        override fun playClip() { edith.lastClip?.let { edith.speaker.replay(it.copyOfRange(44, it.size)) } }
         override fun openKeyPage() = go(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
         override fun notifications(on: Boolean) { edith.store.notifications = on; edith.changed() }
         override fun allowListening() {
@@ -289,13 +308,14 @@ class MainActivity : ComponentActivity() {
         edith.io.execute {
             val h = Speech.hear(applicationContext, null, 15000)
             runOnUiThread { recording.value = false }
-            if (h.texts.isEmpty()) edith.tell("", h.why) else edith.askHere(null, h.texts)
+            if (h.texts.isEmpty()) edith.tell("", h.why) else edith.askHere(null, h.texts, aloud = true)
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun record() {
         if (recording.value) return
+        edith.speaker.hush()
         if (!edith.store.aiOn) { listen(); return }
         recording.value = true
         edith.io.execute {
@@ -318,7 +338,7 @@ class MainActivity : ComponentActivity() {
                 r?.release()
                 runOnUiThread { recording.value = false }
             }
-            if (clip.samples > VoiceClip.RATE / 3) edith.askHere(clip.wav(), null)
+            if (clip.samples > VoiceClip.RATE / 3) edith.askHere(clip.wav(), null, aloud = true)
         }
     }
 

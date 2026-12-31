@@ -69,6 +69,7 @@ static void settings_default(settings_t *s)
     s->wake_word = true;
     s->dock_clock = true;
     s->water_goal = 8;
+    s->name_level = KWS_NORMAL;
 }
 
 /* Saves only ever grew at the end, so an old one is a prefix. Version 3 was 48 bytes: 47 used, one
@@ -76,7 +77,9 @@ static void settings_default(settings_t *s)
 #define SETTINGS_V2_SIZE offsetof(settings_t, wake_word)
 #define SETTINGS_V3_USED offsetof(settings_t, dock_clock)
 #define SETTINGS_V3_SIZE 48
-_Static_assert(SETTINGS_V2_SIZE == 46 && SETTINGS_V3_USED == 47, "settings_t: append new fields only");
+#define SETTINGS_V4_USED offsetof(settings_t, theme)
+#define SETTINGS_V4_SIZE 50
+_Static_assert(SETTINGS_V2_SIZE == 46 && SETTINGS_V3_USED == 47 && SETTINGS_V4_USED == 50, "settings_t: append new fields only");
 
 bool app_settings_upgrade(const void *blob, size_t len, settings_t *out)
 {
@@ -84,6 +87,7 @@ bool app_settings_upgrade(const void *blob, size_t len, settings_t *out)
     memcpy(&v, blob, sizeof(v));
     size_t used;
     if (v == SETTINGS_VERSION && len == sizeof(*out)) used = len;
+    else if (v == 4 && len == SETTINGS_V4_SIZE) used = SETTINGS_V4_USED;
     else if (v == 3 && len == SETTINGS_V3_SIZE) used = SETTINGS_V3_USED;
     else if (v == 2 && len == SETTINGS_V2_SIZE) used = SETTINGS_V2_SIZE;
     else return false;
@@ -98,7 +102,7 @@ bool app_settings_upgrade(const void *blob, size_t len, settings_t *out)
 static void settings_load(settings_t *s)
 {
     static uint8_t blob[sizeof(settings_t)];
-    static const size_t len[] = { sizeof(settings_t), SETTINGS_V3_SIZE, SETTINGS_V2_SIZE };
+    static const size_t len[] = { sizeof(settings_t), SETTINGS_V4_SIZE, SETTINGS_V3_SIZE, SETTINGS_V2_SIZE };
     for (size_t i = 0; i < sizeof(len) / sizeof(len[0]); i++)
         if (hal_store_load("set", blob, len[i]) && app_settings_upgrade(blob, len[i], s)) return;
     settings_default(s);
@@ -522,16 +526,15 @@ static bool phone_ai(void) { return s_app.set.ai_on && s_app.phone.ai && hal_pho
 static bool bridge_ai(void) { return s_app.set.ai_on && hal_net_state() == HAL_NET_AI_READY; }
 bool app_ai_ready(void) { return phone_ai() || bridge_ai(); }
 
-#define WAKE_SILENCE_MS   900
-#define WAKE_MAX_MS       8000
-#define WAKE_VOICE_LEVEL  0.12f   /* hal_mic_level() above this counts as speech */
-
 static bool quiet_now(void)
 {
     if (!s_app.set.quiet_night) return false;
     int m = app_local_minutes();
     return m >= 22 * 60 || m < 7 * 60;
 }
+
+static void listen_begin(bool pre);
+static void listen_cancel(void);
 
 /* ---- offline voice commands ("Edith, ...") ------------------------------------------------------- */
 static void voice_reply(pet_face_t face, const char *text)
@@ -583,7 +586,8 @@ static void voice_run(vcmd_t c)
         ui_say("Иә? Тыңдап тұрмын", VLISTEN_ARM_MS);
         break;
     case VC_ASK:
-        app_listen_hands_free();   /* says so itself when the AI is not reachable */
+        ui_go_home();
+        listen_begin(true);   /* says so itself when the AI is not reachable */
         break;
     case VC_TIME: {
         struct tm tm;
@@ -650,8 +654,11 @@ static void voice_run(vcmd_t c)
 static void wake_tick(bool audio_busy)
 {
     const uint32_t now = hal_millis();
+    const bool ready = app_ai_ready();
+    if (hal_name_heard() && !s_app.listening && !s_app.voice.armed)
+        voice_run(vlisten_heard(&s_app.voice, vcmd_id(0, false), now, ready));
     const int id = hal_voice_heard();
-    if (id >= 0) voice_run(vlisten_heard(&s_app.voice, id, now, app_ai_ready()));
+    if (id >= 0 && !s_app.listening) voice_run(vlisten_heard(&s_app.voice, id, now, ready));
     vlisten_expired(&s_app.voice, now);   /* the bubble times out by itself */
     const wake_inputs_t in = {
         .enabled = s_app.set.wake_word && !s_app.phone.call_active && !s_app.alarm_ringing,
@@ -659,19 +666,32 @@ static void wake_tick(bool audio_busy)
         .audio_busy = audio_busy,
         .recording = s_app.listening || s_app.thinking,
         .touching = ui_touching(),
-        .quiet_hours = quiet_now(),
         .charging = hal_charging(),
         .battery = hal_battery_percent(),
     };
     const bool on = wake_gate(&in);
-    if (on != s_app.wake_on) {
+    /* with the AI everything goes to it; the offline phrases take a lot of work, so only without it */
+    const bool commands = !ready;
+    if (on != s_app.wake_on || commands != s_app.wake_cmds || s_app.set.name_level != s_app.wake_level) {
         s_app.wake_on = on;
-        hal_wake_enable(on);
+        s_app.wake_cmds = commands;
+        s_app.wake_level = s_app.set.name_level;
+        hal_wake_enable(on, commands, (kws_level_t)s_app.set.name_level);
     }
+    hal_phone_voice_allow(s_app.set.sound && !quiet_now() && !s_app.alarm_ringing && !s_app.phone.call_active);
     if (!on && !audio_busy) vlisten_cancel(&s_app.voice);   /* a short sound only pauses it */
-    if (s_app.listening && s_app.hands_free &&
-        vad_should_stop(&s_app.vad, now, hal_mic_level() > WAKE_VOICE_LEVEL, WAKE_SILENCE_MS, WAKE_MAX_MS))
-        app_listen_stop();
+    if (s_app.listening && s_app.hands_free) {
+        const vad_state_t v = hal_rec_speech();
+        if (v == VAD_DONE) app_listen_stop();
+        else if (v == VAD_NOTHING) listen_cancel();
+    }
+    if (s_app.more) {
+        if (audio_busy && s_app.more_voice) s_app.more_ms = now + 300;   /* she is still speaking */
+        else if ((int32_t)(now - s_app.more_ms) >= 0) {
+            s_app.more = false;
+            listen_begin(false);
+        }
+    }
 }
 
 size_t app_state_json(char *buf, size_t len)
@@ -726,9 +746,12 @@ static void ai_failed(const char *why)
     else say(L_AI_ERROR);
 }
 
-void app_listen_start(void)
+/* free: no finger holds the button. pre: the question may have begun in one breath with the name, and a beep
+ * would talk into it. */
+static void listen_open(bool free, bool pre)
 {
     if (s_app.listening) return;
+    s_app.more = false;
     ui_wake_screen();
     if (!app_ai_ready()) {
         ui_sfx(SFX_ERROR);
@@ -737,23 +760,37 @@ void app_listen_start(void)
     }
     if (s_app.thinking && s_app.asked_phone) thinking_end();   /* asked again before the answer came */
     s_app.asked_phone = phone_ai();
-    if (!(s_app.asked_phone ? hal_phone_voice_start() : hal_ai_listen_start())) {
+    if (!(s_app.asked_phone ? hal_phone_voice_start(pre) : hal_ai_listen_start(pre))) {
         ui_sfx(SFX_ERROR);
         say(L_AI_ERROR);
         return;
     }
     s_app.listening = true;
+    s_app.hands_free = free;
     ui_set_listening(true);
-    ui_sfx(SFX_LISTEN_START);
+    if (!pre) ui_sfx(SFX_LISTEN_START);
     say(L_LISTENING);
 }
 
-void app_listen_hands_free(void)
+static void listen_begin(bool pre) { listen_open(true, pre); }
+void app_listen_start(void) { listen_open(false, false); }
+void app_listen_hands_free(void) { listen_open(true, false); }
+
+void app_listen_let_go(void)
 {
-    app_listen_start();
+    if (s_app.listening) s_app.hands_free = true;
+}
+
+/* Nobody spoke. */
+static void listen_cancel(void)
+{
     if (!s_app.listening) return;
-    s_app.hands_free = true;
-    vad_end_start(&s_app.vad, hal_millis());
+    s_app.listening = false;
+    s_app.hands_free = false;
+    ui_set_listening(false);
+    if (s_app.asked_phone) hal_phone_voice_cancel();
+    else hal_ai_listen_cancel();
+    ui_say("Ештеңе естілмеді", 2000);
 }
 
 void app_listen_stop(void)
@@ -823,6 +860,8 @@ static void apply_action(const char *a)
     ui_refresh();
 }
 
+#define LONG_ANSWER 330   /* bytes: more does not fit into the bubble */
+
 static void handle_ai(const hal_ai_msg_t *m)
 {
     switch (m->kind) {
@@ -839,7 +878,8 @@ static void handle_ai(const hal_ai_msg_t *m)
         uint32_t ms = (uint32_t)(2500 + len * 45);
         if (ms > 12000) ms = 12000;
         ui_react(f, ms, SFX_NONE);
-        if (len) ui_say(m->text, ms);
+        if (len > LONG_ANSWER) ui_read(m->heard, m->text);
+        else if (len) ui_say(m->text, ms);
         s_ai_talking = true;
         apply_action(m->action);
         break;
@@ -1059,6 +1099,18 @@ static void cal_send_ids(void)
     if (gb_fmt_cal_sync(l, sizeof(l), ids, n)) phone_send(l);
 }
 
+/* The name typed in the Edith app is the name on the owner's card too. */
+static void owner_named(const char *name)
+{
+    char cut[sizeof(s_app.prof.owner)];
+    copy_text(cut, sizeof(cut), name);
+    if (!strcmp(cut, s_app.prof.owner)) return;
+    copy_text(s_app.prof.owner, sizeof(s_app.prof.owner), cut);
+    copy_text(s_app.set.owner, sizeof(s_app.set.owner), name);
+    hal_store_save("prof", &s_app.prof, sizeof(s_app.prof));
+    s_app.dirty = true;
+}
+
 void app_phone_event(const gb_event_t *e)
 {
     phone_t *ph = &s_app.phone;
@@ -1135,9 +1187,18 @@ void app_phone_event(const gb_event_t *e)
         ui_calendar_changed();
         break;
     case GB_CAL_SYNC: cal_send_ids(); break;
-    case GB_APP: ph->ai = e->on; break;
+    case GB_APP:
+        ph->ai = e->on;
+        if (e->title[0]) owner_named(e->title);
+        break;
+    case GB_SAY: s_ai_talking = e->on; break;
     case GB_AI: {
-        if (!s_app.answer_by_ms || s_app.listening) break;   /* too late, or not asked */
+        if (s_app.listening) break;
+        if (e->asks) {   /* she speaks first: not into a call, an alarm or work */
+            if (s_app.thinking || ph->call_active || s_app.alarm_ringing || s_app.pomo == POMO_WORK || quiet_now()) break;
+        } else if (!s_app.answer_by_ms) {
+            break;       /* too late, or not asked */
+        }
         static hal_ai_msg_t m;   /* off the stack */
         memset(&m, 0, sizeof(m));
         m.kind = e->on ? HAL_AI_REPLY : HAL_AI_ERROR;
@@ -1146,7 +1207,14 @@ void app_phone_event(const gb_event_t *e)
         copy_text(m.heard, sizeof(m.heard), e->title);
         copy_text(m.action, sizeof(m.action), e->sender);
         handle_ai(&m);
-        if (e->on) ui_sfx(SFX_WAKE);   /* the phone sends no voice: a sound says the answer is there */
+        const bool voice = e->spoken && s_app.set.sound && s_app.set.volume && !quiet_now();
+        if (e->on && !voice) ui_sfx(SFX_WAKE);   /* a sound says the answer is there */
+        if (e->on && e->more) {
+            const size_t n = strlen(e->body);
+            s_app.more = true;
+            s_app.more_voice = voice;
+            s_app.more_ms = hal_millis() + (voice ? 5000 : (uint32_t)(n > 160 ? 5000 : 800 + n * 26));
+        }
         break;
     }
     case GB_TIME:

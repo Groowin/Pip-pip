@@ -30,7 +30,7 @@ class LinkTest {
         assertEquals(44 + 32, w.size)
         assertEquals("RIFF", String(w, 0, 4)); assertEquals("data", String(w, 36, 4))
         assertEquals(32, w[40].toInt())
-        assertTrue(w.slice(44 + 8 until 44 + 24).all { it == 0.toByte() })
+        assertEquals(1, w.slice(44 + 8 until 44 + 24).chunked(2).toSet().size)   // one even level
     }
 
     @Test fun readsLinesInAnyPieces() {
@@ -68,6 +68,8 @@ class LinkTest {
             ToEdith.answer(true, "happy", "Жарайды!", "Бес минутқа таймер қой", "timer:300"),
             ToEdith.answer(true, "happy", long, long, ""),
             ToEdith.answer(false, "sad", "Интернет жоқ.", "", ""),
+            ToEdith.hello(true, "Алмас"), ToEdith.notify(3, "Telegram", "Ана", long + long + long, max = 1900),
+            ToEdith.answer(true, "happy", long, "", "", 1100, asks = true, more = true, voice = true), ToEdith.say(true), ToEdith.say(false),
         ).joinToString("") { it.removePrefix("\u0010") })
     }
 }

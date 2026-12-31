@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package kz.edith.app.ai
 
+import kz.edith.app.Turned
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -10,13 +11,22 @@ import java.time.format.DateTimeFormatter
  */
 object Rules {
     /** texts: how the speech recogniser may have heard it, best first. weather: a sentence about now, or null. */
-    fun answer(texts: List<String>, now: LocalDateTime, weather: () -> String? = { null }): Answer {
+    fun answer(texts: List<String>, now: LocalDateTime, owner: String = "", before: Turned? = null, weather: () -> String? = { null }): Answer {
         val said = texts.map { it.trim() }.filter { it.isNotEmpty() }
-        for (t in said) one(t, now, weather)?.let { return it }
+        val asked = before != null && before.line.trimEnd().endsWith("?")
+        for (t in said) {
+            val alone = one(t, now, owner, weather)
+            if (alone != null && !alone.more) return alone
+            if (asked && before!!.line.endsWith("Атың кім?")) withoutName(words(t)).singleOrNull()?.let { w -> one("менің атым ${w.raw}", now, owner, weather)?.let { return it.copy(heard = t) } }
+            // "Қай кезде?" - "Тоғызда": together with the question before it is a whole one
+            if (asked && before!!.heard.isNotEmpty()) one(before.heard + " " + t, now, owner, weather)?.takeIf { !it.more }?.let { return it.copy(heard = t) }
+            if (alone != null) return alone
+        }
+        if (asked && before!!.heard.isEmpty() && said.isNotEmpty()) return Answer(said[0], "happy", "Түсіндім. Керек болсам, айта сал.", null, "")
         val t = said.firstOrNull() ?: return Answer("", "surprised", "Естімей қалдым. Қайта айтшы.", null, "")
         val q = withoutName(words(t)).joinToString(" ") { it.raw }
-        if (q.isEmpty()) return Answer(t, "happy", "Тыңдап тұрмын. Не істейін?", null, "")
-        return Answer(t, "idle", "Мұны Google-дан іздедім. Телефонды қара.", Action.Search(q), "")
+        if (q.isEmpty()) return Answer(t, "happy", "Тыңдап тұрмын. Не істейін?", null, "", true)
+        return Answer(t, "idle", "Бұған нақты жауап ЖИ кілтімен ғана шығады. Әзірге телефонда Google-дан аштым.", Action.Search(q), "")
     }
 
     private class Word(val raw: String) {
@@ -30,12 +40,12 @@ object Rules {
     private fun words(t: String) = t.split(Regex("\\s+")).map { it.trim { c -> !c.isLetterOrDigit() } }.filter { it.isNotEmpty() }.map(::Word)
     private fun withoutName(w: List<Word>) = w.dropWhile { it.low in NAME }
 
-    private fun one(text: String, now: LocalDateTime, weather: () -> String?): Answer? {
+    private fun one(text: String, now: LocalDateTime, owner: String, weather: () -> String?): Answer? {
         val w = withoutName(words(text))
         if (w.isEmpty()) return null
         val low = w.joinToString(" ") { it.low }
         fun any(vararg starts: String) = w.any { x -> starts.any { x.low.startsWith(it) } }
-        fun say(line: String, action: Action? = null, face: String = "happy") = Answer(text, face, line, action, "")
+        fun say(line: String, action: Action? = null, face: String = "happy") = Answer(text, face, line, action, "", line.endsWith("?") && action == null && face == "surprised")
 
         // reminder first: "дәрі ішуді еске сал" may hold any other word
         if (Regex("ес(ке|іме|іңе) (сал|түсір)").containsMatchIn(low) || any("напомни")) return remind(w, now, ::say)
@@ -61,6 +71,14 @@ object Rules {
             return say("Сағат ${now.format(DateTimeFormatter.ofPattern("HH:mm"))}.")
         if (Regex("(қай|қандай|нешесі|какой|какое).*(күн|день|число)|бүгін неше|күн қанша|бүгін нешесі").containsMatchIn(low))
             return say("Бүгін ${now.dayOfMonth} ${MONTH[now.monthValue - 1]}, ${DAY[now.dayOfWeek.value - 1]}.")
+        Regex("(менің )?(атым|есімім) (кім|қалай|не)|меня зовут как|как меня зовут").find(low)?.let {
+            return if (owner.isBlank()) say("Әлі білмеймін. Атың кім?", face = "surprised") else say("Сенің атың $owner.")
+        }
+        // "Атың кім?" - "Алмас"
+        Regex("(?:менің )?(?:атым|есімім|меня зовут) (\\p{L}+)$").find(low)?.let { m ->
+            val name = m.groupValues[1].replaceFirstChar { it.uppercase() }
+            return say("Танысқаныма қуаныштымын, $name!", Action.Name(name), "love")
+        }
         if (w.size <= 3) when {
             any("сәлем", "салем", "привет") -> return say("Сәлем! Не көмек керек?")
             any("рахмет", "рақмет", "спасибо") -> return say("Әрқашан көмектесемін!", face = "love")
@@ -69,7 +87,7 @@ object Rules {
         // "Гуглдан іздеп бер: ..."
         if (any("ізде", "найди", "гугл")) {
             val q = w.filter { x -> !x.isOf(SEARCH) && x.low !in FILL }.joinToString(" ")
-            if (q.isNotEmpty()) return say("Google-дан іздедім. Телефонды қара.", Action.Search(q))
+            if (q.isNotEmpty()) return say("Google-дан аштым. Телефонды қара.", Action.Search(q))
         }
         return null
     }
@@ -95,7 +113,7 @@ object Rules {
                 if (days == 0L && !t.isAfter(now)) t = if (!c.sure && c.h < 12 && t.plusHours(12).isAfter(now)) t.plusHours(12) else t.plusDays(1)
                 t
             }
-            else -> return say("Қай кезде еске салайын? Мысалы: ертең тоғызда.", null, "surprised")
+            else -> return say("Қай кезде еске салайын?", null, "surprised")
         }
         val what = w.filterIndexed { i, x -> i !in used && x.low !in FILL && !x.isOf(REMIND) }.joinToString(" ")
             .let { if (it.endsWith("уді") || it.endsWith("уды")) it.dropLast(2) else it }.replaceFirstChar { it.uppercase() }.ifEmpty { "Еске салу" }

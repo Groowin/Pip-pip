@@ -49,12 +49,24 @@ static void test_notify_text(void)
     CHECK(!strcmp(ev.body, "na\xC3\xAFve"));
 }
 
+static void test_edith_app(void)
+{
+    CHECK(parse("GB({\"t\":\"edith\",\"ai\":true,\"owner\":\"\\u0410\\u043b\\u043c\\u0430\\u0441\"})"));
+    CHECK(ev.type == GB_APP && ev.on && !strcmp(ev.title, "Алмас"));
+    CHECK(parse("GB({\"t\":\"edith\",\"ai\":false})") && !ev.on && !ev.title[0]);
+    CHECK(parse("GB({\"t\":\"ai\",\"line\":\"Hi\",\"asks\":true,\"more\":true,\"voice\":true})"));
+    CHECK(ev.type == GB_AI && ev.on && ev.asks && ev.more && ev.spoken);
+    CHECK(parse("GB({\"t\":\"ai\",\"ok\":true,\"line\":\"Hi\"})") && ev.on && !ev.asks && !ev.more && !ev.spoken);
+    CHECK(parse("GB({\"t\":\"say\",\"n\":true})") && ev.type == GB_SAY && ev.on);
+    CHECK(parse("GB({\"t\":\"say\",\"n\":false})") && ev.type == GB_SAY && !ev.on);
+}
+
 static void test_long_body_cut(void)
 {
-    size_t cap = 400 * 6 + 64;
+    size_t cap = 1100 * 6 + 64;
     char *line = malloc(cap);
     strcpy(line, "GB({\"t\":\"notify\",\"id\":3,\"body\":\"");
-    for (int i = 0; i < 400; i++) strcat(line, "\\u049b");
+    for (int i = 0; i < 1100; i++) strcat(line, "\\u049b");
     strcat(line, "\"})");
     CHECK(parse(line));
     size_t n = strlen(ev.body);
@@ -170,12 +182,12 @@ static void test_rx(void)
     const char *two = "\x10GB({\"t\":\"find\",\"n\":true})\n\x10GB({\"t\":\"notify-\",\"id\":4})\n";
     gb_rx_feed(&rx, (const uint8_t *)two, strlen(two), on_line, NULL);
     CHECK(n_lines == 2 && parse(last_line) && ev.type == GB_NOTIFY_DEL);
-    /* a 4 KB line is dropped whole; the next line still works */
+    /* a 9 KB line is dropped whole; the next line still works */
     n_lines = 0;
-    char *big = malloc(4200);
+    char *big = malloc(9300);
     strcpy(big, "\x10GB({\"t\":\"notify\",\"id\":1,\"body\":\"");
-    memset(big + strlen(big), 'x', 4096);
-    big[4096 + 33] = 0;
+    memset(big + strlen(big), 'x', 9100);
+    big[9100 + 33] = 0;
     strcat(big, "\"})\n");
     feed_chunks(&rx, big, 20);
     CHECK(n_lines == 0);
@@ -405,6 +417,7 @@ int main(void)
     test_store();
     test_garbage();
     test_notify_text();
+    test_edith_app();
     test_long_body_cut();
     test_time();
     test_types();

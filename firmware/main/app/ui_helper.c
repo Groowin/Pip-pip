@@ -582,6 +582,7 @@ static void set_dd_cb(lv_event_t *e)
     intptr_t what = (intptr_t)lv_event_get_user_data(e);
     uint32_t sel = lv_dropdown_get_selected(o);
     if (what == 0) app()->set.screen_off_s = SCREEN_OFF[sel];
+    else if (what == 2) app()->set.name_level = (uint8_t)sel;
     else app()->set.utc_offset_min = TZ[sel];
     app_settings_changed();
 }
@@ -686,6 +687,63 @@ static void action_row(lv_obj_t *col, const char *icon, lv_color_t c, const char
     ui_list_row(col, icon, c, title, ICON_RIGHT, cb, NULL);
 }
 
+/* ---- the style ---- */
+static void style_cb(lv_event_t *e)
+{
+    const ui_theme_t t = (ui_theme_t)(intptr_t)lv_event_get_user_data(e);
+    settings_t *s = &app()->set;
+    if (s->theme == t) {
+        ui_close_sub_screen();
+        return;
+    }
+    s->theme = (uint8_t)t;
+    app_settings_changed();
+    ui_restyle(t);
+}
+
+/* Both styles side by side, each as the face of a small clock. */
+void helper_open_style(void)
+{
+    lv_obj_t *scr = open_tool("Стиль", COL_ACCENT, 8);
+    for (int i = 0; i < UI_THEME_COUNT; i++) {
+        const bool on = app()->set.theme == i;
+        const int32_t x = i ? 98 : -98;
+        lv_obj_t *b = lv_button_create(scr);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_size(b, 178, 178);
+        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(b, i ? lv_color_hex(0x081026) : lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(b, on ? 5 : 2, 0);
+        lv_obj_set_style_border_color(b, on ? COL_ACCENT : COL_PANEL2, 0);
+        lv_obj_align(b, LV_ALIGN_CENTER, x, -10);
+        lv_obj_add_event_cb(b, style_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_align(ui_label(b, &font_edith_m, COL_TEXT, "10:09"), LV_ALIGN_TOP_MID, 0, 22);
+        if (i) {
+            lv_obj_t *w = ui_planet(b, 92, 10, lv_color_hex(0x7FE7FF), 7, 52);
+            if (w) lv_obj_align(w, LV_ALIGN_CENTER, 0, 22);
+        }
+        for (int k = -1; k <= 1; k += 2) {
+            lv_obj_t *eye = lv_obj_create(b);
+            lv_obj_remove_style_all(eye);
+            lv_obj_set_size(eye, 18, 26);
+            lv_obj_set_style_radius(eye, 8, 0);
+            lv_obj_set_style_bg_color(eye, lv_color_hex(0x7FE7FF), 0);
+            lv_obj_set_style_bg_opa(eye, LV_OPA_COVER, 0);
+            lv_obj_remove_flag(eye, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_align(eye, LV_ALIGN_CENTER, k * 17, 22);
+        }
+        lv_obj_align(ui_label(scr, &font_edith_m, on ? COL_ACCENT : COL_TEXT, ui_theme_name((ui_theme_t)i)), LV_ALIGN_CENTER, x, 104);
+    }
+    lv_obj_align(ui_label(scr, &font_edith_s, COL_MUTED, "Бірін түртіп таңда"), LV_ALIGN_CENTER, 0, 150);
+}
+
+static void style_row_cb(lv_event_t *e)
+{
+    (void)e;
+    helper_open_style();
+}
+
 static void tips_row_cb(lv_event_t *e)
 {
     (void)e;
@@ -700,6 +758,9 @@ void helper_open_settings(void)
     lv_obj_t *col = ui_list(scr);
 
     ui_list_section(col, "Экран");
+    char style[32];
+    snprintf(style, sizeof(style), "%s  " ICON_RIGHT, ui_theme_name((ui_theme_t)s->theme));
+    ui_list_row(col, ICON_MAGIC, COL_LOVE, "Стиль", style, style_row_cb, NULL);
     slider_row(col, ICON_SUN, COL_FUN, "Жарықтық", 10, s->brightness, 0);
     lv_obj_t *r = setting_row(col, ICON_EYE, COL_ACCENT, "Сөнуі");
     int si = 1;
@@ -719,6 +780,8 @@ void helper_open_settings(void)
     ui_list_section(col, "Эдит");
     r = setting_row(col, ICON_MIC, COL_AI, "«Эдит» тыңдау");
     row_switch(r, s->wake_word, set_switch_cb, (void *)3);
+    r = setting_row(col, ICON_BELL, COL_AI, "Сезімталдық");
+    row_dropdown(r, "Төмен\nОрташа\nЖоғары", s->name_level, set_dd_cb, 2);
     r = setting_row(col, ICON_BRAIN, COL_AI, "AI көмекші");
     row_switch(r, s->ai_on, set_switch_cb, (void *)2);
     r = setting_row(col, ICON_HOME, COL_FOOD, "Белдеу");

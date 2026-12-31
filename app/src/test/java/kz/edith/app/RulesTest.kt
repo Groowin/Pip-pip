@@ -66,4 +66,30 @@ class RulesTest {
         // the second guess of the recogniser is the one that makes sense
         assertEquals(Action.OnEdith("timer:300"), a("5 минутқа тайм мир", "5 минутқа таймер").action)
     }
+
+    @Test fun theOwnersName() {
+        val now = java.time.LocalDateTime.of(2026, 12, 31, 14, 0)
+        assertEquals("Сенің атың Алмас.", Rules.answer(listOf("Эдит атым кім"), now, "Алмас").line)
+        assertEquals("Сенің атың Алмас.", Rules.answer(listOf("менің атым кім"), now, "Алмас").line)
+        val ask = Rules.answer(listOf("атым кім"), now)
+        assertTrue(ask.more && ask.line.endsWith("Атың кім?"))
+        assertEquals(Action.Name("Алмас"), Rules.answer(listOf("менің атым алмас"), now).action)
+        assertEquals("Мен Эдитпін, сенің көмекшіңмін.", Rules.answer(listOf("атың кім"), now, "Алмас").line)
+    }
+
+    /** "Еске сал" without a time: she asks, and the answer completes it. */
+    @Test fun aQuestionBackIsUnderstood() {
+        val now = java.time.LocalDateTime.of(2026, 12, 31, 14, 0)
+        val ask = Rules.answer(listOf("дәрі ішуді еске сал"), now)
+        assertTrue(ask.more && ask.action == null)
+        val done = Rules.answer(listOf("ертең тоғызда"), now, "", Turned("дәрі ішуді еске сал", ask.line, 0))
+        assertEquals(Action.Reminder("2027-01-01T09:00", "Дәрі ішу"), done.action); assertFalse(done.more)
+        val timer = Rules.answer(listOf("он минут"), now, "", Turned("таймер қой", "Неше минутқа қояйын?", 0))
+        assertEquals(Action.OnEdith("timer:600"), timer.action)
+        // something else instead of an answer
+        assertEquals(Action.Player("next"), Rules.answer(listOf("келесі ән"), now, "", Turned("қоңырау шал", "Кімге қоңырау шалайын?", 0)).action)
+        assertEquals(Action.Name("Алмас"), Rules.answer(listOf("Алмас"), now, "", Turned("атым кім", "Әлі білмеймін. Атың кім?", 0)).action)
+        // she asked how the day was: that is no web search
+        assertNull(Rules.answer(listOf("жақсы өтті"), now, "", Turned("", "Күнің қалай өтті?", 0)).action)
+    }
 }

@@ -11,15 +11,14 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.Base64
 
-/** Why there is no answer, in words for the owner. */
-class NoAnswer(message: String) : Exception(message)
-
 /** Google's Gemini with the owner's own free key. One request hears the question and answers it. */
 class Gemini(private val key: String, private val http: (url: String, body: ByteArray?, timeoutMs: Int) -> String = { url, body, ms ->
     Http.text(url, mapOf("x-goog-api-key" to key), body, ms)
-}) {
+}) : Brain {
+    override val hears get() = true
+
     /** Asks with a recording (WAV) or with text. deadline: System.currentTimeMillis() by which it must be over. */
-    fun ask(system: String, talk: List<Turned>, wav: ByteArray?, text: String?, deadline: Long): Answer {
+    override fun ask(system: String, talk: List<Turned>, wav: ByteArray?, text: String?, deadline: Long): Answer {
         var why = "ЖИ жауап бермеді. Сәлден кейін қайта сұра."
         val models = models()
         for ((i, model) in models.withIndex()) {
@@ -48,8 +47,26 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
         return try { send("low") } catch (e: HttpError) { if (e.code == 400 && refused(e) == null) { plain += model; send(null) } else throw e }
     }
 
+    override fun lookUp(prompt: String, deadline: Long): String? {
+        val b = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+            .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject()))).toString().toByteArray()
+        for (model in models()) {
+            val left = deadline - System.currentTimeMillis()
+            if (left < 2000) return null
+            try {
+                Mind.clean(textOf(http("$API/models/$model:generateContent", b, left.toInt()))).takeIf { it.isNotEmpty() }?.let { return it }
+            } catch (e: HttpError) {
+                if (refused(e) != null) return null   // no free searches with this model: another may have some
+            } catch (_: JSONException) {
+            } catch (_: IOException) {
+                return null
+            }
+        }
+        return null
+    }
+
     /** Asks a real question, so that "works" is the truth. null when it does, else what is wrong. */
-    fun check(): String? = try {
+    override fun check(): String? = try {
         cached = null
         if (list().isEmpty()) NO_MODEL else {
             ask(Mind.system("{}", emptyList(), ""), emptyList(), null, "Сәлем", System.currentTimeMillis() + 20000)
@@ -108,8 +125,8 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
         fun body(system: String, talk: List<Turned>, wav: ByteArray?, text: String?, think: String? = null): String {
             fun part(role: String, vararg parts: JSONObject) = JSONObject().put("role", role).put("parts", JSONArray(parts.toList()))
             val contents = JSONArray()
-            for (t in talk.takeLast(6)) if (t.heard.isNotEmpty()) {
-                contents.put(part("user", JSONObject().put("text", t.heard)))
+            for (t in recent(talk)) {
+                contents.put(part("user", JSONObject().put("text", t.heard.ifEmpty { SHE_ASKS })))
                 contents.put(part("model", JSONObject().put("text", JSONObject().put("line", t.line).toString())))
             }
             contents.put(if (wav != null) part("user", JSONObject().put("inline_data",
@@ -117,12 +134,13 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
             else part("user", JSONObject().put("text", text ?: "")))
             val props = JSONObject()
             for (k in listOf("heard", "face", "line", "action", "remember")) props.put(k, JSONObject().put("type", "STRING"))
+            props.put("more", JSONObject().put("type", "BOOLEAN"))
             return JSONObject()
                 .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                 .put("contents", contents)
-                .put("generationConfig", JSONObject().put("temperature", 0.7).put("responseMimeType", "application/json")
+                .put("generationConfig", JSONObject().put("temperature", 0.5).put("responseMimeType", "application/json")
                     .put("responseSchema", JSONObject().put("type", "OBJECT").put("properties", props)
-                        .put("required", JSONArray(listOf("heard", "face", "line", "action", "remember"))))
+                        .put("required", JSONArray(listOf("heard", "face", "line", "action", "remember", "more"))))
                     .apply { if (think != null) put("thinkingConfig", JSONObject().put("thinkingLevel", think)) })
                 .toString()
         }

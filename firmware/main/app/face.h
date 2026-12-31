@@ -53,6 +53,7 @@ void face_burst(lv_obj_t *face, face_fx_t fx, int count);
 void face_set_talking(lv_obj_t *face, bool talking);
 /* Listening to the owner: eyes widen and lean toward the mic; level 0..1 makes them bob. */
 void face_set_listening(lv_obj_t *face, bool on);
+void face_set_bg(lv_obj_t *face, lv_color_t c);  /* what is behind the eyes, when it is a picture */
 lv_color_t face_tint(lv_obj_t *face);          /* the colour of the eyes at rest */
 void face_set_mic_level(lv_obj_t *face, float level);
 /* Breathing exercise: 0..1 how "inflated" Edith is, eye scale 0.85..1.15 (overrides idle breath when >= 0). */

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import kz.edith.app.*
 import kz.edith.app.update.Release
 import kz.edith.app.update.Updater
+import kz.edith.app.voice.Speaker
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -201,12 +202,16 @@ fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Mod
 
 // --- Баптау ---
 
+/** One saved AI key: which service, may it be used first. */
+data class KeyShown(val name: String, val main: Boolean)
+
 /** Everything the settings show. */
 data class Settings(
-    val hasKey: Boolean, val useAi: Boolean, val keyState: String?, val speech: Boolean, val notifications: Boolean, val listening: Boolean,
+    val hasKey: Boolean, val keys: List<KeyShown>, val otherFirst: Boolean, val useAi: Boolean, val keyState: String?, val speech: Boolean, val notifications: Boolean, val listening: Boolean,
     /** package, name, passed on */
     val apps: List<Triple<String, String, Boolean>>,
     val calls: Boolean, val calendar: Boolean, val overlay: Boolean, val city: String, val facts: List<String>, val lastMap: String,
+    val owner: String, val aloud: Boolean, val asks: Int, val hasClip: Boolean,
 )
 
 interface SettingsActions {
@@ -214,7 +219,15 @@ interface SettingsActions {
     fun checkKey()
     fun useAi(on: Boolean)
     fun allowSpeech()
-    fun dropKey()
+    fun dropKey(main: Boolean)
+    fun otherFirst(on: Boolean)
+    fun openGroqPage()
+    fun owner(name: String)
+    fun aloud(on: Boolean)
+    fun fetchVoice()
+    fun tryVoice()
+    fun asks(how: Int)
+    fun playClip()
     fun openKeyPage()
     fun notifications(on: Boolean)
     fun allowListening()
@@ -230,28 +243,64 @@ interface SettingsActions {
 }
 
 @Composable
-fun SettingsScreen(now: Now, s: Settings, update: Updater.State, version: String, a: SettingsActions) = Page {
+fun SettingsScreen(now: Now, s: Settings, update: Updater.State, voice: Speaker.State, version: String, a: SettingsActions) = Page {
     Text("Баптау", style = T.big)
+
+    Card {
+        Text("Сен туралы", style = T.title)
+        Saved(s.owner, "Сенің атың", a::owner)
+        Saved(s.city, "Қалаң", a::city)
+        Text("Эдит сені атыңмен атайды. Қала ауа райы үшін керек.", style = T.small)
+    }
+
+    Card {
+        Text("Эдиттің дауысы", style = T.title)
+        Toggle("Дауыстап жауап берсін", s.aloud, a::aloud)
+        if (s.aloud) when (voice) {
+            is Speaker.State.Ready -> Do("Тыңдап көру", strong = false, onClick = a::tryVoice)
+            is Speaker.State.Loading -> {
+                Text("Дауыс жүктеліп жатыр: ${voice.percent}%", style = T.small)
+                LinearProgressIndicator({ voice.percent / 100f }, Modifier.fillMaxWidth(), color = C.accent, trackColor = C.line)
+            }
+            else -> {
+                if (voice is Speaker.State.Failed) Text(voice.why, style = T.small, color = C.bad)
+                Text("Қазақша дауыс бір рет жүктеледі, сосын интернетсіз сөйлейді.", style = T.small)
+                Do("Жүктеу (${Speaker.MB} МБ)", onClick = a::fetchVoice)
+            }
+        }
+        Text("Өзі сұрақ қойсын")
+        Choice(listOf("Жоқ", "Сирек", "Жиі"), s.asks, a::asks)
+        Text(if (s.asks == 0) "Эдит тек сұрағанда сөйлейді." else "Күндіз, ${if (s.asks == 1) "күніне екі-үш рет" else "екі сағат сайын"}. Түнде мазаламайды.", style = T.small)
+        if (s.hasClip) {
+            Text("Эдит сені қалай естігенін тыңда", style = T.small)
+            Do("Соңғы жазба", strong = false, onClick = a::playClip)
+        }
+    }
 
     Card {
         Text("Кім жауап береді", style = T.title)
         if (s.hasKey) {
             Toggle("ЖИ (кілтпен)", s.useAi, a::useAi)
+            if (s.keys.size > 1) Toggle("Алдымен ${s.keys.first { !it.main }.name} жауап берсін", s.otherFirst, a::otherFirst)
             Text(if (s.useAi) "ЖИ жауап бере алмаса, кілтсіз режим өзі қосылады." else "Кілтсіз режим: дауысты Google таниды, тапсырманы Эдит өзі орындайды, басқа сұрақты Google-дан іздейді.", style = T.small)
             Text(s.keyState ?: "Кілт қойылған. Ол тек осы телефонда, шифрланып сақталады.", style = T.small, color = if (s.keyState != null) C.accent else C.muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Do("Кілтті тексеру", strong = false, onClick = a::checkKey)
-                Do("Өшіру", strong = false, onClick = a::dropKey)
+            Do("Кілтті тексеру", strong = false, onClick = a::checkKey)
+            for (k in s.keys) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("${k.name} кілті", Modifier.weight(1f))
+                Do("Өшіру", strong = false) { a.dropKey(k.main) }
+            }
+            if (s.keys.size < 2) {
+                Text(if (s.keys.single().main) "Екінші ЖИ қоссаң, біріншінің тегін шегі біткенде сол жауап береді. Groq тегін (gsk_), xAI Grok ақылы (xai-)." else "Google Gemini кілтін де қоссаң болады, ол тегін.", style = T.small)
+                Do(if (s.keys.single().main) "Groq кілтін алатын бет" else "Кілт алатын бет", Modifier.fillMaxWidth(), strong = false, onClick = if (s.keys.single().main) a::openGroqPage else a::openKeyPage)
+                KeyField(a)
             }
         } else {
             Text("Қазір кілтсіз режим: тапсырмаларды орындайды, басқа сұрақты Google-дан іздейді. Толық жауап үшін Google Gemini кілтін қой, ол тегін: бетті аш, «Create API key» бас, көшіріп осында қой.", style = T.small)
             Do("Кілт алатын бет", Modifier.fillMaxWidth(), strong = false, onClick = a::openKeyPage)
-            var key by remember { mutableStateOf("") }
-            Field(key, { key = it }, "Кілтті осында қой", Modifier.fillMaxWidth(), secret = true) { if (key.isNotBlank()) a.saveKey(key) }
             if (s.keyState != null) Text(s.keyState, style = T.small, color = C.accent)
-            Do("Сақтау", Modifier.fillMaxWidth(), enabled = key.isNotBlank()) { a.saveKey(key) }
+            KeyField(a)
         }
-        Text("Тегін кілтпен жіберілген сұрақтарды Google өз қызметін жақсартуға қолдана алады. Хабарлама, күнтізбе және көше аты ЖИ-ге жіберілмейді.", style = T.small)
+        Text("Сұрағың кілті бар ЖИ қызметіне барады. Тегін кілтпен жіберілгенді Google өз қызметін жақсартуға қолдана алады. Хабарлама, күнтізбе және көше аты ЖИ-ге жіберілмейді.", style = T.small)
     }
 
     Card {
@@ -271,15 +320,6 @@ fun SettingsScreen(now: Now, s: Settings, update: Updater.State, version: String
         Permit("Қоңырау", "Кім соғып жатқаны, жауап беру", s.calls, a::allowCalls)
         Permit("Күнтізбе", "Алдағы 14 күн", s.calendar, a::allowCalendar)
         Permit("Картаны өзі ашу", "«Апар» десең, маршрут бірден ашылады", s.overlay, a::allowOverlay)
-    }
-
-    Card {
-        Text("Ауа райы", style = T.title)
-        var city by remember(s.city) { mutableStateOf(s.city) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Field(city, { city = it }, "Қалаң", Modifier.weight(1f)) { a.city(city) }
-            if (city.trim() != s.city) Do("Сақтау") { a.city(city) }
-        }
     }
 
     if (s.facts.isNotEmpty()) Card {
@@ -305,6 +345,29 @@ fun SettingsScreen(now: Now, s: Settings, update: Updater.State, version: String
         if (now.link != Link.NONE) Do("Эдитті ажырату", strong = false, onClick = a::unpair)
         if (s.lastMap.isNotEmpty()) Text("Картаның соңғы хабары: ${s.lastMap}", style = T.small)
     }
+}
+
+/** A text that is kept: the button is there only when something changed. */
+@Composable
+private fun Saved(value: String, hint: String, onSave: (String) -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    var t by remember(value) { mutableStateOf(value) }
+    Field(t, { t = it }, hint, Modifier.weight(1f)) { onSave(t.trim()) }
+    if (t.trim() != value) Do("Сақтау") { onSave(t.trim()) }
+}
+
+@Composable
+private fun KeyField(a: SettingsActions) {
+    var key by remember { mutableStateOf("") }
+    Field(key, { key = it }, "Кілтті осында қой", Modifier.fillMaxWidth(), secret = true) { if (key.isNotBlank()) a.saveKey(key.trim()) }
+    Do("Сақтау", Modifier.fillMaxWidth(), enabled = key.isNotBlank()) { a.saveKey(key.trim()) }
+}
+
+@Composable
+private fun Choice(names: List<String>, at: Int, onPick: (Int) -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(C.line)) {
+    for ((i, n) in names.withIndex()) Box(
+        Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(if (i == at) C.accent else C.line).clickable(role = Role.RadioButton) { onPick(i) },
+        contentAlignment = Alignment.Center,
+    ) { Text(n, color = if (i == at) C.ink else C.text) }
 }
 
 @Composable

@@ -85,11 +85,13 @@ object ToEdith {
     fun time(epochS: Long, offsetMin: Int): String =
         "\u0010setTime($epochS);E.setTimeZone(${String.format(Locale.ROOT, "%.4f", offsetMin / 60.0)});\n"
 
-    fun hello(ai: Boolean) = gb("t" to "edith", "ai" to ai)
+    /** owner: how Edith calls the owner; "" when not told. */
+    fun hello(ai: Boolean, owner: String = "") = gb("t" to "edith", "ai" to ai, "owner" to owner.fit(23).ifEmpty { null })
     fun calendarSync() = gb("t" to "force_calendar_sync_start")
 
-    fun notify(id: Long, app: String, title: String, body: String, sender: String? = null) =
-        gb("t" to "notify", "id" to id, "src" to app.fit(31), "title" to title.fit(95), "sender" to sender?.fit(63), "body" to body.fit(500))
+    /** max: bytes of text, 500 for firmware before 2.3.0. */
+    fun notify(id: Long, app: String, title: String, body: String, sender: String? = null, max: Int = 500) =
+        gb("t" to "notify", "id" to id, "src" to app.fit(31), "title" to title.fit(95), "sender" to sender?.fit(63), "body" to body.fit(max))
 
     fun notifyGone(id: Long) = gb("t" to "notify-", "id" to id)
 
@@ -120,8 +122,16 @@ object ToEdith {
 
     fun navEnd() = gb("t" to "nav")
 
-    fun answer(ok: Boolean, face: String, line: String, heard: String, action: String) =
-        gb("t" to "ai", "ok" to ok, "face" to face, "line" to line.fit(400), "heard" to heard.fit(95), "action" to action.fit(63))
+    /** asks: nobody asked, she speaks first. more: she listens for an answer. voice: say() and sound follow. */
+    fun answer(ok: Boolean, face: String, line: String, heard: String, action: String, max: Int = 400, asks: Boolean = false, more: Boolean = false, voice: Boolean = false) =
+        gb("t" to "ai", "ok" to ok, "face" to face, "line" to line.fit(max), "heard" to heard.fit(95), "action" to action.fit(63),
+            "asks" to asks.orNull(), "more" to more.orNull(), "voice" to voice.orNull())
+
+    private fun Boolean.orNull() = if (this) true else null
+
+    fun say(on: Boolean) = gb("t" to "say", "n" to on)
+    /** The first byte of a write that holds a block of sound: GB_SOUND in firmware/main/core/gb_proto.h. */
+    const val SOUND: Byte = 1
 }
 
 /** The longest beginning that takes at most max bytes as UTF-8, without half a letter. */

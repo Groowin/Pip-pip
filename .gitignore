@@ -31,3 +31,4 @@ tests/test_now
 tests/test_reps
 tests/test_adpcm
 tests/app_lines
+tests/test_kws

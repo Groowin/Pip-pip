@@ -12,6 +12,7 @@
 #include "map_arrow.h"
 #include "app.h"
 #include "hal_sim.h"
+#include "ui.h"
 #include "lvgl.h"
 #include "motion.h"
 #include "voice_cmd.h"
@@ -135,6 +136,10 @@ int scene_monkey(uint32_t seed, uint32_t steps)
     g_sim_flush_ms = seed % 2 ? 0 : 6;    /* a slow screen: time passes while drawing */
     s_slow = seed % 3 == 0 ? 0 : seed % 3 == 1 ? 80 : 400;
     app_init();
+    if (getenv("EDITH_THEME")) {   /* the same in another style */
+        app()->set.theme = (uint8_t)atoi(getenv("EDITH_THEME"));
+        ui_restyle((ui_theme_t)app()->set.theme);
+    }
     run(1500);
     sim_phone_set_state(HAL_PHONE_CONNECTED);
     for (uint32_t i = 0; i < steps; i++) {

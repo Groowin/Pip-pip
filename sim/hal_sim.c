@@ -82,8 +82,46 @@ static int s_voice_id = -1;
 static float s_mic = 0.5f;
 bool hal_audio_busy(void) { return s_audio_busy; }
 void sim_set_audio_busy(bool on) { s_audio_busy = on; }
-void sim_set_mic_level(float level) { s_mic = level; }
-void hal_wake_enable(bool on) { s_wake_on = on; }
+/* The same judge of speech as on the device, fed with the scripted loudness as the time goes. */
+static vad_t s_vad;
+static uint32_t s_vad_ms;
+static bool s_rec_pre;
+static void rec_begin(bool pre)
+{
+    vad_start(&s_vad, 0);
+    s_vad_ms = s_ms;
+    s_rec_pre = pre;
+}
+vad_state_t hal_rec_speech(void)
+{
+    for (; s_ms - s_vad_ms >= VAD_FRAME_MS; s_vad_ms += VAD_FRAME_MS)
+        vad_frame(&s_vad, 60 + s_mic * 4000 * (s_vad_ms % 240 < 180 ? 1 : 0.2f));
+    return s_vad.state;
+}
+bool sim_rec_pre(void) { return s_rec_pre; }
+static bool s_wake_cmds, s_name;
+void sim_set_mic_level(float level)
+{
+    hal_rec_speech();
+    s_mic = level;
+}
+void hal_wake_enable(bool on, bool commands, kws_level_t level)
+{
+    (void)level;
+    s_wake_on = on;
+    s_wake_cmds = commands;
+}
+bool sim_say_name(void)
+{
+    s_name = s_wake_on;
+    return s_name;
+}
+bool hal_name_heard(void)
+{
+    const bool h = s_name;
+    s_name = false;
+    return h;
+}
 bool sim_wake_enabled(void) { return s_wake_on; }
 bool sim_voice_say(const char *text)
 {
@@ -91,7 +129,7 @@ bool sim_voice_say(const char *text)
     for (int i = 0; i < vcmd_phrase_count(); i++) {
         for (int pre = 0; pre < 2; pre++) {
             if (vcmd_phrase_text(i, pre, buf, sizeof(buf)) > 0 && strcmp(buf, text) == 0) {
-                if (!s_wake_on) return false;
+                if (!s_wake_on || !s_wake_cmds) return false;
                 s_voice_id = vcmd_id(i, pre);
                 return true;
             }
@@ -151,7 +189,12 @@ void hal_store_erase(const char *key)
 
 hal_net_state_t hal_net_state(void) { return s_net; }
 const char *hal_net_ip(void) { return "192.168.1.42"; }
-bool hal_ai_listen_start(void) { return s_net == HAL_NET_AI_READY; }
+bool hal_ai_listen_start(bool pre)
+{
+    rec_begin(pre);
+    return s_net == HAL_NET_AI_READY;
+}
+void hal_ai_listen_cancel(void) {}
 void hal_ai_listen_stop(const char *state_json) { (void)state_json; }
 float hal_mic_level(void) { return s_mic; }
 bool hal_ai_event(const char *event, const char *state_json)
@@ -232,8 +275,13 @@ bool hal_phone_poll(gb_event_t *out)
 }
 
 static bool s_phone_voice;
-bool hal_phone_voice_start(void)
+static bool s_voice_allowed;
+void hal_phone_voice_allow(bool on) { s_voice_allowed = on; }
+bool sim_voice_allowed(void) { return s_voice_allowed; }
+
+bool hal_phone_voice_start(bool pre)
 {
+    rec_begin(pre);
     char l[64];
     gb_fmt_voice(l, sizeof(l), "start", 0, NULL);
     s_phone_voice = hal_phone_send(l);
@@ -245,6 +293,15 @@ void hal_phone_voice_stop(const char *state_json)
     if (!s_phone_voice) return;
     s_phone_voice = false;
     gb_fmt_voice(l, sizeof(l), "end", 16000, state_json);
+    hal_phone_send(l);
+}
+
+void hal_phone_voice_cancel(void)
+{
+    char l[64];
+    if (!s_phone_voice) return;
+    s_phone_voice = false;
+    gb_fmt_voice(l, sizeof(l), "cancel", 0, NULL);
     hal_phone_send(l);
 }
 

@@ -38,6 +38,11 @@ static void on_line(const char *l, void *u)
     case 16: WANT(ev.type == GB_AI && ev.on && !strcmp(ev.sender, "timer:300") && !strcmp(ev.src, "happy") && !strcmp(ev.body, "Жарайды!")); break;
     case 17: WANT(ev.type == GB_AI && ev.on && strlen(ev.body) > 380); break;
     case 18: WANT(ev.type == GB_AI && !ev.on && !strcmp(ev.body, "Интернет жоқ.")); break;
+    case 19: WANT(ev.type == GB_APP && ev.on && !strcmp(ev.title, "Алмас")); break;
+    case 20: WANT(ev.type == GB_NOTIFY && strlen(ev.body) > 1890); break;
+    case 21: WANT(ev.type == GB_AI && ev.on && ev.asks && ev.more && ev.spoken && strlen(ev.body) > 1090); break;
+    case 22: WANT(ev.type == GB_SAY && ev.on); break;
+    case 23: WANT(ev.type == GB_SAY && !ev.on); break;
     default: break;
     }
 }
@@ -52,7 +57,7 @@ int main(int argc, char **argv)
     size_t k;
     while ((k = fread(buf, 1, sizeof(buf), f)) > 0) gb_rx_feed(&rx, buf, k, on_line, NULL);
     fclose(f);
-    WANT(n == 18);
+    WANT(n == 23);
     printf("app lines: %d read, %d failures\n", n, failures);
     return failures != 0;
 }

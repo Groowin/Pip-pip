@@ -12,11 +12,11 @@
 extern "C" {
 #endif
 
-#define GB_TEXT_MAX 512   /* UTF-8 bytes incl. NUL, cut on a code point boundary */
+#define GB_TEXT_MAX 2048   /* UTF-8 bytes incl. NUL, cut on a code point boundary */
 
 typedef enum { GB_NONE = 0, GB_NOTIFY, GB_NOTIFY_DEL, GB_CALL, GB_MUSIC_INFO, GB_MUSIC_STATE,
                GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME, GB_CAL_SYNC, GB_NAV,
-               GB_APP, GB_AI } gb_type_t;
+               GB_APP, GB_AI, GB_SAY } gb_type_t;
 typedef enum { GB_CALL_INCOMING, GB_CALL_OUTGOING, GB_CALL_START, GB_CALL_END, GB_CALL_OTHER } gb_call_t;
 /* The next turn, in the words Gadgetbridge uses for it (gb_proto.c, NAV_WORDS). */
 typedef enum { GB_NAV_CONTINUE = 0, GB_NAV_LEFT, GB_NAV_LEFT_SLIGHT, GB_NAV_LEFT_SHARP, GB_NAV_RIGHT,
@@ -34,10 +34,13 @@ typedef struct {
      * nav: title = street or instruction, sender = distance to the turn, src = arrival time,
      *      body = the map's own arrow (icon_len bytes, see GB_ICON), when it sends one;
      * The Edith app only (not Gadgetbridge):
-     * app: on = it can answer questions (AI);
-     * ai: src = face, title = what the owner said, body = the answer, sender = action, on = it worked */
+     * app: on = it can answer questions (AI), title = the owner's name ("" when not told);
+     * ai: src = face, title = what the owner said, body = the answer, sender = action, on = it worked,
+     *     asks = Edith speaks first (nobody asked), more = she waits for an answer, spoken = her voice follows;
+     * say: her voice begins (on) or ends; the sound itself comes beside these lines, see GB_SOUND */
     gb_call_t call;
     gb_nav_t  nav;
+    bool      asks, more, spoken;          /* ai */
     bool      playing, on;                 /* musicstate play / find n / nav: a route is being followed */
     int32_t   temp_c, hi_c, lo_c, hum, rain, code, dur_s;   /* weather (Kelvin - 273), music / event length */
     int64_t   ts;                          /* calendar timestamp, time: unix s */
@@ -50,8 +53,12 @@ typedef struct {
 #define GB_ICON       44
 #define GB_ICON_BYTES (GB_ICON * GB_ICON / 4)
 
-/* 400 bytes of Kazakh text are 200 letters of six characters each (\uXXXX), twice with what was heard. */
-typedef struct { char buf[2560]; size_t n; bool overflow; } gb_rx_t;
+/* 2000 bytes of Kazakh text are 1000 letters of six characters each (\uXXXX), and the title comes on top. */
+typedef struct { char buf[8192]; size_t n; bool overflow; } gb_rx_t;
+
+/* A write that begins with this byte is not text: an ADPCM block (core/adpcm.h) of the Edith app's voice.
+ * No text ever begins with it. */
+#define GB_SOUND 0x01
 
 void   gb_rx_init(gb_rx_t *rx);
 /* Feed raw bytes; calls cb for every complete line (without \x10 and \r\n). A line longer than the

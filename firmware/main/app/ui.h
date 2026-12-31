@@ -10,6 +10,7 @@
 #include "lvgl.h"
 #include "notif.h"
 #include "sfx.h"
+#include "ui_theme.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,13 +26,13 @@ LV_FONT_DECLARE(font_edith_icon)   /* 64 px, the icons of the dial only */
 #define UI_W 466
 #define UI_H 466
 
-/* Palette: true black (an unlit AMOLED pixel), cool neutral surfaces, and one hue per subject. Colour
+/* Palette: surfaces come from the chosen style (ui_theme.h), and there is one hue per subject. Colour
  * always means the subject (amber = Edith, blue = time and steps, ...), never decoration. */
-#define COL_BG        lv_color_hex(0x000000)
-#define COL_PANEL     lv_color_hex(0x181820)
-#define COL_PANEL2    lv_color_hex(0x292C39)
+#define COL_BG        lv_color_hex(ui_pal->bg)
+#define COL_PANEL     lv_color_hex(ui_pal->panel)
+#define COL_PANEL2    lv_color_hex(ui_pal->panel2)
 #define COL_TEXT      lv_color_hex(0xF6F8FB)
-#define COL_MUTED     lv_color_hex(0xA4ADBB)
+#define COL_MUTED     lv_color_hex(ui_pal->muted)
 #define COL_INK       lv_color_hex(0x0C0E12)   /* text on a bright button */
 #define COL_ACCENT    lv_color_hex(0xFFB454)
 #define COL_FOOD      lv_color_hex(0xFFA447)
@@ -49,12 +50,14 @@ LV_FONT_DECLARE(font_edith_icon)   /* 64 px, the icons of the dial only */
 typedef enum { PAGE_PET = 0, PAGE_HOME, PAGE_TODAY, PAGE_PHONE, PAGE_COUNT } ui_page_t;
 
 void ui_init(void);
+void ui_restyle(ui_theme_t t);                   /* another style: builds the main screen again */
 void ui_refresh(void);                           /* pet/settings changed: update all visible values */
 void ui_tick_1s(void);                           /* clock, timers */
 
 /* Bota speaks: subtitle bubble on the home page for ms (0 = default by length). */
 void ui_say(const char *text, uint32_t ms);
 const char *ui_said(void);                       /* the last text given to ui_say() ("" before any) */
+void ui_read(const char *heard, const char *text);   /* a long answer: a page to scroll */
 void ui_react(pet_face_t face, uint32_t ms, sfx_id_t sfx);
 void ui_burst(face_fx_t fx, int count);
 void ui_sfx(sfx_id_t sfx);                       /* respects mute and quiet hours */
@@ -121,6 +124,7 @@ void helper_open_reminders(void);
 void helper_open_breath(void);
 void helper_open_magic(void);
 void helper_open_settings(void);
+void helper_open_style(void);
 
 /* ui_dial.c: every tool on a dial. */
 void ui_open_apps(void);

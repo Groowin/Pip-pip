@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// When the "Edith" voice engine may listen, and when a hands-free utterance ends. Pure C.
+// When the "Edith" voice engine may listen, and when a question begins and ends. Pure C.
 #pragma once
 
 #include <stdbool.h>
@@ -11,27 +11,40 @@ extern "C" {
 
 /* Inputs for the wake-word gate. battery < 0 means unknown (treated as fine). */
 typedef struct {
-    bool enabled, screen_on, audio_busy, recording, quiet_hours, charging;
+    bool enabled, screen_on, audio_busy, recording, charging;
     bool touching;   /* a finger is on the screen or a swipe is settling */
     int battery;
 } wake_inputs_t;
 
 /* True when the engine may run: switched on, nothing is playing or recording (so Edith's own voice
- * cannot wake it), nobody is touching the screen (the UI needs the CPU for a smooth swipe), not
- * quiet hours, and battery >= 20 % or charging. It needs no network: the
+ * cannot wake it), nobody is touching the screen (the UI needs the CPU for a smooth swipe),
+ * and battery >= 20 % or charging. It needs no network: the
  * commands are recognised on the device. */
 bool wake_gate(const wake_inputs_t *in);
 
-/* End of a hands-free utterance. */
-typedef struct {
-    uint32_t start_ms, last_voice_ms;
-    bool heard;
-} vad_end_t;
+/* When a question that nobody holds a button for begins and ends. It is fed the loudness of every 20 ms of
+ * sound and compares it with the quiet of this very room, so a soft voice and a loud fan both work. */
+#define VAD_FRAME_MS 20
+#define VAD_SKIP_MS  240     /* the tail of our own beep */
+#define VAD_WAIT_MS  6000    /* nobody spoke by then: nothing to send */
+#define VAD_PAUSE_MS 1200    /* this much quiet after speech: the question is over */
+#define VAD_MAX_MS   12000
 
-void vad_end_start(vad_end_t *v, uint32_t now_ms);
-/* Feed one frame's voice flag; true when listening should stop: silence_ms of quiet after speech
- * was heard, or max_ms after the start. */
-bool vad_should_stop(vad_end_t *v, uint32_t now_ms, bool voice, uint32_t silence_ms, uint32_t max_ms);
+typedef enum { VAD_WAIT = 0, VAD_TALK, VAD_DONE, VAD_NOTHING } vad_state_t;
+
+typedef struct {
+    vad_state_t state;
+    uint16_t frames, quiet, win_n, loud;
+    float voiced;            /* recent speech, in frames; a click fades away */
+    float low, low_prev;     /* the quietest of this and of the last window */
+} vad_t;
+
+/* room: how loud the quiet of the room is, 0 when not known. */
+void vad_start(vad_t *v, float room);
+/* rms: of one frame, in 16-bit sample units. DONE and NOTHING stay. */
+vad_state_t vad_frame(vad_t *v, float rms);
+/* The quiet of the room as far as it is known, for the next vad_start(). */
+float vad_room(const vad_t *v);
 
 #ifdef __cplusplus
 }

@@ -294,7 +294,7 @@ typedef struct {
     char body[GB_TEXT_MAX];
     char icon[GB_ICON_BYTES * 4 / 3 + 8];
     double id, temp, hi, lo, hum, rain, code, dur, ts, cal_dur;
-    bool has_temp, has_hi, has_lo, n_bool, all_day, ai, failed;
+    bool has_temp, has_hi, has_lo, n_bool, all_day, ai, failed, asks, more, spoken;
 } fields_t;
 
 typedef struct { const char *key; size_t off, cap; } str_field_t;
@@ -304,7 +304,7 @@ static const str_field_t STR_FIELDS[] = {
     SF("sender", sender), SF("tel", tel), SF("name", name), SF("number", number), SF("track", track),
     SF("artist", artist), SF("txt", txt), SF("loc", loc), SF("location", loc2), SF("body", body),
     SF("description", body), SF("instr", title), SF("distance", number), SF("action", cmd), SF("eta", eta),
-    SF("icon", icon), SF("face", src), SF("line", body), SF("heard", title),
+    SF("icon", icon), SF("face", src), SF("line", body), SF("heard", title), SF("owner", title),
 };
 
 static int32_t kelvin_to_c(double k) { return (int32_t)lround(k - 273.15); }
@@ -357,7 +357,7 @@ static size_t b64_bytes(const char *s, uint8_t *out, size_t cap)
 
 static bool parse_gb(const char *json, gb_event_t *out)
 {
-    static fields_t f;   /* ~1.5 KB: off the stack (the BLE host task is small) */
+    static fields_t f;   /* ~3 KB: off the stack (the BLE host task is small) */
     memset(&f, 0, sizeof(f));
     rd_t r = { json, false };
     ws(&r);
@@ -410,6 +410,9 @@ static bool parse_gb(const char *json, gb_event_t *out)
             else if (!strcmp(key, "allDay")) f.all_day = bl;
             else if (!strcmp(key, "ai")) f.ai = bl;
             else if (!strcmp(key, "ok")) f.failed = !bl;
+            else if (!strcmp(key, "asks")) f.asks = bl;
+            else if (!strcmp(key, "more")) f.more = bl;
+            else if (!strcmp(key, "voice")) f.spoken = bl;
         }
         ws(&r);
         if (*r.s == ',') { r.s++; ws(&r); }
@@ -482,9 +485,16 @@ static bool parse_gb(const char *json, gb_event_t *out)
     } else if (!strcmp(f.t, "edith")) {
         out->type = GB_APP;
         out->on = f.ai;
+        copy_text(out->title, sizeof(out->title), f.title);
+    } else if (!strcmp(f.t, "say")) {
+        out->type = GB_SAY;
+        out->on = f.n_bool;
     } else if (!strcmp(f.t, "ai")) {
         out->type = GB_AI;
         out->on = !f.failed;
+        out->asks = f.asks;
+        out->more = f.more;
+        out->spoken = f.spoken;
         copy_text(out->src, sizeof(out->src), f.src);
         copy_text(out->title, sizeof(out->title), f.title);
         copy_text(out->body, sizeof(out->body), f.body);

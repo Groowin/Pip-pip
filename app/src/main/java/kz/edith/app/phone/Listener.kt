@@ -57,7 +57,7 @@ class Listener : NotificationListenerService() {
         if (s.packageName == packageName) return
         val x = n.extras
         val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = (x.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: x.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        val text = whole(n)
         val ongoing = s.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
         if (Nav.isMap(s.packageName) && ongoing) {
             val sub = x.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
@@ -80,7 +80,7 @@ class Listener : NotificationListenerService() {
         if (last.size > 300) last.clear()
         val id = s.key.hashCode().toLong() and 0x7FFFFFFF
         keys[id] = s.key
-        edith.send(ToEdith.notify(id, appName(s.packageName), title, text))
+        edith.send(ToEdith.notify(id, appName(s.packageName), title, text, max = edith.textMax))
     }
 
     override fun onNotificationRemoved(s: StatusBarNotification) {
@@ -121,6 +121,21 @@ class Listener : NotificationListenerService() {
     }
 
     fun resendTurn() = sendTurnNow()
+
+    /** The text as long as the phone itself can show it: the last messages of a talk, or the big text. */
+    private fun whole(n: Notification): String {
+        val x = n.extras
+        @Suppress("DEPRECATION")
+        val messages = runCatching { Notification.MessagingStyle.Message.getMessagesFromBundleArray(x.getParcelableArray(Notification.EXTRA_MESSAGES)) }.getOrNull()
+        val group = x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)
+        val talk = messages.orEmpty().takeLast(4).mapNotNull { m ->
+            val t = m.text?.toString()?.trim().orEmpty()
+            if (t.isEmpty()) null else if (group && m.senderPerson?.name != null) "${m.senderPerson!!.name}: $t" else t
+        }.joinToString("\n")
+        val lines = x.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.joinToString("\n").orEmpty()
+        fun s(k: String) = x.getCharSequence(k)?.toString().orEmpty()
+        return listOf(talk, s(Notification.EXTRA_BIG_TEXT), lines, s(Notification.EXTRA_TEXT)).maxByOrNull { it.length }.orEmpty()
+    }
 
     private fun isDialer(pkg: String) = pkg == getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage || "dialer" in pkg || "incallui" in pkg
 

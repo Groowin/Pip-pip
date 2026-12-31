@@ -13,7 +13,7 @@
 
 #define CARD_SHOW_MS   8000
 #define CARD_CPS       35        /* typing speed, characters per second */
-#define CARD_CHARS     140       /* the card shows the start of the text; the list has it all */
+#define CARD_CHARS     190       /* the card shows the start of the text; the list has it all */
 #define CARD_Y         (-96)     /* card bottom 96 px above the screen bottom */
 
 /* ---- utf-8 ------------------------------------------------------------------------------------- */
@@ -59,7 +59,7 @@ static struct {
     int64_t id;
     uint32_t t0;
     size_t shown, total;
-    char text[GB_TEXT_MAX];
+    char text[CARD_CHARS * 4 + 8];
 } C;
 
 static void card_hide(bool from_event)
@@ -86,12 +86,14 @@ static void card_tick(lv_timer_t *t)
     if (n > C.total) n = C.total;
     if (n == C.shown) return;
     C.shown = n;
-    char buf[GB_TEXT_MAX + 4];
+    char buf[sizeof(C.text)];
     size_t b = utf8_prefix(C.text, n);
     memcpy(buf, C.text, b);
     buf[b] = 0;
     lv_label_set_text(C.body, buf);
 }
+
+static void open_by_id(int64_t id);
 
 static void card_event(lv_event_t *e)
 {
@@ -103,11 +105,8 @@ static void card_event(lv_event_t *e)
         card_hide(true);
         app_phone_dismiss(id);
     } else if (code == LV_EVENT_SHORT_CLICKED) {
-        notif_mark_read(app()->phone.notifs, id);
-        app()->phone.notif_ver++;
         card_hide(true);
-        ui_go_home();
-        ui_go_page(PAGE_PHONE, true);
+        open_by_id(id);   /* the whole message, not the list of them */
     }
 }
 
@@ -127,7 +126,7 @@ void ui_phone_notify(const notif_t *n)
 
     lv_obj_t *c = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(c);
-    lv_obj_set_size(c, 384, 168);
+    lv_obj_set_size(c, 384, 200);
     lv_obj_set_style_bg_color(c, COL_PANEL2, 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(c, 38, 0);
@@ -151,7 +150,7 @@ void ui_phone_notify(const notif_t *n)
     lv_obj_set_width(title, 336);
     C.body = ui_label(c, &font_edith_s, COL_MUTED, "");
     lv_label_set_long_mode(C.body, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_size(C.body, 336, 2 * lv_font_get_line_height(&font_edith_s));
+    lv_obj_set_size(C.body, 336, 3 * lv_font_get_line_height(&font_edith_s));
     lv_obj_align(c, LV_ALIGN_BOTTOM_MID, 0, CARD_Y);   /* clear of the round edge */
     C.card = c;
 
@@ -268,13 +267,9 @@ static void detail_delete_cb(lv_event_t *e)
     ui_close_sub_screen();
 }
 
-static void open_detail(const notif_t *n)
+/* A page to scroll: small print, a title, the text. */
+static lv_obj_t *reader(lv_obj_t *scr, const char *small, const char *title, const char *text)
 {
-    s_detail_id = n->id;
-    notif_mark_read(app()->phone.notifs, n->id);
-    app()->phone.notif_ver++;
-    lv_obj_t *scr = ui_sub_screen(n->src[0] ? n->src : "Хабарлама", COL_AI);
-    hal_breadcrumb("notif");   /* which app wrote is private: not into the crash text */
     lv_obj_t *col = lv_obj_create(scr);
     lv_obj_remove_style_all(col);
     lv_obj_set_size(col, 340, UI_H - 78);
@@ -285,19 +280,38 @@ static void open_detail(const notif_t *n)
     lv_obj_set_style_pad_bottom(col, 110, 0);
     lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scroll_dir(col, LV_DIR_VER);
+    const struct { const lv_font_t *f; lv_color_t c; const char *t; } part[] = {
+        { &font_edith_s, COL_MUTED, small }, { &font_edith_m, COL_ACCENT, title }, { &font_edith_m, COL_TEXT, text },
+    };
+    for (int i = 0; i < 3; i++) {
+        if (!part[i].t[0]) continue;
+        lv_obj_t *l = ui_label(col, part[i].f, part[i].c, part[i].t);
+        lv_obj_set_width(l, 330);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+        if (!i) lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    }
+    return col;
+}
 
+void ui_read(const char *heard, const char *text)
+{
+    lv_obj_t *scr = ui_sub_screen("Эдит", COL_ACCENT);
+    reader(scr, heard, "", text);
+}
+
+static void open_detail(const notif_t *n)
+{
+    s_detail_id = n->id;
+    notif_mark_read(app()->phone.notifs, n->id);
+    app()->phone.notif_ver++;
+    lv_obj_t *scr = ui_sub_screen(n->src[0] ? n->src : "Хабарлама", COL_AI);
+    hal_breadcrumb("notif");   /* which app wrote is private: not into the crash text */
     struct tm tm;
     time_t lt = (time_t)(n->at + app()->set.utc_offset_min * 60);
     gmtime_r(&lt, &tm);
     char when[16];
     snprintf(when, sizeof(when), "%02d:%02d", tm.tm_hour, tm.tm_min);
-    ui_label(col, &font_edith_s, COL_MUTED, when);
-    lv_obj_t *t = ui_label(col, &font_edith_m, COL_TEXT, n->title);
-    lv_obj_set_width(t, 330);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *b = ui_label(col, &font_edith_m, COL_TEXT, n->body);
-    lv_obj_set_width(b, 330);
-    lv_label_set_long_mode(b, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *col = reader(scr, when, n->title, n->body);
     ui_pill_btn(col, 200, 50, COL_BAD, ICON_TRASH "  Өшіру", detail_delete_cb, NULL);
 }
 
@@ -308,9 +322,10 @@ static struct {
     bool built, link;
 } P;
 
-static void item_cb(lv_event_t *e)
+static void item_cb(lv_event_t *e) { open_by_id(*(const int64_t *)lv_event_get_user_data(e)); }
+
+static void open_by_id(int64_t id)
 {
-    int64_t id = *(const int64_t *)lv_event_get_user_data(e);
     const notif_store_t *s = app()->phone.notifs;
     for (int i = 0; i < s->count; i++) {
         const notif_t *n = notif_get(s, i);
@@ -344,6 +359,7 @@ static void build_list(void)
         lv_obj_set_style_bg_color(r, COL_PANEL, 0);
         lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(r, 30, 0);
+        ui_edge(r);
         lv_obj_set_style_pad_ver(r, 12, 0);
         lv_obj_set_style_pad_hor(r, 24, 0);
         lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);

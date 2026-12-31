@@ -99,7 +99,7 @@ typedef struct {
 
 typedef struct {
     char face[16];
-    char line[HAL_AI_TEXT_MAX];
+    char line[416];               /* the bridge sends no more: brain.py MAX_LINE_BYTES */
     char heard[HAL_AI_HEARD_MAX];
     char action[64];
 } reply_t;

@@ -30,7 +30,7 @@ class MindTest {
         assertNull(Mind.parse("{\"line\":\"\"}")); assertNull(Mind.parse("{broken")); assertNull(Mind.parse("  "))
         assertEquals("Жай ғана сөз", Mind.parse("Жай ғана сөз")!!.line)
         val long = Mind.parse("{\"line\":\"${"Қысқа сөйлем осы. ".repeat(30)}\"}")!!.line
-        assertTrue(long.length <= 221 && long.toByteArray().size <= 400 && long.endsWith("."))
+        assertTrue(long.length in 400..481 && long.toByteArray().size <= 900 && long.endsWith("."))
     }
 
     @Test fun promptHoldsTheEssentials() {

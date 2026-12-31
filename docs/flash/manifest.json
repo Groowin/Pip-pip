@@ -1,6 +1,6 @@
 {
   "name": "Эдит: робот-көмекші",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "new_install_prompt_erase": true,
   "builds": [
     {
@@ -8,7 +8,7 @@
       "parts": [
         { "path": "bootloader.bin", "offset": 0 },
         { "path": "partitions.bin", "offset": 32768 },
-        { "path": "edith-2.3.1.bin", "offset": 65536 },
+        { "path": "edith-2.3.2.bin", "offset": 65536 },
         { "path": "voice-model.bin", "offset": 8454144 }
       ]
     }

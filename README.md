@@ -206,7 +206,7 @@ idf.py -p PORT flash monitor
 **Ең оңай жол: браузерден.** Құрылғыны Type-C арқылы жалғап, Chrome не Edge-те
 [groowin.github.io/Pip-pip/flash](https://groowin.github.io/Pip-pip/flash/) бетін ашыңыз да, «Құрылғыға орнату» батырмасын басыңыз.
 Бұрын Эдит орнатылған болса, «Erase device» белгісін қойма: деңгейі, баптаулары және Wi-Fi сақталады.
-Бір файл керек болса: [`edith-2.3.1-merged.bin`](https://github.com/Groowin/Pip-pip/raw/main/docs/flash/edith-2.3.1-merged.bin)
+Бір файл керек болса: [`edith-2.3.2-merged.bin`](https://github.com/Groowin/Pip-pip/raw/main/docs/flash/edith-2.3.2-merged.bin)
 (оны `0x0` адресіне жазады, құрылғыдағы дерек өшеді).
 
 **Өзің туралы және Wi-Fi: сол беттен.** Орнатқаннан кейін орнату терезесін жауып, **«Эдитке қосылу»**

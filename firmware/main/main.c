@@ -19,6 +19,7 @@
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -150,6 +151,8 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+    /* a start that hangs restarts the board after 10 s; from the end of app_main on, the UI is watched instead */
+    esp_task_wdt_add(NULL);
     health_init();   /* reset reason, last crash, the USB reader for the web page */
 
     ESP_ERROR_CHECK(bsp_i2c_init());
@@ -175,14 +178,23 @@ void app_main(void)
         ESP_LOGE(TAG, "display init failed");
         return;
     }
+    /* Under the lock: the LVGL task is already drawing, and two tasks that use the panel at once can wait for each
+     * other for ever. That left LVGL's empty white screen and a board that never finished starting. */
+    bsp_display_lock((uint32_t)-1);
+    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_black(), 0);
     bsp_display_brightness_set(0); /* stay dark until the first frame is ready */
+    bsp_display_unlock();
     screen_init(disp);
+    esp_task_wdt_reset();
     if (touch_take_over() != ESP_OK) ESP_LOGW(TAG, "touch stays on the stock driver");
 
     /* Bluetooth first: its controller needs large pieces of internal RAM and does not start without them */
     if (ble_gb_init() != ESP_OK) ESP_LOGE(TAG, "Bluetooth unavailable");
+    esp_task_wdt_delete(NULL);   /* the voice model may take its time */
     if (audio_init() != ESP_OK) ESP_LOGW(TAG, "audio unavailable");
+    esp_task_wdt_add(NULL);
     net_init();
+    esp_task_wdt_reset();
 
     s_events = xQueueCreate(16, sizeof(board_ev_t));
     bsp_display_lock((uint32_t)-1); /* -1: wait forever */
@@ -190,6 +202,7 @@ void app_main(void)
     lv_timer_create(drain_events, 20, NULL);
     health_watch_ui();
     bsp_display_unlock();
+    esp_task_wdt_delete(NULL);
 
     xTaskCreatePinnedToCore(sensor_task, "sensors", 4096, NULL, 5, NULL, 0);
     ESP_LOGI(TAG, "Edith %s up", esp_app_get_description()->version);

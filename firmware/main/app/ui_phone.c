@@ -481,26 +481,33 @@ void phone_open_music(void)
 /* ---- pairing ------------------------------------------------------------------------------------------- */
 static struct {
     lv_obj_t *scr, *state;
+    lv_timer_t *tick;
 } R;
 
 static void pairing_delete_cb(lv_event_t *e)
 {
     if (lv_event_get_target(e) != R.scr) return;
+    lv_timer_delete(R.tick);
     memset(&R, 0, sizeof(R));
     hal_phone_pairing(false);   /* new phones may pair only while this screen is open */
 }
+
+static void pairing_refresh(void);
+static void pairing_tick(lv_timer_t *t) { (void)t; pairing_refresh(); }
 
 static void pairing_refresh(void)
 {
     if (!R.scr) return;
     bool on = hal_phone_state() == HAL_PHONE_CONNECTED;
-    set_text_if(R.state, on ? ICON_OK "  Қосылды!" : "Телефонды күтіп тұрмын...");
-    lv_obj_set_style_text_color(R.state, on ? COL_GOOD : COL_ACCENT, 0);
+    const bool dead = !on && !hal_phone_works();
+    set_text_if(R.state, on ? ICON_OK "  Қосылды!" : dead ? "Bluetooth істемей тұр" : "Телефонды күтіп тұрмын...");
+    lv_obj_set_style_text_color(R.state, on ? COL_GOOD : dead ? COL_BAD : COL_ACCENT, 0);
 }
 
 void phone_open_pairing(void)
 {
     lv_obj_t *scr = ui_sub_screen("Телефон қосу", COL_AI);
+    if (R.tick) lv_timer_delete(R.tick);   /* the screen before is still sliding out */
     memset(&R, 0, sizeof(R));
     R.scr = scr;
     lv_obj_add_event_cb(scr, pairing_delete_cb, LV_EVENT_DELETE, NULL);
@@ -516,6 +523,7 @@ void phone_open_pairing(void)
     lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, 186);
     R.state = ui_label(scr, &font_edith_s, COL_ACCENT, "");
     lv_obj_align(R.state, LV_ALIGN_BOTTOM_MID, 0, -58);
+    R.tick = lv_timer_create(pairing_tick, 1000, NULL);   /* Bluetooth may start, or fail, a moment later */
     pairing_refresh();
 }
 

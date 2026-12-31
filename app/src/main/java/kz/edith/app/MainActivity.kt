@@ -72,7 +72,8 @@ class MainActivity : ComponentActivity() {
     private var pairing = false
     private var talking = false
     private val chosen = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) r.data?.let(::address)?.let(::use)
+        val a = if (r.resultCode == Activity.RESULT_OK) r.data?.let(::address) else null
+        if (a != null) use(a) else if (r.resultCode != Activity.RESULT_OK) goBack(null)
     }
     private val blueOn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) pair()
@@ -256,6 +257,7 @@ class MainActivity : ComponentActivity() {
         if (!a.isEnabled) { blueOn.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)); return }
         val m = getSystemService(CompanionDeviceManager::class.java)
         if (m == null) { say("Бұл телефон құрылғы қосуды қолдамайды."); return }
+        edith.lookAround()
         val req = AssociationRequest.Builder()
             .addDeviceFilter(BluetoothLeDeviceFilter.Builder().setNamePattern(Pattern.compile(".*Edith.*")).build()).build()
         m.associate(req, object : CompanionDeviceManager.Callback() {
@@ -264,10 +266,22 @@ class MainActivity : ComponentActivity() {
             override fun onDeviceFound(s: IntentSender) = show(s)
             override fun onAssociationPending(s: IntentSender) = show(s)
             override fun onAssociationCreated(i: AssociationInfo) { if (Build.VERSION.SDK_INT >= 33) i.deviceMacAddress?.let { use(it.toString()) } }
-            override fun onFailure(e: CharSequence?) = say("Эдит табылмады. Экранында «Телефон қосу» ашық тұрсын.")
-            private fun show(s: IntentSender) = chosen.launch(IntentSenderRequest.Builder(s).build())
+            override fun onFailure(e: CharSequence?) = goBack(NOT_FOUND)
+            private fun show(s: IntentSender) { edith.main.removeCallbacks(tooLong); chosen.launch(IntentSenderRequest.Builder(s).build()) }
         }, edith.main)
+        edith.main.removeCallbacks(tooLong)
+        edith.main.postDelayed(tooLong, 40_000)   // some phones never tell that nothing was found
         say("Эдитті іздеп жатырмын")
+    }
+
+    private val tooLong = Runnable { goBack(NOT_FOUND) }
+
+    /** The search ended without a choice: wait for the Edith from before again. */
+    private fun goBack(why: String?) {
+        edith.main.removeCallbacks(tooLong)
+        pairing = false
+        edith.connect()
+        if (why != null && !isDestroyed) say(why)
     }
 
     @Suppress("DEPRECATION")
@@ -285,6 +299,7 @@ class MainActivity : ComponentActivity() {
 
     private fun use(address: String) {
         pairing = false
+        edith.main.removeCallbacks(tooLong)
         val a = address.uppercase()   // Android's Bluetooth accepts capitals only
         val t = Edith.uptime()
         if (a == usedLast && t - usedAt < 10_000) return   // both ways of telling came
@@ -349,6 +364,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val NOT_FOUND = "Эдит табылмады. Экранында «Телефон қосу» ашық тұрсын. Онда «Bluetooth істемей тұр» деп жазылса, Эдитті қайта қос."
         @Volatile var visible = false
             private set
     }

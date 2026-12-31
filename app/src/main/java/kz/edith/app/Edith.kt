@@ -68,6 +68,9 @@ class Edith(private val app: Context) : EdithLink.Listener {
         link.start(a, pair)
     }
 
+    /** The owner looks for an Edith near by. A waiting link would take her at once and hide her from the search. */
+    fun lookAround() = link.stop()
+
     fun forget() {
         store.device = null
         link.stop()

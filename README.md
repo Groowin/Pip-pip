@@ -206,7 +206,7 @@ idf.py -p PORT flash monitor
 **Ең оңай жол: браузерден.** Құрылғыны Type-C арқылы жалғап, Chrome не Edge-те
 [groowin.github.io/Pip-pip/flash](https://groowin.github.io/Pip-pip/flash/) бетін ашыңыз да, «Құрылғыға орнату» батырмасын басыңыз.
 Бұрын Эдит орнатылған болса, «Erase device» белгісін қойма: деңгейі, баптаулары және Wi-Fi сақталады.
-Бір файл керек болса: [`edith-2.3.0-merged.bin`](https://github.com/Groowin/Pip-pip/raw/main/docs/flash/edith-2.3.0-merged.bin)
+Бір файл керек болса: [`edith-2.3.1-merged.bin`](https://github.com/Groowin/Pip-pip/raw/main/docs/flash/edith-2.3.1-merged.bin)
 (оны `0x0` адресіне жазады, құрылғыдағы дерек өшеді).
 
 **Өзің туралы және Wi-Fi: сол беттен.** Орнатқаннан кейін орнату терезесін жауып, **«Эдитке қосылу»**
@@ -229,7 +229,7 @@ Wi-Fi құпиясөзі құрылғыдан қайтып оқылмайды. W
 ## 2. Телефонды қосу («Эдит» қосымшасы)
 
 **Қосымша беті: https://groowin.github.io/Pip-pip/app/** (тікелей файл:
-[`edith-1.2.1.apk`](https://github.com/Groowin/Pip-pip/raw/main/docs/app/edith-1.2.1.apk), Android 10 және жаңасы).
+[`edith-1.2.2.apk`](https://github.com/Groowin/Pip-pip/raw/main/docs/app/edith-1.2.2.apk), Android 10 және жаңасы).
 
 1. Эдитте: **Баптау → Телефон қосу**. Бұл экран ашық тұрғанда ғана жаңа телефон жұптаса алады. Ондағы QR
    қосымша бетін ашады.

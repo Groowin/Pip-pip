@@ -231,6 +231,9 @@ static gb_event_t s_phone_q[8];
 static int s_phone_n;
 static char s_phone_sent[256];
 
+static bool s_phone_dead;
+void sim_phone_set_dead(bool dead) { s_phone_dead = dead; }
+bool hal_phone_works(void) { return !s_phone_dead; }
 void sim_phone_set_state(hal_phone_state_t st) { s_phone = st; }
 bool sim_phone_pairing_open(void) { return s_pairing; }
 const char *sim_phone_last_sent(void) { return s_phone_sent; }

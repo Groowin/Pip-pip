@@ -267,7 +267,7 @@ esp_err_t audio_init(void)
     s_rec = heap_caps_malloc(REC_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     s_voice = xStreamBufferCreateWithCaps(VOICE_BUF, 1, MALLOC_CAP_SPIRAM);
     s_pre = heap_caps_malloc(PRE_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-    s_kws = heap_caps_malloc(sizeof(kws_t), MALLOC_CAP_INTERNAL);
+    s_kws = heap_caps_malloc(sizeof(kws_t), MALLOC_CAP_SPIRAM);
     if (!s_rec || !s_voice || !s_pre || !s_kws) return ESP_ERR_NO_MEM;
     kws_reset(s_kws);
     if (wake_init() == ESP_OK) {

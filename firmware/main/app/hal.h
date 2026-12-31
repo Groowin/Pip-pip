@@ -111,6 +111,7 @@ typedef enum {
 } hal_phone_state_t;
 
 hal_phone_state_t hal_phone_state(void);
+bool hal_phone_works(void);                   /* false: Bluetooth did not start, so no phone can find us */
 void hal_phone_pairing(bool open);            /* «Телефон қосу» screen open/closed */
 bool hal_phone_send(const char *line);        /* queued, chunked by MTU-3; false when not connected */
 bool hal_phone_poll(gb_event_t *out);         /* next parsed event from the phone */

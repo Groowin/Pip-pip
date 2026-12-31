@@ -49,7 +49,8 @@ static const ble_uuid128_t VOICE_TX = BLE_UUID128_INIT(0x9e, 0xca, 0xdc, 0x24, 0
 
 typedef struct { char s[TX_LINE_MAX]; } tx_line_t;
 
-static bool s_ready;                       /* host synced */
+static volatile bool s_ready;              /* host synced */
+static volatile bool s_mute;               /* the last try to advertise failed */
 static uint8_t s_own_addr_type;
 static volatile uint16_t s_conn = CONN_NONE;
 static volatile bool s_trusted;
@@ -115,6 +116,7 @@ static void adv_update(void)
     p.itvl_min = s_pairing ? BLE_GAP_ADV_FAST_INTERVAL1_MIN : 800;   /* 30 ms / 500 ms */
     p.itvl_max = s_pairing ? BLE_GAP_ADV_FAST_INTERVAL1_MAX : 960;
     if (rc == 0) rc = ble_gap_adv_start(s_own_addr_type, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
+    s_mute = rc != 0;
     if (rc != 0) ESP_LOGW(TAG, "advertising failed: %d", rc);
 }
 
@@ -304,6 +306,8 @@ hal_phone_state_t hal_phone_state(void)
     if (s_pairing) return HAL_PHONE_PAIRING;
     return s_bonds > 0 ? HAL_PHONE_WAITING : HAL_PHONE_OFF;
 }
+
+bool hal_phone_works(void) { return s_ready && !s_mute; }
 
 void hal_phone_pairing(bool open)
 {

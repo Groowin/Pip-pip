@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bigvar.h"
 #include "rules.h"
 
 #define MAX_DEPTH 4
@@ -357,7 +358,7 @@ static size_t b64_bytes(const char *s, uint8_t *out, size_t cap)
 
 static bool parse_gb(const char *json, gb_event_t *out)
 {
-    static fields_t f;   /* ~3 KB: off the stack (the BLE host task is small) */
+    static BIGVAR fields_t f;   /* ~3 KB: off the stack (the BLE host task is small) */
     memset(&f, 0, sizeof(f));
     rd_t r = { json, false };
     ws(&r);

@@ -786,6 +786,15 @@ static void pairing_has_qr(void)
     phone_open_pairing();
     sim_run(400);
     CHECK(has_class(ui_sub_active(), &lv_qrcode_class));
+    const hal_phone_state_t was = hal_phone_state();
+    sim_phone_set_state(HAL_PHONE_PAIRING);
+    sim_run(1300);
+    CHECK(sub_has("Телефонды күтіп тұрмын"));
+    sim_phone_set_dead(true);                    /* never "waiting" when no phone can find her */
+    sim_run(1300);
+    CHECK(sub_has("Bluetooth істемей тұр"));
+    sim_phone_set_dead(false);
+    sim_phone_set_state(was);
     ui_close_sub_screen();
     sim_run(400);
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "bigvar.h"
 #include "app.h"
 
 #include <stdio.h>
@@ -1199,7 +1200,7 @@ void app_phone_event(const gb_event_t *e)
         } else if (!s_app.answer_by_ms) {
             break;       /* too late, or not asked */
         }
-        static hal_ai_msg_t m;   /* off the stack */
+        static BIGVAR hal_ai_msg_t m;   /* off the stack */
         memset(&m, 0, sizeof(m));
         m.kind = e->on ? HAL_AI_REPLY : HAL_AI_ERROR;
         copy_text(m.face, sizeof(m.face), e->src);
@@ -1479,7 +1480,7 @@ static void tick_fast(lv_timer_t *t)
     (void)t;
     int64_t jump = hal_take_time_jump();
     if (jump) apply_time_jump(jump);
-    static hal_ai_msg_t m;   /* ~800 bytes: keep it off the LVGL task stack */
+    static BIGVAR hal_ai_msg_t m;   /* ~800 bytes: keep it off the LVGL task stack */
     while (hal_ai_poll(&m)) handle_ai(&m);
     bool busy = hal_audio_busy();
     if (s_ai_talking && !busy) s_ai_talking = false;
@@ -1489,7 +1490,7 @@ static void tick_fast(lv_timer_t *t)
     if (s_app.alarm_ringing && !busy) hal_sfx(SFX_ALARM);
 
     serial_tick();
-    static gb_event_t ev;    /* ~800 bytes: off the stack too */
+    static BIGVAR gb_event_t ev;    /* ~800 bytes: off the stack too */
     for (int i = 0; i < 4 && hal_phone_poll(&ev); i++) app_phone_event(&ev);
     phone_link(hal_clock());
     if (s_app.answer_by_ms && (int32_t)(hal_millis() - s_app.answer_by_ms) >= 0) ai_failed("Телефоннан жауап болмады.");

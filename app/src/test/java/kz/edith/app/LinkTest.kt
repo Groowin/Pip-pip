@@ -72,4 +72,34 @@ class LinkTest {
             ToEdith.answer(true, "happy", long, "", "", 1100, asks = true, more = true, voice = true), ToEdith.say(true), ToEdith.say(false),
         ).joinToString("") { it.removePrefix("\u0010") })
     }
+
+    /** A link that waits for a known Edith takes her the moment she shows herself, and then no search can see her. */
+    @Test fun theLinkLetsGoWhileTheOwnerSearches() {
+        val c = org.robolectric.RuntimeEnvironment.getApplication()
+        val a = c.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter
+        org.robolectric.Shadows.shadowOf(a).setEnabled(true)
+        val addr = "AA:BB:CC:DD:EE:FF"
+        val dev = org.robolectric.Shadows.shadowOf(a.getRemoteDevice(addr))
+        dev.setBondState(android.bluetooth.BluetoothDevice.BOND_BONDED)
+        val e = Edith(c)
+        e.store.device = addr
+        e.connect()
+        LinkTest.settle()
+        assertEquals(1, dev.bluetoothGatts.size)
+        val waiting = org.robolectric.Shadows.shadowOf(dev.bluetoothGatts[0])
+        assertFalse(waiting.isClosed)
+        e.lookAround()
+        LinkTest.settle()
+        assertTrue(waiting.isClosed)
+        assertEquals(1, dev.bluetoothGatts.size)
+        assertEquals(addr, e.store.device)   // giving up the search goes back to the Edith from before
+        e.connect()
+        LinkTest.settle()
+        assertEquals(2, dev.bluetoothGatts.size)
+        e.link.end()
+    }
+
+    private companion object {
+        fun settle() { repeat(3) { org.robolectric.shadows.ShadowLooper.shadowMainLooper().idle(); Thread.sleep(50); org.robolectric.shadows.ShadowLooper.getAllLoopers().forEach { org.robolectric.Shadows.shadowOf(it).idle() } } }
+    }
 }

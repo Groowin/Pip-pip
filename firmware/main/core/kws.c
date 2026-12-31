@@ -4,13 +4,14 @@
 #include <math.h>
 #include <string.h>
 
+#include "bigvar.h"
 #include "kws_model.h"
 
 #define NFFT 512
 #define HALF (NFFT / 2)
 
 /* ---- sound -> 40 bands of loudness --------------------------------------------------------------- */
-static float s_cos[HALF], s_sin[HALF], s_hann[KWS_WIN];   /* 4 KB of tables, filled once */
+static BIGVAR float s_cos[HALF], s_sin[HALF], s_hann[KWS_WIN];   /* 4 KB of tables, filled once */
 static uint16_t s_edge[KWS_MELS + 2];                     /* only to skip bins that a band does not touch */
 static float s_mel_hz[KWS_MELS + 2];
 static bool s_ready;
@@ -77,7 +78,7 @@ static int16_t fit(float v)
 
 static void bands(const int16_t *pcm, int16_t *out)
 {
-    static float x[NFFT], p[HALF + 1];   /* one listener at a time: the audio task */
+    static BIGVAR float x[NFFT], p[HALF + 1];   /* one listener at a time: the audio task */
     for (int i = 0; i < KWS_WIN; i++) x[i] = (float)pcm[i] * s_hann[i];
     memset(x + KWS_WIN, 0, sizeof(float) * (NFFT - KWS_WIN));
     power(x, p);

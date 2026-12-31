@@ -179,9 +179,10 @@ void app_main(void)
     screen_init(disp);
     if (touch_take_over() != ESP_OK) ESP_LOGW(TAG, "touch stays on the stock driver");
 
+    /* Bluetooth first: its controller needs large pieces of internal RAM and does not start without them */
+    if (ble_gb_init() != ESP_OK) ESP_LOGE(TAG, "Bluetooth unavailable");
     if (audio_init() != ESP_OK) ESP_LOGW(TAG, "audio unavailable");
     net_init();
-    if (ble_gb_init() != ESP_OK) ESP_LOGW(TAG, "Bluetooth unavailable");
 
     s_events = xQueueCreate(16, sizeof(board_ev_t));
     bsp_display_lock((uint32_t)-1); /* -1: wait forever */

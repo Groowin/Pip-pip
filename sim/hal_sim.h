@@ -30,6 +30,7 @@ bool sim_take_alarm_heard(void);  /* an audible alarm sound was played since the
 void sim_phone_set_state(hal_phone_state_t st);
 bool sim_phone_push(const char *gb_line);     /* parsed like the device does; false if ignored */
 const char *sim_phone_last_sent(void);        /* last line the app sent ("" if none) */
+void sim_phone_set_dead(bool dead);   /* Bluetooth did not start */
 bool sim_phone_pairing_open(void);
 const char *sim_phone_log(void);              /* every line sent since the last clear */
 void sim_phone_log_clear(void);

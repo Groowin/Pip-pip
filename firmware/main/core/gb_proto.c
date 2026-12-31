@@ -55,9 +55,13 @@ typedef struct {
     char  *p;
     size_t cap, n;
     bool   full;
+    uint32_t last, half;      /* the character before; the first letter of a flag */
+    bool   joined;            /* the next one only changes the one before */
 } sbuf_t;
 
-static void put_cp(sbuf_t *b, uint32_t cp)
+static bool is_emoji(uint32_t cp) { return cp >= 0x1F000 || (cp >= 0x2190 && cp < 0x3300) || (cp >= 0xF0000 && cp < 0xF02A4); }
+
+static void put_utf8(sbuf_t *b, uint32_t cp)
 {
     if (!b || b->full || cp == 0) return;   /* NUL cannot live in a C string */
     char u[4];
@@ -90,6 +94,56 @@ static void put_cp(sbuf_t *b, uint32_t cp)
     memcpy(b->p + b->n, u, k);
     b->n += k;
     b->p[b->n] = 0;
+}
+
+/* A character of a message. An emoji may be several code points; the first one is a picture we have
+ * (fonts/font_emoji.c), so what follows it is left out: skin, gender, "as a picture". The two letters of a flag
+ * become one code point. Letters dressed up as mathematics or as wide ones become plain. */
+static void put_cp(sbuf_t *b, uint32_t cp)
+{
+    if (!b) return;
+    if (cp >= 0x1F1E6 && cp <= 0x1F1FF) {
+        if (!b->half) {
+            b->half = cp;
+            return;
+        }
+        cp = 0xF0000 + (b->half - 0x1F1E6) * 26 + (cp - 0x1F1E6);
+        b->half = 0;
+    } else {
+        b->half = 0;
+    }
+    if (cp == 0x200D) {
+        b->joined = is_emoji(b->last);
+        return;
+    }
+    if ((cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0x1F3FB && cp <= 0x1F3FF) || cp == 0x20E3 || (cp >= 0xE0000 && cp < 0xE0080) ||
+        (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x2069) || cp == 0xFEFF)
+        return;
+    const bool part = b->joined && is_emoji(cp);
+    b->joined = false;
+    if (part) return;
+    if (cp >= 0x1D400 && cp < 0x1D6A4) {
+        const uint32_t k = (cp - 0x1D400) % 52;
+        cp = k < 26 ? 'A' + k : 'a' + k - 26;
+    } else if (cp >= 0x1D7CE && cp <= 0x1D7FF) {
+        cp = '0' + (cp - 0x1D7CE) % 10;
+    } else if (cp >= 0xFF01 && cp <= 0xFF5E) {
+        cp -= 0xFEE0;
+    } else if (cp == 0x2028 || cp == 0x2029) {
+        cp = '\n';
+    } else if (cp >= 0x2000 && cp <= 0x200A) {
+        cp = ' ';
+    } else if (cp == 0x2010 || cp == 0x2011 || cp == 0x2212) {
+        cp = '-';
+    } else if (cp == 0x2018 || cp == 0x2019 || cp == 0x2032) {
+        cp = '\'';
+    } else if (cp >= 0x201C && cp <= 0x201F) {
+        cp = '"';
+    } else if (cp == 0x2022) {
+        cp = 0xB7;
+    }
+    b->last = cp;
+    put_utf8(b, cp);
 }
 
 /* ===================================== JS-ish value reader ===================================== */
@@ -289,7 +343,7 @@ static void skip_value(rd_t *r, int depth)
 
 /* ===================================== GB({...}) ================================================= */
 typedef struct {
-    char t[32], cmd[24], state[16], eta[32];
+    char t[32], cmd[GB_ACTION_MAX], state[16], eta[32];
     char src[32], title[96], subject[96], sender[64], tel[64], name[96], number[64], track[96], artist[64];
     char txt[64], loc[96], loc2[64];
     char body[GB_TEXT_MAX];
@@ -367,7 +421,7 @@ static bool parse_gb(const char *json, gb_event_t *out)
     ws(&r);
     while (!r.bad && *r.s && *r.s != '}') {
         char key[24];
-        sbuf_t kb = { key, sizeof(key), 0, false };
+        sbuf_t kb = { .p = key, .cap = sizeof(key) };
         key[0] = 0;
         if (*r.s == '"' || *r.s == '\'') {
             read_quoted(&r, &kb);
@@ -385,7 +439,7 @@ static bool parse_gb(const char *json, gb_event_t *out)
         sbuf_t tmp;
         for (size_t i = 0; i < sizeof(STR_FIELDS) / sizeof(STR_FIELDS[0]); i++) {
             if (!strcmp(key, STR_FIELDS[i].key)) {
-                tmp = (sbuf_t){ (char *)&f + STR_FIELDS[i].off, STR_FIELDS[i].cap, 0, false };
+                tmp = (sbuf_t){ .p = (char *)&f + STR_FIELDS[i].off, .cap = STR_FIELDS[i].cap };
                 tmp.p[0] = 0;
                 vb = &tmp;
                 break;

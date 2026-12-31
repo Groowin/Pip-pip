@@ -138,7 +138,7 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
             return JSONObject()
                 .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                 .put("contents", contents)
-                .put("generationConfig", JSONObject().put("temperature", 0.5).put("responseMimeType", "application/json")
+                .put("generationConfig", JSONObject().put("temperature", 0.6).put("responseMimeType", "application/json")
                     .put("responseSchema", JSONObject().put("type", "OBJECT").put("properties", props)
                         .put("required", JSONArray(listOf("heard", "face", "line", "action", "remember", "more"))))
                     .apply { if (think != null) put("thinkingConfig", JSONObject().put("thinkingLevel", think)) })

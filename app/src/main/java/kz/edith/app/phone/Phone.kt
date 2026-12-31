@@ -106,6 +106,18 @@ class Music(private val c: Context, private val edith: Edith) {
     private var watched = false
     private var player: MediaController? = null
     private var said = ""
+    private var all = emptyList<MediaController>()
+    /** The app that played last, so that a song is asked for there again. */
+    @Volatile var lastApp: String? = null
+        private set
+    /** Does the phone make music now? */
+    val playing: Boolean get() = c.getSystemService(AudioManager::class.java)?.isMusicActive == true
+
+    /** Asks a player that is already there to find the song and play it. false: none of them can. */
+    fun playFromSearch(what: String): Boolean {
+        val p = all.firstOrNull { (it.playbackState?.actions ?: 0) and PlaybackState.ACTION_PLAY_FROM_SEARCH != 0L } ?: return false
+        return runCatching { p.transportControls.playFromSearch(what, android.os.Bundle.EMPTY) }.isSuccess
+    }
 
     private val changes = object : MediaController.Callback() {
         override fun onMetadataChanged(m: MediaMetadata?) = tell()
@@ -122,8 +134,9 @@ class Music(private val c: Context, private val edith: Edith) {
         }
     }
 
-    private fun choose(all: List<MediaController>?) {
-        val p = all?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: all?.firstOrNull()
+    private fun choose(now: List<MediaController>?) {
+        if (now != null) all = now
+        val p = now?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: now?.firstOrNull()
         if (p?.sessionToken == player?.sessionToken && p != null) return
         player?.unregisterCallback(changes)
         player = p
@@ -137,6 +150,7 @@ class Music(private val c: Context, private val edith: Edith) {
         val playing = p?.playbackState?.state == PlaybackState.STATE_PLAYING
         val track = m?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
         val artist = m?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        if (playing) lastApp = p?.packageName
         val s = "$track|$artist|$playing"
         if (s == said) return
         said = s

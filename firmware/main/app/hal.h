@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <time.h>
 
+#include "devcmd.h"
 #include "gb_proto.h"
 #include "kws.h"
 #include "profile.h"
@@ -69,14 +70,17 @@ void hal_ai_listen_stop(const char *state_json);
 void hal_ai_listen_cancel(void);              /* nothing was said */
 vad_state_t hal_rec_speech(void);             /* of the running recording: is the owner talking, done, silent? */
 float hal_mic_level(void);                    /* 0..1 recent loudness, for the listening animation */
-/* Waiting for the name, only while enabled (see wake_gate). commands: the offline phrases ("Edith, play music")
- * too; they cost much more work than the name alone. hal_voice_heard() returns the last phrase heard (a
- * voice_cmd id) once, or -1; hal_name_heard() tells once that the name was said. */
-void hal_wake_enable(bool on, bool commands, kws_level_t level);
+/* Waiting for the name, only while enabled (see wake_gate). hal_name_heard() tells once that it was said. */
+void hal_wake_enable(bool on, kws_level_t level);
 bool hal_name_heard(void);
-int  hal_voice_heard(void);
+/* Learning the owner's voice: say the name a few times. The detector runs, nothing else hears it. */
+void hal_name_learn(bool on);
+int  hal_name_learned(void);                  /* how many times it was heard since; KWS_LESSONS = done and saved */
+bool hal_name_own(void);                      /* it knows the owner's voice */
+void hal_name_forget(void);
+float hal_name_sure(void);                    /* 0..1: how much the last sound was like the name (highest of 1 s) */
 
-/* Ask the bridge to react to an event (hatched, evolved, morning, shake ...). Non-blocking. */
+/* Ask the bridge to react to an event (morning, shake, steps goal). Non-blocking. */
 bool hal_ai_event(const char *event, const char *state_json);
 
 typedef enum {
@@ -96,7 +100,7 @@ typedef struct {
     char face[16];       /* pet_face_name() value */
     char text[HAL_AI_TEXT_MAX];    /* what Bota says (shown as subtitle) */
     char heard[HAL_AI_HEARD_MAX];  /* what the bridge understood the owner said */
-    char action[64];     /* e.g. "timer:300", "alarm:07:30", "remind:water:60", "" */
+    char action[DEVCMD_LEN];       /* see core/devcmd.h */
 } hal_ai_msg_t;
 
 /* Returns true and fills msg when there is a new message for the UI. */

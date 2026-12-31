@@ -291,17 +291,20 @@ fun SettingsScreen(now: Now, s: Settings, update: Updater.State, voice: Speaker.
                 Do("Өшіру", strong = false) { a.dropKey(k.main) }
             }
             if (s.keys.size < 2) {
-                Text(if (s.keys.single().main) "Екінші ЖИ қоссаң, біріншінің тегін шегі біткенде сол жауап береді. Groq тегін (gsk_), xAI Grok ақылы (xai-)." else "Google Gemini кілтін де қоссаң болады, ол тегін.", style = T.small)
+                Text(if (s.keys.single().main) "Екінші ЖИ қоссаң, біріншінің тегін шегі біткенде сол жауап береді. Groq тегін (gsk_), ең ақылды тегін моделін қосымша өзі таңдайды. xAI Grok ақылы (xai-)." else "Google Gemini кілтін де қоссаң болады, ол тегін.", style = T.small)
                 Do(if (s.keys.single().main) "Groq кілтін алатын бет" else "Кілт алатын бет", Modifier.fillMaxWidth(), strong = false, onClick = if (s.keys.single().main) a::openGroqPage else a::openKeyPage)
                 KeyField(a)
             }
         } else {
-            Text("Қазір кілтсіз режим: тапсырмаларды орындайды, басқа сұрақты Google-дан іздейді. Толық жауап үшін Google Gemini кілтін қой, ол тегін: бетті аш, «Create API key» бас, көшіріп осында қой.", style = T.small)
-            Do("Кілт алатын бет", Modifier.fillMaxWidth(), strong = false, onClick = a::openKeyPage)
+            Text("Қазір кілтсіз режим: тапсырмаларды орындайды, басқа сұрақты Google-дан іздейді. Толық жауап үшін ЖИ кілтін қой, екеуі де тегін: Google Gemini не Groq. Бетті аш, «Create API key» бас, көшіріп осында қой. Модельді қосымша өзі таңдайды.", style = T.small)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Do("Gemini кілті", Modifier.weight(1f), strong = false, onClick = a::openKeyPage)
+                Do("Groq кілті", Modifier.weight(1f), strong = false, onClick = a::openGroqPage)
+            }
             if (s.keyState != null) Text(s.keyState, style = T.small, color = C.accent)
             KeyField(a)
         }
-        Text("Сұрағың кілті бар ЖИ қызметіне барады. Тегін кілтпен жіберілгенді Google өз қызметін жақсартуға қолдана алады. Хабарлама, күнтізбе және көше аты ЖИ-ге жіберілмейді.", style = T.small)
+        Text("Сұрағың кілті бар ЖИ қызметіне барады. Тегін кілтпен жіберілгенді Google өз қызметін жақсартуға қолдана алады. Groq не Grok бірінші тұрса, даусыңды Google мәтінге айналдырады. Жауабын интернеттен іздегенде сұрақ Уикипедияға да барады. Хабарлама, күнтізбе және көше аты ешқайда жіберілмейді.", style = T.small)
     }
 
     Card {
@@ -320,7 +323,7 @@ fun SettingsScreen(now: Now, s: Settings, update: Updater.State, voice: Speaker.
         Permit("Дауысты тану", "Кілтсіз сұрау үшін. Даусыңды мәтінге Google айналдырады", s.speech, a::allowSpeech)
         Permit("Қоңырау", "Кім соғып жатқаны, жауап беру", s.calls, a::allowCalls)
         Permit("Күнтізбе", "Алдағы 14 күн", s.calendar, a::allowCalendar)
-        Permit("Картаны өзі ашу", "«Апар» десең, маршрут бірден ашылады", s.overlay, a::allowOverlay)
+        Permit("Өзі ашсын", "Музыка мен маршрут телефонға тимей-ақ басталады", s.overlay, a::allowOverlay)
     }
 
     if (s.facts.isNotEmpty()) Card {

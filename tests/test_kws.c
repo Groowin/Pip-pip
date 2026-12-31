@@ -27,11 +27,20 @@ static int16_t *load(const char *path, size_t *n)
     return p;
 }
 
+/* What listen() uses besides the sound: a voice that was learned, a lesson that goes on, a voice that is hard to
+ * hear (two low-pass filters, 0 = off). */
+static const kws_voice_t *own;
+static kws_lesson_t *lesson;
+static kws_voice_t learned;
+static float dull;
+
 /* A quiet second, the clip at a loudness, a quiet half second. Returns how often the name was heard. */
 static int listen(const int16_t *x, size_t n, float gain, int noise, kws_level_t level)
 {
     static kws_t k;
     kws_reset(&k);
+    k.own = own ? *own : (kws_voice_t){ 0 };
+    float f1 = 0, f2 = 0;
     uint32_t r = 1;
     int heard = 0;
     for (size_t at = 0; at + KWS_HOP <= 16000 + n + 9600; at += KWS_HOP) {
@@ -39,11 +48,17 @@ static int listen(const int16_t *x, size_t n, float gain, int noise, kws_level_t
         for (size_t i = 0; i < KWS_HOP; i++) {
             const size_t t = at + i;
             float v = t >= 16000 && t < 16000 + n ? (float)x[t - 16000] * gain : 0;
+            if (dull > 0) {
+                f1 += (v - f1) * dull;
+                f2 += (f1 - f2) * dull;
+                v = f2 * 3;
+            }
             r = r * 1664525u + 1013904223u;
             v += (float)((int)(r >> 16 & 1023) - 512) / 512.0f * (float)noise;
             b[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
         }
         heard += kws_feed(&k, b, level);
+        if (lesson) kws_lesson(&k, lesson, &learned);
     }
     return heard;
 }
@@ -108,6 +123,47 @@ int main(int argc, char **argv)
     kws_reset(&k);
     for (int i = 0; i + KWS_HOP <= 48000; i += KWS_HOP) kws_feed(&k, s + i, KWS_EASY);
     CHECK(isfinite(kws_sure(&k)) && kws_sure(&k) >= 0 && kws_sure(&k) <= 1);
+    /* a voice the network hardly knows: after the lessons it hears this voice, and still nothing else */
+    int before = 0, after = 0, wrong = 0, voices = 0;
+    static const char *const VOICE[] = { "name_00_raya", "name_01_raya", "name_04_irina", "name_05_libritts" };
+    dull = 0.22f;
+    for (size_t i = 0; i < sizeof(VOICE) / sizeof(VOICE[0]); i++) {
+        char path[300];
+        snprintf(path, sizeof(path), "data/%s.pcm", VOICE[i]);
+        size_t n = 0;
+        int16_t *x = load(path, &n);
+        if (!x) return 2;
+        for (int t = 0; t < 4; t++) before += listen(x, n, 0.3f + 0.1f * (float)t, 10 + 5 * t, KWS_NORMAL);
+        static kws_lesson_t l;
+        memset(&l, 0, sizeof(l));
+        lesson = &l;
+        for (int t = 0; t < KWS_LESSONS + 2 && l.n < KWS_LESSONS; t++) listen(x, n, 0.25f + 0.09f * (float)t, 8 + 6 * t, KWS_NORMAL);
+        lesson = NULL;
+        CHECK(l.n == KWS_LESSONS && learned.model == kws_model_id());
+        own = &learned;
+        for (int t = 0; t < 4; t++) after += listen(x, n, 0.3f + 0.1f * (float)t, 10 + 5 * t, KWS_NORMAL);
+        d = opendir("data");
+        for (struct dirent *e; (e = readdir(d));) {
+            if (strncmp(e->d_name, "other_", 6)) continue;
+            snprintf(path, sizeof(path), "data/%s", e->d_name);
+            size_t m = 0;
+            int16_t *y = load(path, &m);
+            wrong += listen(y, m, 0.5f, 12, KWS_NORMAL);
+            free(y);
+        }
+        closedir(d);
+        own = NULL;
+        free(x);
+        voices++;
+    }
+    printf("a dull voice: heard %d of %d before the lessons, %d after, other words %d\n", before, voices * 4, after, wrong);
+    CHECK(before < voices * 4 && after >= voices * 4 - 1 && wrong == 0);
+    /* a voice learned by another network means nothing */
+    learned.model ^= 1;
+    own = &learned;
+    CHECK(kws_model_id() != learned.model);
+    own = NULL;
+    dull = 0;
     printf("kws: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

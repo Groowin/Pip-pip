@@ -37,61 +37,13 @@ void scene_app(void)
     sim_shot("app_00_tips");
     ui_tips_close();
     sim_run(3000);
-    sim_shot("app_01_egg");
-    wall(120);
-    sim_run(1500);
-    sim_shot("app_02_hatched");
-
-    /* grow it up a bit for nicer screens */
-    app()->pet.born_at -= 4 * 86400;
-    app()->pet.bond = 820;
-    app()->pet.fun = 860;
-    app()->pet.coins = 47;
-    app()->pet.xp = 140;
-    app()->pet.weight_g10 = 210;
     app()->today.steps = 4230;
-    app()->pet.games_won = 6;
-    sim_advance_wall(60);
-    sim_run(5200);
     ui_refresh();
-    sim_run(4000);
-    sim_shot("app_03_home");
-
-    app_cuddle();
-    sim_run(600);
-    sim_shot("app_04_cuddle");
-    sim_run(3000);
-
-    app()->pet.fullness = 200;
-    app()->pet.poop = 2;
-    ui_refresh();
-    sim_run(2000);
-    sim_shot("app_05_hungry_dirty");
-
-    ui_go_page(PAGE_PET, false);
-    sim_run(400);
-    sim_shot("app_06_care");
-    app_feed(PET_FOOD_MEAL);
-    ui_go_page(PAGE_HOME, false);
-    sim_run(900);
-    sim_shot("app_07_eating");
-    app_clean();
-    sim_run(3000);
-
-    helper_open_care();
-    sim_run(400);
-    sim_shot("app_08_care_more");
-    ui_close_sub_screen();
-    sim_run(400);
-    helper_open_games();
-    sim_run(400);
-    sim_shot("app_09_play");
-    ui_close_sub_screen();
-    sim_run(400);
+    sim_run(1200);
+    sim_shot("app_01_home");
     ui_go_page(PAGE_TODAY, false);
     sim_run(400);
     sim_shot("app_10_today_empty");
-    app()->pet.fullness = 900;
 
     helper_open_timer();
     sim_run(400);
@@ -132,37 +84,27 @@ void scene_app(void)
     ui_close_sub_screen();
     sim_run(400);
 
-    helper_open_magic();
-    sim_run(400);
-    sim_touch(233, 410, 60);
-    sim_run(1700);
-    sim_shot("app_17_magic");
-    ui_close_sub_screen();
-    sim_run(400);
-
     helper_open_settings();
     sim_run(400);
     sim_shot("app_18_settings");
     ui_close_sub_screen();
     sim_run(400);
 
-    /* games */
-    game_catch_open();
-    sim_set_tilt(0.3f, 0);
-    sim_run(4000);
-    sim_shot("app_19_game_catch");
-    ui_close_sub_screen();
+    helper_open_learn();
+    sim_run(600);
+    sim_shot("app_19_learn_try");
+    sim_touch(233, 400, 60);
+    sim_run(300);
+    sim_say_name();
+    sim_run(200);
+    sim_say_name();
     sim_run(400);
-
-    game_simon_open();
-    sim_run(1300);
-    sim_shot("app_20_game_simon");
-    ui_close_sub_screen();
-    sim_run(400);
-
-    game_reflex_open();
-    sim_run(2600);
-    sim_shot("app_21_game_reflex");
+    sim_shot("app_20_learn");
+    sim_say_name();
+    sim_run(200);
+    sim_say_name();
+    sim_run(600);
+    sim_shot("app_21_learn_done");
     ui_close_sub_screen();
     sim_run(400);
 
@@ -172,8 +114,12 @@ void scene_app(void)
     sim_run(600);
     sim_shot("app_22_listening");
     app_listen_stop();
-    sim_run(300);
+    sim_run(700);
     sim_shot("app_23_thinking");
+    sim_run(3200);
+    sim_shot("app_23a_thinking_book");
+    sim_run(5800);
+    sim_shot("app_23b_thinking_lens");
     sim_push_ai("happy", "Бүгін Алматыда +3°, күн ашық! Таймерді 10 минутқа қойдым.", "ауа райы қандай",
                 "timer:600");
     sim_run(700);
@@ -194,40 +140,16 @@ void scene_app(void)
     app_motion(MOTION_SHAKE);
     sim_run(800);
 
-    /* night */
-    app_toggle_sleep();
-    sim_run(2500);
-    sim_shot("app_26_sleeping");
-
-    /* evolution forms */
-    app_toggle_sleep();
-    app()->pet.form = PET_FORM_STAR;
-    app()->pet.stage = PET_STAGE_ADULT;
-    app()->last_stage = PET_STAGE_ADULT;
-    app()->pet.fun = 900;
-    app()->pet.bond = 900;
-    ui_refresh();
-    sim_run(1500);
-    sim_shot("app_27_star_form");
-
-    /* other steppe friends on the home screen */
-    app()->pet.asleep = false;
-    app()->pet.lights_off = false;
+    /* another character */
     app()->pet.species = PET_SP_FOX;
-    app()->pet.legend = false;
     ui_go_home();
     ui_refresh();
-    sim_run(1200);
+    sim_run(3000);
     sim_shot("app_28_fox_home");
-    app()->pet.species = PET_SP_FOAL;
-    app()->pet.legend = true;
-    ui_refresh();
-    sim_run(1200);
-    sim_shot("app_29_tulpar_home");
 
     /* phone (Gadgetbridge): notification card, list, call, music, pairing */
-    app()->pet.legend = false;
     app()->pet.species = PET_SP_CAMEL;
+    app_pomo_stop();   /* work keeps messages in the list */
     ui_refresh();
     sim_phone_set_state(HAL_PHONE_CONNECTED);
     sim_run(5500);   /* "connected" toast goes away */
@@ -244,6 +166,17 @@ void scene_app(void)
     ui_go_page(PAGE_PHONE, false);
     sim_run(600);
     sim_shot("app_31_phone_list");
+    sim_phone_push("GB({\"t\":\"notify\",\"id\":9,\"src\":\"WhatsApp\",\"title\":\"\\u0410\\u043d\\u0430\\u043c \\u2764\\ufe0f\","
+                   "\"body\":\"\\u0422\\u0443\\u0493\\u0430\\u043d \\u043a\\u04af\\u043d\\u0456\\u04a3\\u043c\\u0435\\u043d! \\ud83c\\udf82\\ud83c\\udf89\\ud83d\\ude02\\ud83d\\ude0d "
+                   "\\u041a\\u0435\\u0448\\u043a\\u0435 \\u043a\\u0435\\u043b \\ud83d\\ude4f\\ud83c\\udffb \\ud83c\\uddf0\\ud83c\\uddff \\u2600\\ufe0f \\ud83d\\udc4d\\ud83c\\udffd \\ud83e\\udd70 \\ud83d\\udd25\"})");
+    sim_run(1500);
+    sim_shot("app_31a_emoji");
+    sim_run(5000);
+    sim_touch(233, 180, 60);
+    sim_run(900);
+    sim_shot("app_31b_emoji_open");
+    ui_close_sub_screen();
+    sim_run(500);
 
     sim_phone_push("GB({\"t\":\"call\",\"cmd\":\"incoming\",\"name\":\"\\u0410\\u043d\\u0430\\u043c\",\"number\":\"+7 701 123 45 67\"})");
     sim_run(600);
@@ -271,13 +204,13 @@ void scene_app(void)
     ui_close_sub_screen();
     sim_run(400);
 
-    /* hands-free: a double tap on the face (the same path as "Edith") */
+    /* hands-free: a tap on the face (the same path as «Эдит») */
     ui_go_home();
     sim_run(400);
-    lv_obj_send_event(ui_face(), LV_EVENT_DOUBLE_CLICKED, NULL);
+    lv_obj_send_event(ui_face(), LV_EVENT_SHORT_CLICKED, NULL);
     sim_run(600);
-    if (!app()->listening) printf("FAIL: double tap did not start listening\n");
-    sim_shot("app_35_double_tap_listening");
+    if (!app()->listening) printf("FAIL: tap did not start listening\n");
+    sim_shot("app_35_tap_listening");
     app_listen_stop();
     sim_push_ai("happy", "Тыңдап тұрмын!", "", "");
     sim_run(600);
@@ -345,7 +278,6 @@ void scene_app(void)
     ui_go_home();
     app()->today.water = 5;
     app()->today.pomodoros = 3;
-    app()->pet.fullness = app()->pet.fun = app()->pet.energy = app()->pet.hygiene = 900;
     notif_clear(app()->phone.notifs);
     app_timer_stop();
     app_pomo_stop();

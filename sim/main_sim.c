@@ -90,6 +90,22 @@ void sim_swipe(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
     sim_run(600);
 }
 
+/* Pixels that would look different if everything were drawn again now: leftovers of something that moved. */
+uint32_t sim_stale(void)
+{
+    static uint16_t was[W * H];
+    lv_refr_now(NULL);
+    memcpy(was, s_fb, sizeof(was));
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(NULL);
+    uint32_t n = 0;
+    for (int i = 0; i < W * H; i++) {
+        const int a = was[i], b = s_fb[i];     /* one step is rounding: it depends on where a strip begins */
+        n += abs((a >> 11) - (b >> 11)) > 1 || abs((a >> 5 & 63) - (b >> 5 & 63)) > 2 || abs((a & 31) - (b & 31)) > 1;
+    }
+    return n;
+}
+
 /* Screenshot as binary PPM; tools/sim_to_png.py turns these into round PNGs. */
 void sim_shot(const char *name)
 {
@@ -155,96 +171,47 @@ int main(int argc, char **argv)
 }
 
 /* ---- scenes ---- */
+static lv_obj_t *face_alone(lv_obj_t **scr)
+{
+    *scr = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(*scr, lv_color_black(), 0);
+    lv_screen_load(*scr);
+    lv_obj_t *face = face_create(*scr, 340);
+    lv_obj_center(face);
+    return face;
+}
+
+/* Every expression, then what she does while she looks something up. */
 void scene_faces(void)
 {
-    lv_obj_t *scr = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
-    lv_screen_load(scr);
-    lv_obj_t *face = face_create(scr, 340);
-    lv_obj_center(face);
-
-    face_look_t look = { PET_STAGE_ADULT, PET_FORM_CLASSIC, PET_FACE_IDLE, 0, false, 0 };
+    lv_obj_t *scr, *face = face_alone(&scr);
+    char name[64];
     for (int i = 0; i < PET_FACE_COUNT; i++) {
-        look.rest = (pet_face_t)i;
-        look.poop = (i == PET_FACE_SAD) ? 2 : 0;
-        face_set_look(face, &look);
+        face_react(face, (pet_face_t)i, 5000);
         sim_run(1100);
-        char name[64];
         snprintf(name, sizeof(name), "face_%02d_%s", i, pet_face_name((pet_face_t)i));
         sim_shot(name);
     }
-    look.rest = PET_FACE_HAPPY;
-    look.form = PET_FORM_STAR;
-    face_set_look(face, &look);
-    sim_run(600);
-    sim_shot("form_star");
-    look.form = PET_FORM_RASCAL;
-    look.rest = PET_FACE_IDLE;
-    face_set_look(face, &look);
-    sim_run(600);
-    sim_shot("form_rascal");
-    look.form = PET_FORM_NONE;
-    look.stage = PET_STAGE_BABY;
-    face_set_look(face, &look);
-    sim_run(600);
-    sim_shot("stage_baby");
-    look.stage = PET_STAGE_EGG;
-    look.hatch = 0.8f;
-    face_set_look(face, &look);
-    sim_run(600);
-    sim_shot("stage_egg");
+    sim_run(5000);
+    face_set_mode(face, FACE_THINKING);
+    for (int i = 0; i < 28; i++) {
+        sim_run(480);
+        snprintf(name, sizeof(name), "think_%02d", i);
+        sim_shot(name);
+    }
     lv_obj_delete(scr);
 }
 
-/* Edith: every face in every personality, the box, the legendary glow and a happy -> angry transition. */
+/* The characters: the colour of the eyes. */
 void scene_robot(void)
 {
-    static const char *const ID[PET_SP_COUNT] = { "kind", "swift", "calm", "brave", "sly" };
-    lv_obj_t *scr = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
-    lv_screen_load(scr);
-    lv_obj_t *face = face_create(scr, 340);
-    lv_obj_center(face);
-    face_look_t look;
+    lv_obj_t *scr, *face = face_alone(&scr);
     char name[64];
     for (int sp = 0; sp < PET_SP_COUNT; sp++) {
-        for (int i = 0; i < PET_FACE_COUNT; i++) {
-            memset(&look, 0, sizeof(look));
-            look.stage = PET_STAGE_ADULT;
-            look.form = PET_FORM_CLASSIC;
-            look.rest = (pet_face_t)i;
-            look.species = (pet_species_t)sp;
-            face_set_look(face, &look);
-            sim_run(900);
-            snprintf(name, sizeof(name), "robot_%d%s_%02d_%s", sp, ID[sp], i, pet_face_name((pet_face_t)i));
-            sim_shot(name);
-        }
-    }
-    memset(&look, 0, sizeof(look));
-    look.stage = PET_STAGE_EGG;
-    look.hatch = 0.3f;
-    look.egg_lean = PET_SP_FOX;
-    face_set_look(face, &look);
-    sim_run(900);
-    sim_shot("robot_box");
-    memset(&look, 0, sizeof(look));
-    look.stage = PET_STAGE_ADULT;
-    look.form = PET_FORM_STAR;
-    look.legend = true;
-    look.species = PET_SP_LEOPARD;
-    face_set_look(face, &look);
-    sim_run(900);
-    sim_shot("robot_legend");
-    look.legend = false;
-    look.species = PET_SP_CAMEL;
-    look.rest = PET_FACE_HAPPY;
-    face_set_look(face, &look);
-    sim_run(900);
-    look.rest = PET_FACE_ANGRY;
-    face_set_look(face, &look);
-    for (int i = 0; i < 6; i++) {
-        sim_run(48);
-        snprintf(name, sizeof(name), "robot_trans_%d", i);
+        const face_look_t look = { .species = (pet_species_t)sp };
+        face_set_look(face, &look);
+        sim_run(900);
+        snprintf(name, sizeof(name), "robot_%s", pet_species_id((pet_species_t)sp));
         sim_shot(name);
     }
     lv_obj_delete(scr);

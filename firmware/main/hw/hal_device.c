@@ -260,9 +260,13 @@ void hal_ai_listen_cancel(void) { audio_rec_halt(); }
 
 vad_state_t hal_rec_speech(void) { return audio_rec_speech(); }
 float hal_mic_level(void) { return audio_mic_level(); }
-void hal_wake_enable(bool on, bool commands, kws_level_t level) { audio_wake_enable(on, commands, level); }
+void hal_wake_enable(bool on, kws_level_t level) { audio_wake_enable(on, level); }
 bool hal_name_heard(void) { return audio_name_heard(); }
-int hal_voice_heard(void) { return audio_voice_heard(); }
+void hal_name_learn(bool on) { audio_name_learn(on); }
+int hal_name_learned(void) { return audio_name_learned(); }
+bool hal_name_own(void) { return audio_name_own(); }
+void hal_name_forget(void) { audio_name_forget(); }
+float hal_name_sure(void) { return audio_name_sure(); }
 
 bool hal_ai_event(const char *event, const char *state_json) { return net_event(event, state_json); }
 

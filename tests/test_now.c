@@ -29,14 +29,12 @@ int main(void)
     in.event_all_day = false;
     in.unread = 2;
     IS(NOW_UNREAD, "2 жаңа хабарлама");
-    in.need = "Қуат керек";
-    IS(NOW_NEED, "Қуат керек");
     in.battery = 15;
     IS(NOW_BATTERY, "Батарея 15%");
     in.charging = true;                       /* already on the charger: nothing to do */
-    IS(NOW_NEED, "Қуат керек");
+    IS(NOW_UNREAD, "2 жаңа хабарлама");
     in.charging = false; in.battery = -1;     /* no battery to read */
-    IS(NOW_NEED, "Қуат керек");
+    IS(NOW_UNREAD, "2 жаңа хабарлама");
     /* soon: before everything that is not running */
     in.event_in_min = 60; in.battery = 10;
     IS(NOW_EVENT, "60 мин: Математика");

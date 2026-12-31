@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 package kz.edith.app.phone
 
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.SearchManager
+import android.companion.CompanionDeviceManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -17,6 +20,7 @@ import kz.edith.app.ai.Action
 import kz.edith.app.link.ToEdith
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /** Does what the owner asked for. Returns another line to say when it could not. */
@@ -24,12 +28,9 @@ class Doer(private val c: Context, private val edith: Edith) {
     fun run(a: Action?): String? = when (a) {
         null, is Action.OnEdith, is Action.Look -> null
         is Action.Name -> { edith.named(a.name); null }
-        is Action.Route -> open(route(a.to), "Маршрут дайын", a.to)
+        is Action.Route -> open(route(a.to), "Маршрут дайын", a.to) { edith.now.value.turn != null }
         is Action.Call -> call(a.who)
-        is Action.Music -> open(Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
-            .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(SearchManager.QUERY, a.what)
-            .takeIf { it.resolveActivity(c.packageManager) != null }
-            ?: web("https://music.youtube.com/search?q=" + Uri.encode(a.what)), "Музыка дайын", a.what)
+        is Action.Music -> music(a.what)
         is Action.Search -> open(web("https://www.google.com/search?q=" + Uri.encode(a.what)), "Іздеу дайын", a.what)
         is Action.Reminder -> remind(a)
         is Action.Player -> { edith.main.post { edith.music.command(a.command) }; null }
@@ -56,15 +57,42 @@ class Doer(private val c: Context, private val edith: Edith) {
         return open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)), "Қоңырау шалу", name)
     }
 
-    /** Opens it now when Android lets a hidden app do so; a notification does it with one tap otherwise. */
-    private fun open(i: Intent, title: String, text: String): String? {
+    /** What the owner asked for by voice begins without a touch of the phone: in a player that already runs when it takes
+     *  requests, else in the music app, opened on this very song. */
+    private fun music(what: String): String? {
+        val wait = CompletableFuture<Boolean>()
+        edith.main.post { wait.complete(edith.music.playFromSearch(what)) }
+        if (runCatching { wait.get(2, TimeUnit.SECONDS) }.getOrDefault(false)) return null
+        val i = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(SearchManager.QUERY, what)
+        val apps = c.packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }
+        // one app by name: Android would ask which one otherwise, and nothing plays until the owner answers
+        val app = choose(apps, edith.music.lastApp)
+        val go = if (app != null) i.setPackage(app) else web("https://music.youtube.com/search?q=" + Uri.encode(what))
+        return open(go, "Музыка дайын", what) { edith.music.playing }.also {
+            edith.main.postDelayed({ if (!edith.music.playing) edith.music.command("play") }, 6000)
+        }
+    }
+
+    /** Is there a leave to open things while the app is hidden? A paired Edith gives one, "over other apps" the other. */
+    private fun mayOpen() = MainActivity.visible || Settings.canDrawOverlays(c) || paired()
+
+    @Suppress("DEPRECATION")
+    private fun paired() = runCatching { c.getSystemService(CompanionDeviceManager::class.java)?.associations?.isNotEmpty() == true }.getOrDefault(false)
+
+    /** Opens it now, without a tap; on a locked phone the screen lights up and it opens after the unlocking. Android does
+     *  not tell when it holds an app back, so worked() is asked a little later; a notification does it then. */
+    private fun open(i: Intent, title: String, text: String, worked: (() -> Boolean)? = null): String? {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val direct = MainActivity.visible || Settings.canDrawOverlays(c)
+        val note = { Notes.show(c, Notes.ID_ACTION, Notes.build(c, Notes.URGENT, title, text, Notes.tap(c, i, title.hashCode())).build()) }
         val locked = c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        val opened = direct && runCatching { c.startActivity(i) }.isSuccess
-        if (opened && !locked) return null
-        Notes.show(c, Notes.ID_ACTION, Notes.build(c, Notes.URGENT, title, text, Notes.tap(c, i, title.hashCode())).build())
-        return if (locked) null else "$title. Телефондағы хабарламаны бас."
+        val start = if (locked) Intent(c, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("open", i) else i
+        if (mayOpen() && runCatching { c.startActivity(start) }.isSuccess) {
+            if (locked) note()
+            else if (worked != null) edith.io.schedule({ if (!worked()) note() }, 12, TimeUnit.SECONDS)
+            return null
+        }
+        note()
+        return if (locked) null else "$title, бірақ өзім аша алмаймын. Қосымшада «Өзі ашсын» рұқсатын бер."
     }
 
     private fun remind(a: Action.Reminder): String? {
@@ -74,15 +102,47 @@ class Doer(private val c: Context, private val edith: Edith) {
         return null
     }
 
-    /** The owner asked on the phone for something Edith does: a clock works here too, the rest is told to her. */
-    fun onEdithFromPhone(text: String) {
-        val v = text.substringAfter(':')
-        val i = when (text.substringBefore(':')) {
-            "timer" -> Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, v.toInt())
-            "alarm" -> Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, v.substringBefore(':').toInt()).putExtra(AlarmClock.EXTRA_MINUTES, v.substringAfter(':').toInt())
-            else -> return
+    /** The owner asked on the phone for something Edith does, and she is not there: the phone's clock can stand in. */
+    fun onEdithFromPhone(all: String) {
+        for (text in all.split(';')) {
+            val v = text.split(':').drop(1)
+            val i = when (text.substringBefore(':')) {
+                "timer" -> Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, v[0].toIntOrNull() ?: continue)
+                "alarm" -> Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, v[0].toIntOrNull() ?: continue).putExtra(AlarmClock.EXTRA_MINUTES, v[1].toInt())
+                else -> continue
+            }
+            open(i.putExtra(AlarmClock.EXTRA_SKIP_UI, true), "Сағат", "Таймер не ояту")
         }
-        open(i.putExtra(AlarmClock.EXTRA_SKIP_UI, true), "Сағат", "Таймер не ояту")
+    }
+
+    companion object {
+        private val PLAYERS = listOf("com.google.android.apps.youtube.music", "com.spotify.music", "ru.yandex.music", "com.apple.android.music", "deezer.android.app", "com.vk.", "com.google.android.youtube")
+
+        /** The app the owner listens with, else a well known one, else any that takes the request. */
+        fun choose(apps: List<String>, last: String?): String? =
+            apps.firstOrNull { it == last } ?: PLAYERS.firstNotNullOfOrNull { p -> apps.firstOrNull { it.startsWith(p) } } ?: apps.firstOrNull()
+    }
+}
+
+/** Shows itself over the lock, asks for the unlocking and opens what was asked for. */
+class UnlockActivity : Activity() {
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
+        @Suppress("DEPRECATION")
+        val i = intent.getParcelableExtra<Intent>("open")
+        val k = getSystemService(KeyguardManager::class.java)
+        if (i == null || k == null) { finish(); return }
+        k.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() {
+                Notes.manager(this@UnlockActivity).cancel(Notes.ID_ACTION)
+                runCatching { startActivity(i) }
+                finish()
+            }
+            override fun onDismissCancelled() = finish()
+            override fun onDismissError() = finish()
+        })
     }
 }
 

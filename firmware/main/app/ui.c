@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui.h"
 #include "ui_ring.h"
+#include "ui_slide.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -9,9 +10,9 @@
 #include "hal.h"
 #include "icons.h"
 
-static lv_obj_t *s_main;          /* the main screen with the tileview */
-static lv_obj_t *s_tv;
-static lv_obj_t *s_tiles[PAGE_COUNT];
+static lv_obj_t *s_main;          /* the main screen: the pages lie on each other, one of them is visible */
+static lv_obj_t *s_pages[PAGE_COUNT];
+static ui_page_t s_page = PAGE_HOME, s_page_next;
 static lv_obj_t *s_dots[PAGE_COUNT];
 static lv_obj_t *s_bubble;
 static lv_obj_t *s_bubble_lbl;
@@ -23,6 +24,7 @@ static lv_obj_t *s_sub;           /* current sub screen, NULL if none */
 static lv_obj_t *s_closed;        /* closed sub screens not deleted yet, linked by their user data */
 static lv_timer_t *s_screens_timer;
 static ui_from_t s_sub_from;      /* where it came in from: it leaves the same way */
+static bool s_jump;               /* the next change of screens is a cut */
 static bool s_screen_on = true;
 static uint32_t s_last_activity;
 static lv_obj_t *g_face;
@@ -280,6 +282,7 @@ void ui_idle(void)
     hal_set_brightness(DOCK_BRIGHTNESS);
 }
 
+static void drag_watch(lv_indev_t *in, lv_obj_t *on);
 static void indev_cb(lv_event_t *e)
 {
     lv_indev_t *in = lv_event_get_target(e);
@@ -289,6 +292,7 @@ static void indev_cb(lv_event_t *e)
         return;
     }
     ui_activity();
+    drag_watch(in, lv_event_get_param(e));
 }
 
 /* ---- bubble / toast ----------------------------------------------------------------------------- */
@@ -300,10 +304,7 @@ static void bubble_hide_cb(lv_timer_t *t)
     s_bubble_timer = NULL;
 }
 
-static bool home_visible(void)
-{
-    return s_sub == NULL && lv_screen_active() == s_main && lv_tileview_get_tile_active(s_tv) == s_tiles[PAGE_HOME];
-}
+static bool home_visible(void) { return s_sub == NULL && s_page == PAGE_HOME; }
 
 static void bubble_hide(void)
 {
@@ -420,7 +421,12 @@ void ui_set_listening(bool on)
     page_home_set_listening(on);
 }
 
-void ui_set_thinking(bool on) { page_home_set_thinking(on); }
+void ui_set_thinking(bool on)
+{
+    if (on) bubble_hide();       /* her face says it: she looks it up */
+    if (g_face) face_set_mode(g_face, on ? FACE_THINKING : FACE_PLAIN);
+    page_home_set_thinking(on);
+}
 
 /* ---- alarm overlay ------------------------------------------------------------------------------ */
 static void alarm_dismiss_cb(lv_event_t *e)
@@ -468,30 +474,161 @@ void ui_alarm_overlay(bool show, const char *title, const char *subtitle)
     lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -40);
 }
 
-/* ---- navigation --------------------------------------------------------------------------------- */
+/* ---- pages -------------------------------------------------------------------------------------- */
 static void update_dots(void)
 {
-    lv_obj_t *act = lv_tileview_get_tile_active(s_tv);
     for (int i = 0; i < PAGE_COUNT; i++) {
-        bool on = s_tiles[i] == act;
+        const bool on = i == (int)s_page;
         lv_obj_set_size(s_dots[i], on ? 20 : 8, 8);
         lv_obj_set_style_bg_color(s_dots[i], on ? COL_TEXT : lv_color_lighten(lv_color_hex(ui_pal->track), 40), 0);
     }
 }
 
-static void tile_changed_cb(lv_event_t *e)
+static void page_show(ui_page_t page)
 {
-    (void)e;
-    if (lv_tileview_get_tile_active(s_tv) != s_tiles[PAGE_HOME]) bubble_hide();
+    if (page != PAGE_HOME) bubble_hide();
+    s_page = page;
+    for (int i = 0; i < PAGE_COUNT; i++) lv_obj_set_flag(s_pages[i], LV_OBJ_FLAG_HIDDEN, i != (int)page);
     update_dots();
     ui_refresh();
+}
+
+/* The picture of another page, with the light behind it; nothing on the screen changes. */
+static bool page_take(ui_page_t page)
+{
+    lv_display_t *d = lv_obj_get_display(s_main);
+    const bool dots = !lv_obj_has_flag(s_dot_row, LV_OBJ_FLAG_HIDDEN);
+    lv_display_enable_invalidation(d, false);
+    lv_obj_add_flag(s_pages[s_page], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_dot_row, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_pages[page], LV_OBJ_FLAG_HIDDEN);
+    const bool ok = slide_take(s_main);
+    lv_obj_add_flag(s_pages[page], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_pages[s_page], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_flag(s_dot_row, LV_OBJ_FLAG_HIDDEN, !dots);
+    lv_obj_update_layout(s_main);
+    lv_display_enable_invalidation(d, true);
+    return ok;
+}
+
+static void face_still(bool on)
+{
+    if (g_face) face_set_paused(g_face, on || !s_screen_on);
+}
+
+static void page_arrived(void)
+{
+    face_still(false);
+    page_show(s_page_next);
+}
+
+static void page_stays(void) { face_still(false); }
+
+static void page_put(int32_t away)
+{
+    slide_put(s_main, s_page_next > s_page ? SLIDE_RIGHT : SLIDE_LEFT, away);
+    lv_obj_move_foreground(s_dot_row);
 }
 
 void ui_go_page(ui_page_t page, bool anim)
 {
     if (page >= PAGE_COUNT) return;
-    lv_tileview_set_tile(s_tv, s_tiles[page], anim ? LV_ANIM_ON : LV_ANIM_OFF);
-    update_dots();
+    slide_finish();
+    if (page == s_page) return;
+    s_page_next = page;
+    if (!anim || s_sub || !s_screen_on || !page_take(page)) {
+        page_show(page);
+        return;
+    }
+    face_still(true);
+    page_put(UI_W);
+    slide_run(true, 280, page_arrived);
+}
+
+/* A finger that moves sideways pulls the next page in; the page follows it and, let go, settles. LVGL's own
+ * scrolling would draw both pages again for every step. */
+#define DRAG_MS    8
+#define DRAG_START 14
+static struct {
+    lv_indev_t *in;
+    lv_timer_t *timer;
+    lv_point_t from;
+    int32_t dx;
+    uint32_t at;
+    float speed;                  /* px per ms */
+    bool on;
+} P;
+
+static void drag_stop(void)
+{
+    P.on = false;
+    lv_timer_pause(P.timer);
+}
+
+static void drag_cb(lv_timer_t *t)
+{
+    (void)t;
+    lv_point_t p;
+    lv_indev_get_point(P.in, &p);
+    const bool down = lv_indev_get_state(P.in) == LV_INDEV_STATE_PRESSED;
+    const int32_t dx = p.x - P.from.x, dy = p.y - P.from.y;
+    if (!P.on) {
+        if (!down || s_sub || slide_busy() || !s_screen_on || lv_indev_get_scroll_obj(P.in) || LV_ABS(dy) > 30) {
+            drag_stop();
+            return;
+        }
+        if (LV_ABS(dx) < DRAG_START || LV_ABS(dx) * 4 < LV_ABS(dy) * 5) return;
+        const int next = (int)s_page + (dx < 0 ? 1 : -1);
+        if (next < 0 || next >= PAGE_COUNT || !page_take((ui_page_t)next)) {
+            drag_stop();
+            return;
+        }
+        bubble_hide();
+        lv_indev_wait_release(P.in);          /* no click and no gesture any more */
+        s_page_next = (ui_page_t)next;
+        P.on = true;
+        P.dx = dx;
+        P.at = lv_tick_get();
+        P.speed = 0;
+        face_still(true);
+        page_put(UI_W - LV_ABS(dx));
+        return;
+    }
+    if (!slide_busy()) {                      /* something else has changed the screen meanwhile */
+        drag_stop();
+        return;
+    }
+    const int32_t in = s_page_next > s_page ? -dx : dx;      /* how far it has been pulled in */
+    if (down) {
+        const uint32_t ms = lv_tick_elaps(P.at);
+        if (ms >= 16) {
+            const float v = (float)(dx - P.dx) / (float)ms;
+            P.speed += (v - P.speed) * 0.5f;
+            P.dx = dx;
+            P.at = lv_tick_get();
+        }
+        page_put(UI_W - LV_CLAMP(0, in, UI_W));
+        ui_activity();
+        return;
+    }
+    const float v = s_page_next > s_page ? -P.speed : P.speed;
+    const bool go = v > 0.25f || (in > UI_W / 3 && v > -0.25f);
+    drag_stop();
+    const int32_t rest = go ? UI_W - in : in;
+    slide_run(go, (uint32_t)(130 + 170 * LV_CLAMP(0, rest, UI_W) / UI_W), go ? page_arrived : page_stays);
+}
+
+/* The start of every touch: may it become a drag? Not on what a finger holds or moves itself. */
+static void drag_watch(lv_indev_t *in, lv_obj_t *on)
+{
+    if (s_sub || slide_busy() || lv_screen_active() != s_main) return;
+    if (on != s_bubble && lv_obj_get_screen(on) != s_main) return;
+    for (lv_obj_t *o = on; o && o != s_main && o != s_bubble; o = lv_obj_get_parent(o))
+        if (!lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLL_CHAIN_HOR)) return;
+    P.in = in;
+    P.on = false;
+    lv_indev_get_point(in, &P.from);
+    lv_timer_resume(P.timer);
 }
 
 void ui_dots_show(bool on)
@@ -506,27 +643,47 @@ void ui_go_home(void)
 }
 
 /* ---- sub screens -------------------------------------------------------------------------------- */
-static lv_screen_load_anim_t slide(ui_from_t from, bool in)
+static slide_side_t side_of(ui_from_t from)
 {
-    if (from == UI_FROM_TOP) return in ? LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM : LV_SCREEN_LOAD_ANIM_MOVE_TOP;
-    if (from == UI_FROM_BOTTOM) return in ? LV_SCREEN_LOAD_ANIM_MOVE_TOP : LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM;
-    return in ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT;
+    return from == UI_FROM_TOP ? SLIDE_TOP : from == UI_FROM_BOTTOM ? SLIDE_BOTTOM : SLIDE_RIGHT;
 }
 
-/* LVGL ignores a load of the screen that is still active, even when another load is waiting to start: a sub
- * screen closed in the same moment it was opened would come up after all. And it stops in an assert once the
- * active screen is deleted. So the load is repeated until LVGL shows the right screen, and a closed screen is
- * deleted only when LVGL has let go of it, however long a frame takes. */
-static void screens_cb(lv_timer_t *t)
+static void show_wanted(void)
 {
     lv_obj_t *want = s_sub ? s_sub : s_main;
-    if (lv_screen_active() != want && lv_display_get_screen_loading(NULL) != want)
-        lv_screen_load_anim(want, slide(s_sub_from, s_sub != NULL), 220, 0, false);
+    if (lv_screen_active() != want) lv_screen_load(want);
+    face_still(false);
+    if (s_closed) lv_timer_resume(s_screens_timer);
+}
+
+/* Runs right after a screen was opened or closed, when it has got everything that belongs on it: draws it once
+ * and moves the picture. A closed screen is deleted here, never inside an event of its own button. */
+static void screens_cb(lv_timer_t *t)
+{
+    lv_timer_pause(t);
+    slide_finish();
+    lv_obj_t *want = s_sub ? s_sub : s_main, *old = lv_screen_active();
+    if (old != want) {
+        const bool move = s_screen_on && !s_jump;
+        if (move && s_sub && slide_take(want)) {
+            face_still(true);
+            slide_put(old, side_of(s_sub_from), UI_W);
+            slide_run(true, 260, show_wanted);
+        } else if (move && !s_sub && slide_take(old)) {
+            lv_screen_load(want);
+            face_still(true);
+            slide_put(want, side_of(s_sub_from), 0);
+            slide_run(false, 260, show_wanted);
+        } else {
+            lv_screen_load(want);
+        }
+    }
+    s_jump = false;
 
     lv_obj_t *keep = NULL;
     for (lv_obj_t *o = s_closed, *next; o; o = next) {
         next = lv_obj_get_user_data(o);
-        if (o == lv_screen_active() || o == lv_display_get_screen_prev(NULL) || o == lv_display_get_screen_loading(NULL)) {
+        if (o == lv_screen_active()) {     /* another screen is just moving over it: later */
             lv_obj_set_user_data(o, keep);
             keep = o;
         } else {
@@ -534,7 +691,13 @@ static void screens_cb(lv_timer_t *t)
         }
     }
     s_closed = keep;
-    if (!s_closed) lv_timer_pause(t);
+}
+
+static void close_later(lv_obj_t *scr)
+{
+    lv_obj_set_user_data(scr, s_closed);
+    s_closed = scr;
+    lv_timer_resume(s_screens_timer);
 }
 
 static void back_cb(lv_event_t *e)
@@ -557,7 +720,7 @@ static void sub_gesture_cb(lv_event_t *e)
 
 lv_obj_t *ui_sub_screen_from(const char *title, lv_color_t accent, ui_from_t from)
 {
-    if (s_sub) ui_close_sub_screen();
+    if (s_sub) close_later(s_sub);
     lv_obj_t *scr = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(scr, COL_BG, 0);
     ui_sky_behind(scr);
@@ -595,7 +758,7 @@ lv_obj_t *ui_sub_screen_from(const char *title, lv_color_t accent, ui_from_t fro
     s_sub = scr;
     s_sub_from = from;
     bubble_hide();
-    lv_screen_load_anim(scr, slide(from, true), 220, 0, false);
+    lv_timer_resume(s_screens_timer);
     return scr;
 }
 
@@ -607,10 +770,7 @@ void ui_close_sub_screen(void)
     lv_obj_t *old = s_sub;
     s_sub = NULL;
     hal_breadcrumb("home");
-    lv_screen_load_anim(s_main, slide(s_sub_from, false), 220, 0, false);
-    lv_obj_set_user_data(old, s_closed);
-    s_closed = old;
-    lv_timer_resume(s_screens_timer);
+    close_later(old);
     ui_refresh();
 }
 
@@ -620,7 +780,7 @@ lv_obj_t *ui_sub_active(void) { return s_sub; }
 void ui_vgesture_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_sub || lv_screen_active() != s_main) return;
+    if (s_sub || slide_busy() || lv_screen_active() != s_main) return;
     lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
     if (d != LV_DIR_BOTTOM && d != LV_DIR_TOP) return;
     lv_indev_wait_release(lv_indev_active());   /* no click on whatever was under the finger */
@@ -632,7 +792,6 @@ void ui_vgesture_cb(lv_event_t *e)
 void ui_refresh(void)
 {
     page_home_refresh();
-    page_pet_refresh();
     page_today_refresh();
     page_phone_refresh();
 }
@@ -676,7 +835,7 @@ static void render_ready_cb(lv_event_t *e)
 int ui_fps(void) { return s_fps; }
 
 /* ---- init ----------------------------------------------------------------------------------------- */
-/* The four pages, the light behind them and the dots, in the current style. */
+/* The pages, the light behind them and the dots, in the current style. */
 static void build_main(void)
 {
     s_glow_color = UINT32_MAX;
@@ -684,21 +843,18 @@ static void build_main(void)
     lv_obj_set_style_bg_color(s_main, COL_BG, 0);
     lv_obj_remove_flag(s_main, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_tv = lv_tileview_create(s_main);
-    lv_obj_set_style_bg_opa(s_tv, LV_OPA_TRANSP, 0);
-    lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
-    for (int i = 0; i < PAGE_COUNT; i++) {
-        lv_dir_t dir = (i == 0) ? LV_DIR_RIGHT : (i == PAGE_COUNT - 1) ? LV_DIR_LEFT : LV_DIR_HOR;
-        s_tiles[i] = lv_tileview_add_tile(s_tv, (uint8_t)i, 0, dir);
-        lv_obj_remove_flag(s_tiles[i], LV_OBJ_FLAG_SCROLLABLE);
-    }
-    /* the light of the home page stays in place; the other pages slide over it */
     s_glow = ui_glow(s_main, COL_ACCENT, 0, true);
-    page_pet_create(s_tiles[PAGE_PET]);
-    page_home_create(s_tiles[PAGE_HOME]);
-    page_today_create(s_tiles[PAGE_TODAY]);
-    page_phone_create(s_tiles[PAGE_PHONE]);
-    lv_obj_add_event_cb(s_tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        s_pages[i] = lv_obj_create(s_main);
+        lv_obj_remove_style_all(s_pages[i]);
+        lv_obj_set_size(s_pages[i], UI_W, UI_H);
+        lv_obj_remove_flag(s_pages[i], LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_flag(s_pages[i], LV_OBJ_FLAG_HIDDEN, i != PAGE_HOME);
+    }
+    s_page = PAGE_HOME;
+    page_home_create(s_pages[PAGE_HOME]);
+    page_today_create(s_pages[PAGE_TODAY]);
+    page_phone_create(s_pages[PAGE_PHONE]);
     /* a gesture goes to the first parent without GESTURE_BUBBLE: from the pages, that is the screen */
     lv_obj_add_event_cb(s_main, ui_vgesture_cb, LV_EVENT_GESTURE, NULL);
 
@@ -718,26 +874,25 @@ static void build_main(void)
         lv_obj_set_style_radius(s_dots[i], 4, 0);
         lv_obj_set_style_bg_opa(s_dots[i], LV_OPA_COVER, 0);
     }
+    update_dots();
 }
 
 void ui_restyle(ui_theme_t t)
 {
     lv_obj_t *old = s_main;
+    slide_finish();
     bubble_hide();
     ui_theme_set(t);
     build_main();
-    ui_go_page(PAGE_HOME, false);
     page_home_set_listening(app()->listening);
     page_home_set_thinking(app()->thinking);
     ui_refresh();
     if (s_sub) {
         ui_close_sub_screen();      /* slides away and shows the new home */
     } else {
-        lv_screen_load(s_main);
+        s_jump = true;
     }
-    lv_obj_set_user_data(old, s_closed);
-    s_closed = old;
-    lv_timer_resume(s_screens_timer);
+    close_later(old);
 }
 
 void ui_init(void)
@@ -777,8 +932,9 @@ void ui_init(void)
     }
 
     lv_screen_load(s_main);
-    s_screens_timer = lv_timer_create(screens_cb, 20, NULL);
+    s_screens_timer = lv_timer_create(screens_cb, 1, NULL);
     lv_timer_pause(s_screens_timer);
-    ui_go_page(PAGE_HOME, false);
+    P.timer = lv_timer_create(drag_cb, DRAG_MS, NULL);
+    lv_timer_pause(P.timer);
     ui_activity();
 }

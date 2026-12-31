@@ -372,10 +372,14 @@ void ui_ring_color(lv_obj_t *o, lv_color_t color)
     lv_obj_invalidate(o);
 }
 
+static ring_t s_no_ring;     /* stands in when there is no memory for one: the screen opens, its rim stays dark */
+
 static void ring_deleted_cb(lv_event_t *e)
 {
     ring_t *g = lv_event_get_user_data(e);
     if (g->timer) lv_timer_delete(g->timer);
+    g->timer = NULL;
+    if (g == &s_no_ring) return;
     lv_free(g);
 }
 
@@ -387,7 +391,10 @@ lv_obj_t *ui_ring(lv_obj_t *parent, lv_color_t color)
     lv_obj_set_pos(o, 0, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     ring_t *g = lv_malloc_zeroed(sizeof(*g));
-    LV_ASSERT_MALLOC(g);
+    if (!g) {
+        g = &s_no_ring;
+        memset(g, 0, sizeof(*g));
+    }
     g->color = color;
     lv_obj_set_user_data(o, g);
     lv_obj_add_event_cb(o, ring_deleted_cb, LV_EVENT_DELETE, g);

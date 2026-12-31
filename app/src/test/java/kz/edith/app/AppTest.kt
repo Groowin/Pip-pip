@@ -32,7 +32,7 @@ class AppTest {
     @Test fun startsAndEveryTabOpens() {
         rule.onNodeWithText("Эдит қосылмаған").assertExists()
         rule.onNodeWithText("Сөйлесу").performClick(); rule.onNodeWithText("ЖИ қосу").assertExists().performClick()
-        rule.onNodeWithText("Кілт алатын бет").assertExists()
+        rule.onNodeWithText("Gemini кілті").assertExists()
         rule.onNodeWithText("Рұқсаттар").performScrollTo()
     }
 
@@ -81,7 +81,7 @@ class AppTest {
         assertTrue(i.dataString!!.contains("%D0%90%D1%80%D0%B1%D0%B0%D1%82"))
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
         ShadowSettings.setCanDrawOverlays(false)
-        assertTrue(Doer(app, app.edith).run(Action.Route("Арбат"))!!.contains("хабарламаны бас"))
+        assertTrue(Doer(app, app.edith).run(Action.Route("Арбат"))!!.contains("Өзі ашсын"))
         assertNotNull(shadowOf(Notes.manager(app)).getNotification(Notes.ID_ACTION))
     }
 
@@ -130,5 +130,36 @@ class AppTest {
         BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
         assertNotNull(shadowOf(Notes.manager(app)).getNotification(Notes.ID_UPDATE))
         u.state.value = kz.edith.app.update.Updater.State.Idle
+    }
+
+    /** A song begins in the music app without a question which app, and a paired Edith is leave enough to open it. */
+    @Test fun aSongOpensInThePlayerItself() {
+        assertEquals("com.spotify.music", Doer.choose(listOf("a.b", "com.spotify.music", "com.google.android.apps.youtube.music"), "com.spotify.music"))
+        assertEquals("com.google.android.apps.youtube.music", Doer.choose(listOf("a.b", "com.google.android.youtube", "com.google.android.apps.youtube.music"), null))
+        assertEquals("a.b", Doer.choose(listOf("a.b"), "gone")); assertNull(Doer.choose(emptyList(), null))
+        val yt = android.content.ComponentName("com.google.android.apps.youtube.music", "Search")
+        shadowOf(app.packageManager).addActivityIfNotPresent(yt)
+        shadowOf(app.packageManager).addIntentFilterForActivity(yt, android.content.IntentFilter(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+        ShadowSettings.setCanDrawOverlays(true)
+        assertNull(offMain { Doer(app, app.edith).run(Action.Music("Jingle Bells")) })
+        val i = shadowOf(app).nextStartedActivity
+        assertEquals("com.google.android.apps.youtube.music", i.`package`); assertEquals("Jingle Bells", i.getStringExtra(android.app.SearchManager.QUERY))
+    }
+
+    /** As in the app, where an answer is carried out away from the main thread. */
+    private fun offMain(f: () -> String?): String? {
+        val r = java.util.concurrent.CompletableFuture<String?>()
+        kotlin.concurrent.thread { r.complete(f()) }
+        until { r.isDone }
+        return r.get()
+    }
+
+    @Test fun aLockedPhoneAsksForTheUnlocking() {
+        shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
+        ShadowSettings.setCanDrawOverlays(true)
+        assertNull(Doer(app, app.edith).run(Action.Route("Арбат")))
+        val i = shadowOf(app).nextStartedActivity
+        assertEquals("kz.edith.app.phone.UnlockActivity", i.component!!.className)
+        assertNotNull(shadowOf(Notes.manager(app)).getNotification(Notes.ID_ACTION))
     }
 }

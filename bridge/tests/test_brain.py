@@ -111,15 +111,11 @@ def test_species_persona():
     assert species_of({}) == "camel" and species_of({"species": "dragon"}) == "camel"
     p = persona({"species": "fox"})
     assert "Эдит" in p and "robot" in p and "Қу" in p and "legendary" not in p
-    p = persona({"name": "Эдит", "species": "eagle", "legend": True})
-    assert "Күн көзі" in p
 
 
 def test_species_events_offline():
     r = offline_reply(None, "hatch", {"species": "foal"}, None)
     assert "Эдит" in r.line
-    r = offline_reply(None, "legend", {"name": "Эдит", "species": "snow_leopard", "legend": True}, None)
-    assert "Ақ қар" in r.line and r.face == "love"
 
 
 def test_shifted_pitch():
@@ -132,7 +128,7 @@ def test_shifted_pitch():
 
 def test_prompt_uses_species(tmp_path):
     msgs = Brain("http://x", "", "m", Memory(tmp_path / "m.json")).build_messages(
-        None, "legend", {"name": "Эдит", "species": "eagle", "legend": True}, None)
+        None, "morning", {"name": "Эдит", "species": "eagle"}, None)
     sys_msg = msgs[0]["content"]
-    assert sys_msg.startswith("You are Эдит, a friendly robot helper") and "Күн көзі" in sys_msg
-    assert "JSON" in sys_msg and msgs[-1]["content"].startswith("[event: legend]")
+    assert sys_msg.startswith("You are Эдит, a friendly robot helper") and "sharp-eyed" in sys_msg
+    assert "JSON" in sys_msg and msgs[-1]["content"].startswith("[event: morning]")

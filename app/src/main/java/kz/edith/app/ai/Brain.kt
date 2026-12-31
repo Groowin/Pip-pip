@@ -70,14 +70,15 @@ class Compat(private val key: String, private val base: String, private val kind
         var why = "$NAME жауап бермеді. Сәлден кейін қайта сұра."
         try {
             val said = text ?: write(wav!!, left().toInt()).ifBlank { throw NoAnswer("Естімей қалдым. Қайта айтшы.") }
-            val models = models()
+            val models = models().let { all -> all.filter { (resting[base + it] ?: 0) < System.currentTimeMillis() }.ifEmpty { all.take(2) } }
             for ((i, m) in models.withIndex()) {
                 if (left() < 1500) break
                 try {
                     val raw = one(m, messages(system, talk, said), (if (i == models.lastIndex) left() else maxOf(left() * 6 / 10, 1500)).toInt())
-                    Mind.parse(raw)?.let { return if (it.heard.isEmpty()) it.copy(heard = said) else it }
+                    Mind.parse(raw)?.let { used = m; return if (it.heard.isEmpty()) it.copy(heard = said) else it }
                 } catch (e: HttpError) {
                     if (e.code == 401 || e.code == 403) throw e
+                    if (e.code == 429) rest(m, e)
                     if (e.code == 429) why = "$NAME тегін шегі бітті. Кейінірек сұра."
                 } catch (_: JSONException) {
                 } catch (_: SocketTimeoutException) {
@@ -112,8 +113,13 @@ class Compat(private val key: String, private val base: String, private val kind
     }
 
     private fun one(model: String, messages: JSONArray, ms: Int, json: Boolean = true): String {
-        val o = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.5)
-        if (json && model !in plain) o.put("response_format", JSONObject().put("type", "json_object"))
+        val o = JSONObject().put("model", model).put("messages", messages).put("temperature", 0.6)
+        if (json && model !in plain) {
+            o.put("response_format", JSONObject().put("type", "json_object"))
+            // a quick answer: Edith waits. The thoughts themselves are not wanted
+            if ("gpt-oss" in model) o.put("reasoning_effort", "low").put("include_reasoning", false)
+            else if ("qwen3" in model) o.put("reasoning_effort", "none")
+        }
         val raw = try { call("chat/completions", o.toString().toByteArray(), ms) } catch (e: HttpError) {
             if (e.code != 400 || !json || model in plain) throw e
             plain += model
@@ -122,15 +128,26 @@ class Compat(private val key: String, private val base: String, private val kind
         return JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
     }
 
-    /** Groq's Whisper writes down the recording. */
-    private fun write(wav: ByteArray, ms: Int): String {
+    /** The free limits are counted for each model alone: one that is used up rests, the next one answers. */
+    private fun rest(model: String, e: HttpError) {
+        val day = "per day" in e.body || "TPD" in e.body || "RPD" in e.body
+        resting[base + model] = System.currentTimeMillis() + if (day) 3600_000L else 60_000L
+    }
+
+    /** Groq's Whisper writes down the recording: the exact one, and the quick one when its limit is used up. */
+    private fun write(wav: ByteArray, ms: Int): String = try { write(wav, ms, "whisper-large-v3") } catch (e: HttpError) {
+        if (e.code != 429 && e.code != 404) throw e
+        write(wav, ms, "whisper-large-v3-turbo")
+    }
+
+    private fun write(wav: ByteArray, ms: Int, model: String): String {
         val line = "edith-7c1f0b52"
         val b = ByteArrayOutputStream()
         fun part(name: String, value: String) = b.write("--$line\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
-        part("model", "whisper-large-v3")
+        part("model", model)
         part("language", "kk")
         part("temperature", "0")
-        part("prompt", "Эдит, еске салшы. Эдит, ауа райы қандай? Маршрут жаса, қоңырау шал, таймер қой.")
+        part("prompt", "Эдит, еске салшы. Эдит, ауа райы қандай? Телескопты кім ойлап тапты? Арбатқа апар, музыка қос, қоңырау шал, таймер қой.")
         b.write("--$line\r\nContent-Disposition: form-data; name=\"file\"; filename=\"q.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
         b.write(wav)
         b.write("\r\n--$line--\r\n".toByteArray())
@@ -152,6 +169,7 @@ class Compat(private val key: String, private val base: String, private val kind
 
     override fun check(): String? = try {
         known.remove(base)
+        resting.keys.removeAll { it.startsWith(base) }
         ask(Mind.system("{}", emptyList(), ""), emptyList(), null, "Сәлем", System.currentTimeMillis() + 20000)
         null
     } catch (e: NoAnswer) {
@@ -166,14 +184,19 @@ class Compat(private val key: String, private val base: String, private val kind
     private fun models(): List<String> = pick(all(), kind).ifEmpty { throw NoAnswer("$NAME: модель ашылмады.") }
 
     companion object {
-        val GROQ = Kind("Groq", listOf("kimi-k2", "gpt-oss-120b", "llama-4-maverick", "qwen3", "llama-3.3-70b", "gpt-oss-20b"),
-            listOf("whisper", "guard", "safeguard", "tts", "orpheus", "compound", "playai", "allam"), "")
+        val GROQ = Kind("Groq", listOf("gpt-oss-120b", "kimi-k2", "qwen3.8", "qwen3.7", "qwen3.6", "llama-4-maverick", "llama-3.3-70b", "qwen3", "gpt-oss-20b", "llama-4", "llama-3.1-8b"),
+            listOf("whisper", "guard", "safeguard", "tts", "orpheus", "compound", "playai", "allam", "prompt"), "")
         val XAI = Kind("Grok", listOf("non-reasoning", "fast", "mini"), listOf("image", "imagine", "video", "vision", "code", "voice", "embed"), "grok")
         private val known = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+        /** Models whose free limit is used up, and until when to leave them alone. */
+        private val resting = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        /** The model that answered last, for the check in the settings. */
+        @Volatile var used = ""
+            private set
         /** Models that refused JSON mode. */
         private val plain: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
         fun pick(names: List<String>, k: Kind): List<String> = names.filter { n -> k.mustHave in n && k.not.none { it in n } }
-            .sortedWith(compareBy<String> { n -> k.best.indexOfFirst { it in n }.let { if (it < 0) 99 else it } }.thenByDescending { it }).take(3)
+            .sortedWith(compareBy<String> { n -> k.best.indexOfFirst { it in n }.let { if (it < 0) 99 else it } }.thenByDescending { it }).take(6)
     }
 }

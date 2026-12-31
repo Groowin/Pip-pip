@@ -67,10 +67,6 @@ static now_kind_t pick(const now_in_t *in, char *text, size_t n)
         snprintf(text, n, "Батарея %d%%", in->battery);
         return NOW_BATTERY;
     }
-    if (in->need) {
-        snprintf(text, n, "%s", in->need);
-        return NOW_NEED;
-    }
     if (in->unread > 0) {
         snprintf(text, n, "%d жаңа хабарлама", in->unread);
         return NOW_UNREAD;

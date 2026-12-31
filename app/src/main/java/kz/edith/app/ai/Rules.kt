@@ -29,6 +29,9 @@ object Rules {
         return Answer(t, "idle", "Бұған нақты жауап ЖИ кілтімен ғана шығады. Әзірге телефонда Google-дан аштым.", Action.Search(q), "")
     }
 
+    /** Is it a question an encyclopedia may know, and not a wish? */
+    fun isQuestion(t: String) = Regex("(^|\\s)(кім|не|қандай|қай|қайсы|қайда|қашан|қанша|неше|неге|қалай|деген|дегеніміз|кто|что|какой|какая|где|когда|сколько|почему)(\\s|\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(t.trim())
+
     private class Word(val raw: String) {
         val low = raw.lowercase()
         override fun toString() = raw
@@ -66,6 +69,7 @@ object Rules {
             return say("$to: маршрут аштым.", Action.Route(to))
         }
         media(w, low)?.let { return say(it.first, it.second) }
+        self(w, low)?.let { (line, does) -> return say(line, Action.OnEdith(does)) }
         if (any("погод") || "ауа рай" in low) return say(weather() ?: "Ауа райы үшін қосымшаға қалаңды жаз.")
         if (Regex("сағат (неше|қанша)|уақыт (қанша|неше)|который час|сколько времени").containsMatchIn(low))
             return say("Сағат ${now.format(DateTimeFormatter.ofPattern("HH:mm"))}.")
@@ -212,6 +216,42 @@ object Rules {
     }
 
     private fun spoken(s: Int) = listOf(s / 3600 to "сағат", s % 3600 / 60 to "минут", s % 60 to "секунд").filter { it.first > 0 }.joinToString(" ") { "${it.first} ${it.second}" }
+
+    // --- Edith herself: the commands of firmware/main/core/devcmd.h ---
+
+    private fun self(w: List<Word>, low: String): Pair<String, String>? {
+        fun has(vararg starts: String) = w.any { x -> starts.any { x.low.startsWith(it) } }
+        val off = has("өшір", "сөндір", "алып таста", "выключи", "отключи", "тоқтат", "жап")
+        val on = has("қос", "жақ", "жағ", "аш", "көрсет", "бас", "включи", "открой", "покажи", "қой")
+        val up = has("көтер", "қатты", "жарығырақ", "жарығыра", "көбейт", "үлкейт", "громче", "ярче", "арттыр")
+        val down = has("түсір", "ақырын", "бәсең", "азайт", "кішірейт", "төменде", "тише", "темнее", "күңгірт")
+        val n = w.indices.firstNotNullOfOrNull { number(w, it)?.first }?.takeIf { it in 0..100 }
+        fun level(word: String, name: String) = when {
+            n != null -> "$name: $n." to "$word:${if (word == "brightness") maxOf(n, 10) else n}"
+            up -> "$name көтерілді." to "$word:up"
+            down -> "$name түсірілді." to "$word:down"
+            else -> null
+        }
+        if (has("телефон") && has("тап", "қайда", "найди", "ізде")) return "Телефонды шырылдатып жатырмын." to "findphone"
+        if (has("фонар", "қолшам") || "шамды" in low || low == "шам") return if (off) "Шам өшті." to "light:off" else "Шам жанды." to "light:on"
+        if (has("экран") && off) return "Экранды сөндірдім." to "screen:off"
+        if (has("жарық", "экран", "яркость")) level("brightness", "Жарық")?.let { return it }
+        if (has("дыбыс", "дауыс", "громкость", "звук")) {
+            level("volume", "Дыбыс")?.let { return it }
+            if (off) return "Дыбысты өшірдім." to "sound:off"
+            if (on) return "Дыбысты қостым." to "sound:on"
+        }
+        if (has("секундомер")) return if (has("тоқтат", "стоп")) "Секундомер тоқтады." to "stopwatch:stop" else "Секундомер кетті." to "stopwatch:start;open:stopwatch"
+        if (has("помодоро", "фокус")) return if (off) "Фокус тоқтады." to "pomodoro:stop" else "Фокус басталды: жиырма бес минут." to "pomodoro;open:pomodoro"
+        if (has("стил", "тақырып", "тема")) return if (has("ғарыш", "космос")) "Ғарыш стилі." to "theme:1" else if (has("таза", "кәдімгі", "қарапайым", "обычн")) "Таза стиль." to "theme:0" else "Стильді таңда." to "open:style"
+        if (has("су") && has("ішт")) return "Жарайсың! Суды жаздым." to "water"
+        if (has("хабарлама", "сообщени") && has("өшір", "тазала", "удали")) return "Хабарламаларды тазаладым." to "messages:clear"
+        if (on || w.size <= 2) for ((word, page) in PAGES) if (has(word)) return "Аштым." to "open:$page"
+        return null
+    }
+
+    private val PAGES = listOf("хабарлама" to "messages", "күнтізбе" to "calendar", "баптау" to "settings", "настройк" to "settings", "құрал" to "tools", "тыныс" to "breath",
+        "жаттығу" to "reps", "деңгей" to "level", "визитка" to "card", "жеребе" to "toss", "басты" to "home", "еске" to "reminders")
 
     // --- names and places ---
 

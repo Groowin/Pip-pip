@@ -133,14 +133,60 @@ static float network(kws_t *k)
     }
     float z = KWS_OUT_B;
     for (int c = 0; c < KWS_CH; c++) z += out[c] * KWS_OUT_W[c];
+    memcpy(k->seen[f % 3], out, sizeof(out));
     return z;
+}
+
+uint32_t kws_model_id(void)
+{
+    uint32_t h = 2166136261u;
+    const uint8_t *b = (const uint8_t *)KWS_OUT_W;
+    for (size_t i = 0; i < sizeof(KWS_OUT_W); i++) h = (h ^ b[i]) * 16777619u;
+    return h | 1;
 }
 
 void kws_reset(kws_t *k)
 {
+    const kws_voice_t own = k->own;
     memset(k, 0, sizeof(*k));
+    k->own = own;
     k->warm = 25;
     tables();
+}
+
+static float score(const kws_t *k) { return (k->score[0] + k->score[1] + k->score[2]) / 3; }
+
+/* What the network sees in the last three frames, scaled to length 1. */
+static void picture(const kws_t *k, float v[KWS_CH])
+{
+    float len = 1e-9f;
+    for (int c = 0; c < KWS_CH; c++) {
+        v[c] = k->seen[0][c] + k->seen[1][c] + k->seen[2][c];
+        len += v[c] * v[c];
+    }
+    len = 1 / sqrtf(len);
+    for (int c = 0; c < KWS_CH; c++) v[c] *= len;
+}
+
+static float likeness(const float *a, const float *b)
+{
+    float s = 0;
+    for (int c = 0; c < KWS_CH; c++) s += a[c] * b[c];
+    return s;
+}
+
+#define WEAK       (-6.0f)   /* below this the network saw nothing like the name; in between the owner's voice decides */
+
+/* The network alone, or a weaker answer of it in the voice it knows. */
+static bool said(const kws_t *k, kws_level_t level)
+{
+    static const float ALIKE[] = { 0.93f, 0.90f, 0.87f };
+    const float z = score(k);
+    if (z >= KWS_LIMIT[level]) return true;
+    if (z < WEAK || k->own.model != kws_model_id()) return false;
+    float v[KWS_CH];
+    picture(k, v);
+    return likeness(v, k->own.v) >= ALIKE[level];
 }
 
 bool kws_feed(kws_t *k, const int16_t pcm[KWS_HOP], kws_level_t level)
@@ -158,12 +204,47 @@ bool kws_feed(kws_t *k, const int16_t pcm[KWS_HOP], kws_level_t level)
         k->rest--;
         return false;
     }
-    if ((k->score[0] + k->score[1] + k->score[2]) / 3 < KWS_LIMIT[level]) return false;
+    if (!said(k, level)) return false;
     k->rest = 50;
     return true;
 }
 
 float kws_sure(const kws_t *k)
 {
-    return 1 / (1 + expf(-(k->score[0] + k->score[1] + k->score[2]) / 3));
+    return 1 / (1 + expf(-score(k)));
+}
+
+#define LESSON_QUIET 20          /* frames after the surest moment: the word is over */
+int kws_lesson(const kws_t *k, kws_lesson_t *l, kws_voice_t *out)
+{
+    if (l->n >= KWS_LESSONS || k->warm) return l->n;
+    const float z = score(k);
+    if (z > WEAK && (l->since == 0 || z > l->best)) {
+        l->best = z;
+        l->since = 1;
+        picture(k, l->best_v);
+        return l->n;
+    }
+    if (l->since == 0 || ++l->since < LESSON_QUIET) return l->n;
+    l->since = 0;
+    /* something else that was said in between looks different from the others */
+    float mean[KWS_CH] = { 0 };
+    for (int i = 0; i < l->n; i++)
+        for (int c = 0; c < KWS_CH; c++) mean[c] += l->take[i][c] / (float)l->n;
+    if (l->n && likeness(mean, l->best_v) < 0.6f) {
+        if (++l->refused < 2) return l->n;
+        l->n = 0;                /* twice: the first one was the odd one */
+    }
+    l->refused = 0;
+    memcpy(l->take[l->n++], l->best_v, sizeof(l->best_v));
+    if (l->n < KWS_LESSONS) return l->n;
+    float len = 1e-9f;
+    memset(out, 0, sizeof(*out));
+    for (int c = 0; c < KWS_CH; c++) {
+        for (int i = 0; i < KWS_LESSONS; i++) out->v[c] += l->take[i][c];
+        len += out->v[c] * out->v[c];
+    }
+    for (int c = 0; c < KWS_CH; c++) out->v[c] /= sqrtf(len);
+    out->model = kws_model_id();
+    return l->n;
 }

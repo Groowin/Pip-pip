@@ -2,5 +2,6 @@
 nvs,      data, nvs,     0x9000,  0x6000,
 phy_init, data, phy,     0xf000,  0x1000,
 factory,  app,  factory, 0x10000, 8M,
+# once held the speech model of 1.x to 2.3; kept so that the table stays the same, free for later use
 model,    data, spiffs,  ,        4M,
 coredump, data, coredump, ,       128K,

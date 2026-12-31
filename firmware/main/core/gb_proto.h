@@ -14,6 +14,8 @@ extern "C" {
 
 #define GB_TEXT_MAX 2048   /* UTF-8 bytes incl. NUL, cut on a code point boundary */
 
+#define GB_ACTION_MAX 160  /* what the AI wants done, several at once (core/devcmd.h) */
+
 typedef enum { GB_NONE = 0, GB_NOTIFY, GB_NOTIFY_DEL, GB_CALL, GB_MUSIC_INFO, GB_MUSIC_STATE,
                GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME, GB_CAL_SYNC, GB_NAV,
                GB_APP, GB_AI, GB_SAY } gb_type_t;
@@ -27,7 +29,7 @@ typedef enum { GB_NAV_CONTINUE = 0, GB_NAV_LEFT, GB_NAV_LEFT_SLIGHT, GB_NAV_LEFT
 typedef struct {
     gb_type_t type;
     int64_t   id;                          /* notify / calendar id */
-    char      src[32], title[96], sender[64], body[GB_TEXT_MAX];
+    char      src[32], title[96], sender[GB_ACTION_MAX], body[GB_TEXT_MAX];
     /* notify: title, sender, body; call: title = name, sender = number;
      * musicinfo: title = track, sender = artist; weather: title = place, body = description;
      * calendar: title, body = description, sender = location;

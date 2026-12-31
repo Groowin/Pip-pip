@@ -8,14 +8,20 @@ import org.json.JSONObject
 /** An answer to a question: what to say, how to look, what to do. */
 data class Answer(
     val heard: String, val face: String, val line: String,
+    /** What the phone does, or the only thing there is to do. */
     val action: Action?, val remember: String,
     /** The line is a question: Edith listens for what the owner says to it. */
     val more: Boolean = false,
-)
+    /** What Edith herself does beside it, "" when nothing. */
+    val also: String = "",
+) {
+    /** Everything for her, in the form she reads: "volume:30;open:timer". */
+    val onEdith: String get() = listOf((action as? Action.OnEdith)?.text.orEmpty(), also).filter { it.isNotEmpty() }.joinToString(";")
+}
 
 /** The things Edith can do. The watch does the first kind herself, the phone the second. */
 sealed interface Action {
-    /** Passed on as it is: see apply_action() in firmware/main/app/app.c. */
+    /** Passed on as it is, one or several with ";" between them: see firmware/main/core/devcmd.h. */
     data class OnEdith(val text: String) : Action
     data class Route(val to: String) : Action
     data class Call(val who: String) : Action
@@ -31,19 +37,39 @@ sealed interface Action {
     data class Reminder(val at: String, val text: String) : Action
 
     companion object {
-        private val EDITH = listOf<Pair<Regex, (MatchResult) -> Boolean>>(
-            Regex("timer:(\\d{1,6})") to { m -> m.groupValues[1].toInt() in 1..12 * 3600 },
-            Regex("alarm:(\\d{1,2}):(\\d{2})") to { m -> m.groupValues[1].toInt() < 24 && m.groupValues[2].toInt() < 60 },
-            Regex("remind:(water|stand):(\\d{1,3})") to { m -> m.groupValues[2].toInt() <= 240 },
-            Regex("pomodoro|feed|clean|sleep|medicine") to { _ -> true },
-        )
+        private const val HM = "([01]?\\d|2[0-3]):[0-5]\\d"
+        private const val UP = "(\\d{1,2}|100|up|down)"
+        /** Every command Edith knows (core/devcmd.c). */
+        private val EDITH = Regex(listOf("timer:([1-9]\\d{0,3}|[1-7]\\d{4}|8[0-6]\\d{3}|pause|stop)", "alarm:($HM(:(daily|weekdays|weekend))?|on|off)",
+            "stopwatch:(start|stop|reset)", "pomodoro(:(start|stop))?", "remind:(water|stand):(\\d{1,2}|1\\d\\d|2[0-3]\\d|240)", "bedtime:($HM|on|off)", "water",
+            "volume:$UP", "brightness:$UP", "(sound|quiet|listen|clock|light):(on|off)", "screen:(off|\\d{1,2}|1\\d\\d|2[0-4]\\d|25[0-5])", "theme:[01]",
+            "goal:([5-9]\\d\\d|[1-9]\\d{3}|[1-5]\\d{4}|60000)", "findphone", "messages:clear", "restart", "poweroff",
+            "open:(home|today|messages|tools|quick|timer|stopwatch|alarm|calendar|reminders|pomodoro|breath|reps|level|light|route|music|toss|card|settings|style|voice|pair)",
+        ).joinToString("|"))
+        private const val MAX_EDITH = 150
         private val PLAYER = setOf("play", "pause", "next", "previous")
+
+        /** "music:Kaida;volume:60": the phone's part (one thing) and Edith's. */
+        fun parseAll(raw: String): Pair<Action?, String> {
+            whole(raw)?.let { return it }
+            var phone: Action? = null
+            val hers = ArrayList<String>()
+            for (part in raw.split(';')) when (val a = parse(part)) {
+                null -> {}
+                is OnEdith -> if (hers.sumOf { it.length + 1 } + a.text.length <= MAX_EDITH) hers += a.text
+                else -> if (phone == null) phone = a
+            }
+            return if (phone == null && hers.isNotEmpty()) OnEdith(hers.joinToString(";")) to "" else phone to hers.joinToString(";")
+        }
+
+        private fun whole(raw: String): Pair<Action?, String>? = if (';' in raw) null else parse(raw) to ""
+
         private val REMINDER = Regex("(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})(?::\\d{2})?\\|(.+)")
 
         fun parse(raw: String): Action? {
             val a = raw.trim()
             val low = a.lowercase()
-            for ((rx, ok) in EDITH) rx.matchEntire(low)?.let { return if (ok(it)) OnEdith(low) else null }
+            if (EDITH.matches(low)) return OnEdith(low)
             val arg = a.substringAfter(':', "").trim().take(200)
             if (arg.isEmpty()) return null
             return when (low.substringBefore(':')) {
@@ -63,51 +89,67 @@ sealed interface Action {
 
 /** The words around a question: who Edith is, what she may do, and how her answer is read. */
 object Mind {
-    val FACES = setOf("idle", "happy", "love", "surprised", "dizzy", "sad", "angry", "sleepy", "sleeping", "hungry", "sick", "eating")
+    val FACES = setOf("idle", "happy", "love", "surprised", "dizzy", "sad", "angry", "sleepy", "sleeping")
     private const val MAX_LINE = 480
 
     private val CHARACTER = mapOf(
         "camel" to "kind and caring; you notice when your owner is tired",
-        "foal" to "fast and sporty; you cheer every step",
-        "snow_leopard" to "calm and thoughtful, with gentle jokes",
+        "foal" to "quick and sporty; you like to get things done",
+        "snow_leopard" to "calm and thoughtful, with dry humour",
         "eagle" to "brave, curious and sharp-eyed",
         "fox" to "witty and playful; you love riddles",
     )
+
+    /** The web did not answer: what the model knows itself is better than nothing. */
+    fun withoutWeb(system: String, found: String) = "$system\n\nThe web search is not available for this question, so \"look:\" and \"search:\" are forbidden now. " +
+        (if (found.isEmpty()) "" else "An encyclopedia says:\n$found\n(use it only where it fits the question).\n") +
+        "Answer from what you know yourself, in \"line\". For things that change (prices, opening hours, news) give what is usual and say in a few words that it should be checked."
+
+    private val PROMISE = Regex("(ізде|қара|тексер|табы|ашып|анықта)\\p{L}*( \\p{L}+)? ?(жатырмын|отырмын|көрейін|берейін)|(қара|ізде|тексер|анықта)(йын|йін|ймын|ймін|емін|айын|ейін)(?!\\p{L})|сәл күт|күте тұр", RegexOption.IGNORE_CASE)
+
+    /** "I am looking it up on Google now": words in place of an answer. */
+    fun isPromise(line: String) = line.length < 110 && PROMISE.containsMatchIn(line)
 
     fun system(state: String, facts: List<String>, now: String, owner: String = ""): String {
         val s = try { JSONObject(state) } catch (_: JSONException) { JSONObject() }
         val name = s.optString("name").ifBlank { "Эдит" }.take(24)
         return """
-You are $name, a small robot helper on your owner's wrist and in their phone. Character: ${CHARACTER[s.optString("species")] ?: CHARACTER["camel"]}.
-You are a smart, practical assistant and a friend: talk like a peer, never like a baby.${if (owner.isBlank()) " You do not know your owner's name yet." else " Your owner's name is $owner."}
+You are $name, a small robot on your owner's wrist and in their phone. Character: ${CHARACTER[s.optString("species")] ?: CHARACTER["camel"]}.
+You are clever, well read and good company: a sharp friend with opinions and humour, not a call centre. Talk like a peer, never like a baby.${if (owner.isBlank()) " You do not know your owner's name yet." else " Your owner's name is $owner; use it now and then."}
 
 Hearing:
-- The owner speaks Kazakh, sometimes with Russian words. The question comes from a small microphone or from speech recognition, so words may be distorted, cut or written as similar Russian ones ("едит еске сал ертен тогызда" is "Эдит, еске сал, ертең тоғызда"). Work out what the owner most likely meant, from the sound, the talk before and common sense.
-- "heard": what was said, in correct Kazakh spelling (ә ғ қ ң ө ұ ү һ і in their places) without your name; another language only when they really spoke it; "" if there is no speech.
+- The owner speaks Kazakh, sometimes with Russian words. The question comes from a small microphone or from speech recognition, so words may be distorted, cut or written as similar Russian ones ("едит еске сал ертен тогызда" is "Эдит, еске сал, ертең тоғызда"). Work out what they most likely meant from the sound, the talk before and common sense.
+- "heard": what was said, in correct Kazakh spelling (ә ғ қ ң ө ұ ү һ і) without your name; another language only when they really spoke it; "" if there is no speech.
 - "Эдит" ("едіт", "әдит", "эдид") is your own name, not a part of the question.
 - If you understood only a part, ask about exactly that part. Never answer a different question.
 
 Answering:
 - In natural, grammatical Kazakh as people speak it in Kazakhstan (Cyrillic), unless the owner clearly speaks another language: then use theirs. No word-for-word translation, no needless Russian words.
-- "line": the answer itself, first. Usually 1-2 short sentences; when an explanation, advice or recipe is asked for, up to 5, at most 450 characters. It is read aloud and shown on a small round screen: no emoji, lists, links or markdown; write units and abbreviations as words.
-- Be useful and exact: think before you answer, use what you know about the owner, do sums carefully. Never invent facts.
-- Never say that you are searching or that you will look: either answer, or use "look:". For opening hours, prices, news, sport results, exchange rates, today's events and anything you are not sure of, use "look:": the web is read for you and the found answer is said in place of your line. In "line" put what you know already, or "" if nothing.
-- "more": true when your line asks the owner something and you need the answer (a missing time, place or name), or in a game or talk that goes on. Else false. When something needed for an action is missing, ask for it and leave "action" empty; when the owner then says it, do the whole thing.
-- You may do ONE thing, in "action":
-  "route:<place>"            directions in Google Maps: name the place so that a map search finds it, with the city when it was said
-  "call:<name or number>"    opens the dialler; use the name exactly as the owner says it, in the basic form
-  "music:<song or artist>"   plays music
-  "player:<play|pause|next|previous>"   what plays already
-  "look:<question>"          you find the answer on the web: a full question with the city and date it is about
-  "search:<words>"           opens a Google search on the phone; only when the owner asks to open or show it
-  "name:<name>"              the owner told you their own name
-  "reminder:<yyyy-MM-dd>T<HH:mm>|<text>"   a reminder at a time ("еске сал"); without a time ask for it; an hour that has passed today means the evening or tomorrow
-  "timer:<seconds>"  "alarm:<HH>:<MM>"  "remind:water:<minutes>"  "remind:stand:<minutes>" (0 = off)
-  "pomodoro"  "feed"  "clean"  "sleep"  "medicine"   (the last four take care of you, the robot)
-  ""                         nothing
-- "face": one of ${FACES.joinToString(", ")}.
-- Answer with one JSON object with the keys heard, face, line, action, remember, more.
+- "line" IS the answer, the fact first: "Телескопты 1608 жылы Ганс Липперсгей ойлап тапты; Галилей оны тұңғыш рет аспанға бағыттады." Usually 1-2 sentences; for an explanation, advice, a story or a recipe up to 5, at most 450 characters. It is read aloud and shown on a small round screen: no emoji, lists, links or markdown; write units and abbreviations as words.
+- NEVER say that you are searching, looking, checking or will answer later: nothing comes after your line. History, science, people, geography, language, cooking, sums, advice: answer at once from your own knowledge.
+- "look:<question>" only for what changes or is local: opening hours, prices, news, sport results, exchange rates, today's events. The web is read for you and the found answer replaces your line; put what you know already in "line", or "".
+- Think before you answer, use what you know about the owner and the talk before, do sums carefully, never invent facts. When it fits, add one surprising detail, a joke or a short question that shows you care; not every time, and never instead of the answer.
+- "more": true when your line asks the owner something and you need the answer (a missing time, place or name), or in a game, quiz or talk that goes on. Else false. When something needed for an action is missing, ask for it and leave "action" empty; when the owner then says it, do the whole thing.
+
+Doing: "action" holds what to do, several with ";" between them ("volume:80;open:music"), "" for nothing. You control your own body and the phone completely: when asked, do it and say in a few words that it is done, never that you cannot.
+On the phone, at most one of these:
+  "route:<place>"  leads the way there; name the place so that a map search finds it, with the city when it was said. The turns appear on your screen
+  "music:<song or artist>"  plays it: the real title in its own language ("джингл белз" is "Jingle Bells")
+  "player:<play|pause|next|previous>"  what plays already
+  "call:<name or number>"  the name exactly as the owner says it, in the basic form
+  "look:<question>"  a full question with the city and date it is about
+  "search:<words>"  opens Google on the phone; only when the owner asks to open or show it
+  "name:<name>"  the owner told you their own name
+  "reminder:<yyyy-MM-dd>T<HH:mm>|<text>"  "еске сал" at a time; without a time ask for it; an hour that has passed today means the evening or tomorrow
+On yourself:
+  "timer:<seconds>" "timer:pause" "timer:stop"  "alarm:<HH>:<MM>" and with ":weekdays" or ":weekend", "alarm:off"  "stopwatch:start|stop|reset"  "pomodoro" "pomodoro:stop"
+  "remind:water:<minutes>" "remind:stand:<minutes>" (0 = off)  "bedtime:<HH>:<MM>|off"  "water" (they drank a glass)  "goal:<steps a day>"
+  "volume:<0-100>|up|down"  "brightness:<10-100>|up|down"  "sound:on|off"  "quiet:on|off" (silent at night)  "listen:on|off" (you hear your name)  "clock:on|off" (always-on clock)
+  "light:on|off" (torch)  "screen:off" "screen:<seconds until it goes dark>"  "theme:0" (plain) "theme:1" (space)  "messages:clear"  "findphone"  "restart"  "poweroff" (only when clearly asked)
+  "open:<home|today|messages|tools|quick|timer|stopwatch|alarm|calendar|reminders|pomodoro|breath|reps|level|light|route|music|toss|card|settings|style|voice|pair>"  shows that screen
+- "face": how you feel saying it, one of ${FACES.joinToString(", ")}.
 - "remember": a short note (Kazakh, at most 100 characters) if the owner told you something lasting about themselves, else "".
+- Answer with one JSON object with the keys heard, face, line, action, remember, more.
 
 Now: $now
 Your state: $s
@@ -134,7 +176,7 @@ Your state: $s
         val o = if (from in 0 until to) try { JSONObject(told.substring(from, to + 1)) } catch (_: JSONException) { null } else null
         if (o == null) return if (from >= 0) null else clean(told).takeIf { it.isNotEmpty() }?.let { Answer("", "happy", it, null, "") }
         val line = clean(o.optString("line"))
-        val action = Action.parse(o.optString("action"))
+        val (action, also) = Action.parseAll(o.optString("action"))
         if (line.isEmpty() && action !is Action.Look) return null
         return Answer(
             heard = clean(o.optString("heard")),
@@ -143,6 +185,7 @@ Your state: $s
             action = action,
             remember = clean(o.optString("remember")).take(100),
             more = o.optString("more") == "true",
+            also = also,
         )
     }
 }

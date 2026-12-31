@@ -383,9 +383,9 @@ static void build_list(void)
     P.built = true;
 }
 
-void page_phone_create(lv_obj_t *tile)
+void page_phone_create(lv_obj_t *page)
 {
-    lv_obj_t *root = ui_page_root(tile);
+    lv_obj_t *root = ui_page_root(page);
     lv_obj_t *t = ui_label(root, &font_edith_m, COL_AI, "Хабарлама");
     lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 32);
     P.state = ui_label(root, &font_edith_s, COL_MUTED, "");

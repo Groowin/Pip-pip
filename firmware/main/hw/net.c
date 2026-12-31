@@ -85,7 +85,7 @@ bool hal_net_save(const netcfg_t *cfg)
 #define HEALTH_EVERY_OK_MS   (120 * 1000)
 #define HEALTH_EVERY_BAD_MS  (20 * 1000)
 #define HTTP_TIMEOUT_MS      30000
-#define STATE_JSON_MAX       768
+#define STATE_JSON_MAX       900
 
 typedef enum { REQ_TALK, REQ_EVENT } req_kind_t;
 
@@ -101,7 +101,7 @@ typedef struct {
     char face[16];
     char line[416];               /* the bridge sends no more: brain.py MAX_LINE_BYTES */
     char heard[HAL_AI_HEARD_MAX];
-    char action[64];
+    char action[DEVCMD_LEN];
 } reply_t;
 
 static volatile int s_state = HAL_NET_OFF;

@@ -65,6 +65,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".phone.UnlockActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Edith" />
+
         <service android:name=".EdithService" android:exported="false" android:foregroundServiceType="connectedDevice|microphone" />
         <service android:name=".update.UpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service

@@ -25,7 +25,7 @@ from voice import RATE, make_stt, make_tts
 from weather import Weather
 
 MAX_UPLOAD = RATE * 2 * 15  # 15 s of audio
-EVENTS = {"hatch", "evolve", "morning", "shake", "steps_goal", "legend"}
+EVENTS = {"hatch", "morning", "shake", "steps_goal"}
 
 cfg = Config.from_env()
 cfg.data_dir.mkdir(parents=True, exist_ok=True)

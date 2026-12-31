@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 
 FACES = ("idle", "happy", "love", "surprised", "dizzy", "sad", "angry",
-         "sleepy", "sleeping", "hungry", "sick", "eating")
+         "sleepy", "sleeping")
 
 MAX_LINE = 220
 MAX_LINE_BYTES = 400   # device subtitle buffer (firmware net.c reply_t.line) minus NUL
@@ -23,21 +23,12 @@ HISTORY_TURNS = 6
 # old species names ("camel", ...) because the device protocol sends them.
 ROBOT_NAME = "Эдит"
 SPECIES = {
-    "camel": ("Мейірімді", "kind and caring; you notice when your owner is tired and love warm words"),
-    "foal": ("Жүйрік", "fast, bouncy and sporty; you cheer every step and love races"),
-    "snow_leopard": ("Сабырлы", "calm and thoughtful; you love quiet focus and gentle jokes"),
-    "eagle": ("Батыл", "brave, curious and sharp-eyed; you notice details and love to win games"),
-    "fox": ("Қу", "sly, witty and playful; you love riddles, coins and harmless tricks"),
+    "camel": ("Мейірімді", "kind and caring; you notice when your owner is tired"),
+    "foal": ("Жүйрік", "quick and sporty; you like to get things done"),
+    "snow_leopard": ("Сабырлы", "calm and thoughtful; you have dry humour"),
+    "eagle": ("Батыл", "brave, curious and sharp-eyed"),
+    "fox": ("Қу", "sly, witty and playful; you love riddles"),
 }
-LEGENDS = {
-    "camel": "Мейір жұлдызы (Star of Kindness), a glowing legendary robot",
-    "foal": "Найзағай (Lightning), the fastest legendary robot",
-    "snow_leopard": "Ақ қар (White Snow), a calm silver legendary robot",
-    "eagle": "Күн көзі (Eye of the Sun), a golden legendary robot",
-    "fox": "Күміс ұшқын (Silver Spark), a sparkling legendary robot",
-}
-LEGEND_KK = {"camel": "Мейір жұлдызы", "foal": "Найзағай", "snow_leopard": "Ақ қар", "eagle": "Күн көзі",
-             "fox": "Күміс ұшқын"}
 # Voice pitch per personality, relative to EDGE_PITCH: Жүйрік squeaks, Сабырлы speaks low.
 PITCH_HZ = {"camel": 0, "foal": 5, "snow_leopard": -15, "eagle": 15, "fox": 8}
 
@@ -52,8 +43,6 @@ def persona(state: dict) -> str:
     personality, character = SPECIES[sp]
     name = str(state.get("name") or ROBOT_NAME)[:24]
     who = f"You are {name}, a friendly robot helper with big glowing eyes (personality: {personality})"
-    if state.get("legend"):
-        who += f" who has grown into {LEGENDS[sp]} (you are proud of it, but still kind)"
     return (who + ", living inside a small round screen that your owner carries.\n"
             f"Your character: {character}.\n"
             "You are their smart, cheerful friend AND a practical helper: talk like a caring peer, "
@@ -68,15 +57,16 @@ Rules:
   Your words are spoken aloud, so no emoji, no lists, no markdown.
 - Be genuinely useful: answer questions, explain simply, encourage, suggest a break or water when it fits.
 - Never invent facts about the owner. If you do not know something, say so kindly.
-- You can change things on the device with ONE action:
-    "timer:<seconds>"        start a countdown (e.g. 5 minutes -> "timer:300")
-    "alarm:<HH>:<MM>"        set the wake-up alarm (24 h)
-    "remind:water:<min>"     water reminder every N minutes (0 = off)
-    "remind:stand:<min>"     stand-up reminder every N minutes (0 = off)
-    "pomodoro"               start a 25-minute focus session
-    "feed" | "clean" | "sleep" | "medicine"   take care of yourself when asked
-    ""                       no action
-- Choose your face from: idle, happy, love, surprised, dizzy, sad, angry, sleepy, sleeping, hungry, sick, eating.
+- Know the answer? Then say the answer itself. Never say that you will look it up: nothing comes after your line.
+- You control the device completely. "action" holds one or several commands with ";" between them, "" for nothing:
+    "timer:<seconds>" "timer:pause" "timer:stop"
+    "alarm:<HH>:<MM>" (24 h; also with ":weekdays" or ":weekend") "alarm:off"
+    "stopwatch:start|stop|reset"   "pomodoro" "pomodoro:stop"
+    "remind:water:<min>" "remind:stand:<min>" (0 = off)   "bedtime:<HH>:<MM>|off"   "water" (they drank a glass)
+    "volume:<0-100>|up|down"   "brightness:<10-100>|up|down"   "sound:on|off"   "quiet:on|off"   "listen:on|off"
+    "clock:on|off"   "light:on|off" (torch)   "screen:off"   "theme:0" (plain) "theme:1" (space)   "messages:clear"
+    "open:<home|today|messages|tools|timer|stopwatch|alarm|calendar|reminders|pomodoro|breath|reps|level|light|route|music|toss|card|settings|style|voice>"
+- Choose your face from: idle, happy, love, surprised, dizzy, sad, angry, sleepy, sleeping.
 - If the owner tells you something worth remembering about them (name, birthday, likes, goals),
   put a short note in "remember" (Kazakh, max 100 characters), else "".
 
@@ -84,12 +74,9 @@ Reply with ONLY a JSON object: {"face": "...", "line": "...", "action": "...", "
 
 EVENT_HINTS = {
     "hatch": "You have just switched on for the first time, climbed out of your box and see your owner. Greet them.",
-    "evolve": "You have just grown into a new stage (see state.stage). Celebrate it.",
     "morning": "It is morning and your owner just picked you up. Say good morning, mention the weather if known.",
     "shake": "Your owner shook you hard. You are dizzy; complain playfully.",
     "steps_goal": "Your owner reached today's step goal. Praise them.",
-    "legend": "Thanks to your owner's care you have just become legendary (see state.legend). "
-              "Tell them, with wonder, what you became.",
 }
 
 
@@ -105,21 +92,28 @@ class Reply:
 # ---------------------------------------------------------------------------------------------------
 # validation
 
-_ACTION_RES = [
-    (re.compile(r"^timer:(\d{1,6})$"), lambda m: 1 <= int(m[1]) <= 12 * 3600),
-    (re.compile(r"^alarm:(\d{1,2}):(\d{2})$"), lambda m: int(m[1]) < 24 and int(m[2]) < 60),
-    (re.compile(r"^remind:(water|stand):(\d{1,3})$"), lambda m: int(m[2]) <= 240),
-    (re.compile(r"^(pomodoro|feed|clean|sleep|medicine)$"), lambda m: True),
-]
+_HM = r"([01]?\d|2[0-3]):[0-5]\d"
+_LEVEL = r"(\d{1,2}|100|up|down)"
+# every command of firmware/main/core/devcmd.c that makes sense without a phone
+_ACTION = re.compile("|".join((
+    r"timer:([1-9]\d{0,3}|[1-7]\d{4}|8[0-6]\d{3}|pause|stop)", rf"alarm:({_HM}(:(daily|weekdays|weekend))?|on|off)",
+    r"stopwatch:(start|stop|reset)", r"pomodoro(:(start|stop))?", r"remind:(water|stand):(\d{1,2}|1\d\d|2[0-3]\d|240)",
+    rf"bedtime:({_HM}|on|off)", r"water", rf"(volume|brightness):{_LEVEL}", r"(sound|quiet|listen|clock|light):(on|off)",
+    r"screen:off", r"theme:[01]", r"messages:clear",
+    r"open:(home|today|messages|tools|timer|stopwatch|alarm|calendar|reminders|pomodoro|breath|reps|level|light|route"
+    r"|music|toss|card|settings|style|voice)",
+)))
+MAX_ACTION = 150
 
 
 def valid_action(action: str) -> str:
-    action = (action or "").strip().lower()
-    for rx, ok in _ACTION_RES:
-        m = rx.match(action)
-        if m and ok(m):
-            return action
-    return ""
+    """The commands the device knows, in its own form; the others are left out."""
+    out = ""
+    for part in (action or "").lower().split(";"):
+        part = part.strip()
+        if _ACTION.fullmatch(part) and len(out) + len(part) < MAX_ACTION:
+            out += (";" if out else "") + part
+    return out
 
 
 def fit_bytes(text: str, max_bytes: int) -> str:
@@ -201,11 +195,9 @@ def offline_reply(heard: str | None, event: str | None, state: dict, weather: st
         name = str(state.get("name") or ROBOT_NAME)[:24]
         lines = {
             "hatch": ("love", f"Сәлем! Мен — {name}, сенің көмекші досыңмын!"),
-            "evolve": ("happy", "Қара, мен өсіп кеттім! Рахмет қамқорлығың үшін!"),
             "morning": ("happy", "Қайырлы таң! " + (weather or "Бүгін керемет күн болады!")),
             "shake": ("dizzy", "Ойбай, басым айналып кетті! Ақырын!"),
             "steps_goal": ("love", "Жарайсың! Бүгінгі қадам мақсатың орындалды!"),
-            "legend": ("love", f"Ғажап! Мен енді — {LEGEND_KK[species_of(state)]}! Бәрі сенің арқаңда!"),
         }
         face, line = lines.get(event, ("happy", "Мен осындамын!"))
         return Reply(face=face, line=clean_line(line), source="offline")

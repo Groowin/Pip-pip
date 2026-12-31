@@ -122,9 +122,9 @@ object ToEdith {
 
     fun navEnd() = gb("t" to "nav")
 
-    /** asks: nobody asked, she speaks first. more: she listens for an answer. voice: say() and sound follow. */
-    fun answer(ok: Boolean, face: String, line: String, heard: String, action: String, max: Int = 400, asks: Boolean = false, more: Boolean = false, voice: Boolean = false) =
-        gb("t" to "ai", "ok" to ok, "face" to face, "line" to line.fit(max), "heard" to heard.fit(95), "action" to action.fit(63),
+    /** actionMax: bytes her firmware takes, 23 before 2.4.0, 159 since. asks: nobody asked, she speaks first. more: she listens for an answer. voice: say() and sound follow. */
+    fun answer(ok: Boolean, face: String, line: String, heard: String, action: String, max: Int = 400, asks: Boolean = false, more: Boolean = false, voice: Boolean = false, actionMax: Int = 23) =
+        gb("t" to "ai", "ok" to ok, "face" to face, "line" to line.fit(max), "heard" to heard.fit(95), "action" to action.takeIf { it.length <= actionMax }.orEmpty(),
             "asks" to asks.orNull(), "more" to more.orNull(), "voice" to voice.orNull())
 
     private fun Boolean.orNull() = if (this) true else null

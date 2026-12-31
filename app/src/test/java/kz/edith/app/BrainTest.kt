@@ -92,4 +92,22 @@ class BrainTest {
         val p = Mind.system("{}", emptyList(), "", "Алмас")
         assertTrue("Your owner's name is Алмас" in p && "look:" in p && "еске сал" in p)
     }
+
+    /** The free models in the order they are asked; one whose limit is used up is left alone. */
+    @Test fun groqTakesTheBestFreeModelAndGoesOnWhenItsLimitIsUsedUp() {
+        val all = arrayOf("llama-3.1-8b-instant", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "whisper-large-v3", "openai/gpt-oss-safeguard-20b", "openai/gpt-oss-120b", "groq/compound")
+        assertEquals(listOf("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"), Compat.pick(all.toList(), Compat.GROQ))
+        val asked = ArrayList<String>()
+        val b = Compat("gsk_1", "https://limit.test", Compat.GROQ, true) { url, _, body, _ ->
+            if (url.endsWith("/models")) models(*all) else {
+                val o = JSONObject(String(body!!)); asked += o.getString("model")
+                if ("gpt-oss" in asked.last()) { assertEquals("low", o.getString("reasoning_effort")); throw HttpError(429, "tokens per day (TPD)") }
+                assertEquals("none", o.getString("reasoning_effort"))
+                chat("{\"line\":\"Иә\"}")
+            }
+        }
+        repeat(2) { assertEquals("Иә", b.ask("s", emptyList(), null, "сұрақ", soon).line) }
+        assertEquals(listOf("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "qwen/qwen3.8-27b"), asked)
+        assertEquals("qwen/qwen3.8-27b", Compat.used)
+    }
 }

@@ -15,6 +15,9 @@ gen() { # name size ttf [extra args]
     --font "$ttf" -r "$TEXT_RANGE" \
     --font "$F/FA.woff" -r "$ICONS" \
     --lv-include lvgl.h -o "$OUT/$name.c" "$@"
+  # What the text fonts do not have may be an emoji (tools/make_emoji.py).
+  sed -i -e 's|^    \.dsc = &font_dsc  |    .fallback = \&font_emoji,\n&|' \
+         -e "s|^#if ${name^^}\$|&\n\n#include \"emoji.h\"|" "$OUT/$name.c"
 }
 # Small enough to fit, big enough to read on the wrist: nothing on the screen is under 22 px.
 gen font_edith_s 22 "$F/Nunito-700.ttf"

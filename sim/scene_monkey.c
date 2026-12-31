@@ -15,7 +15,6 @@
 #include "ui.h"
 #include "lvgl.h"
 #include "motion.h"
-#include "voice_cmd.h"
 
 void sim_frames(uint32_t ms, uint32_t frame_ms);
 void sim_press(int32_t x, int32_t y, bool down);
@@ -77,7 +76,7 @@ static void text(char *out, size_t n)
 static void phone(void)
 {
     static const char *const NAV[] = { "left", "right", "uturn_left", "roundabout_left", "finish", "offroute", "zzz" };
-    static const char *const ACT[] = { "", "timer:5", "pomodoro", "feed", "alarm:07:30", "bad:1" };
+    static const char *const ACT[] = { "", "timer:5", "pomodoro;open:pomodoro", "open:timer;volume:20", "alarm:07:30", "theme:1;bad:1" };
     static char l[2600], a[700], b[700];
     text(a, sizeof(a));
     text(b, sizeof(b));
@@ -127,7 +126,7 @@ static void swipe(void)
 int scene_monkey(uint32_t seed, uint32_t steps)
 {
     static const char *const FACE[] = { "happy", "sad", "love", "zzz", "" };
-    static const char *const ACT[] = { "", "timer:5", "alarm:07:30", "pomodoro", "feed", "sleep", "remind:water:60", "bad" };
+    static const char *const ACT[] = { "", "timer:5;open:timer", "alarm:07:30", "pomodoro", "screen:off", "open:messages", "remind:water:60", "theme:0" };
     static const char *const LINE = "Сәлем! Мен сенің көмекшіңмін, бүгін ауа райы жақсы, серуендеп қайт.";
     s_r = seed * 2654435761u + 1;
     signal(SIGALRM, on_stop);
@@ -165,14 +164,15 @@ int scene_monkey(uint32_t seed, uint32_t steps)
             sim_set_tilt((float)rnd(200) / 100 - 1, (float)rnd(200) / 100 - 1);
             break;
         }
-        case 15: {
-            char p[VCMD_PHRASE_MAX + 1];
-            if (vcmd_phrase_text((int)rnd((uint32_t)vcmd_phrase_count()), (int)rnd(2), p, sizeof(p)) > 0) {
-                NOTE("voice %s", p);
-                sim_voice_say(p);
+        case 15:
+            NOTE("name");
+            if (!rnd(4)) helper_open_learn();
+            run(rnd(300));
+            for (uint32_t k = 1 + rnd(5); k; k--) {
+                sim_say_name();
+                run(rnd(500));
             }
             break;
-        }
         case 16:
             NOTE("ai");
             sim_set_audio_busy(rnd(2));

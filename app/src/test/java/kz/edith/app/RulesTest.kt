@@ -92,4 +92,12 @@ class RulesTest {
         // she asked how the day was: that is no web search
         assertNull(Rules.answer(listOf("жақсы өтті"), now, "", Turned("", "Күнің қалай өтті?", 0)).action)
     }
+
+    @Test fun edithObeysWithoutAKey() {
+        edith("volume:up", "дыбысты көтер", "сделай громче звук"); edith("volume:30", "дыбысты отызға қой")
+        edith("brightness:down", "жарықты түсір"); edith("screen:off", "экранды өшір"); edith("light:on", "шамды жақ", "фонарикті қос"); edith("light:off", "шамды өшір")
+        edith("theme:1", "ғарыш стилін қос"); edith("open:calendar", "күнтізбені аш"); edith("open:settings", "баптауды көрсет"); edith("messages:clear", "хабарламаларды тазала")
+        edith("findphone", "телефонымды тап"); edith("water", "су іштім")
+        assertTrue(Rules.isQuestion("телескопты кім ойлап тапты")); assertFalse(Rules.isQuestion("алма нан сүт"))
+    }
 }

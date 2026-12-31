@@ -22,7 +22,7 @@ __pycache__/
 *.pyc
 bridge/data/
 dist/
-tests/test_voice
+tests/test_devcmd
 tests/test_stopwatch
 tests/test_cal
 tests/test_profile

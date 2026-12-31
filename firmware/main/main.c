@@ -6,7 +6,7 @@
 //   sensors (50 Hz)     IMU -> gestures + steps, PMU key + battery, BOOT button
 //   touch               the touch chip (its own task: a stuck bus cannot stop the screen)
 //   worker              saves to flash, hands recordings to the bridge
-//   audio               sound effects, voice replies, push-to-talk recording, offline "Edith" phrases
+//   audio               sound effects, voice replies, recording, the name «Эдит»
 //   net                 Wi-Fi, SNTP, requests to the AI bridge
 //   nimble_host         Bluetooth link to the phone (Gadgetbridge)
 #include <sys/time.h>
@@ -190,9 +190,8 @@ void app_main(void)
 
     /* Bluetooth first: its controller needs large pieces of internal RAM and does not start without them */
     if (ble_gb_init() != ESP_OK) ESP_LOGE(TAG, "Bluetooth unavailable");
-    esp_task_wdt_delete(NULL);   /* the voice model may take its time */
     if (audio_init() != ESP_OK) ESP_LOGW(TAG, "audio unavailable");
-    esp_task_wdt_add(NULL);
+    esp_task_wdt_reset();
     net_init();
     esp_task_wdt_reset();
 

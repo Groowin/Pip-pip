@@ -68,8 +68,12 @@ void      audio_rec_halt(void);
 float     audio_mic_level(void);
 /* Listens for the name while on (and idle), and with commands also for the offline phrases; it keeps listening
  * after a hit. */
-void      audio_wake_enable(bool on, bool commands, kws_level_t level);
-int       audio_voice_heard(void);   /* last phrase heard (voice_cmd id) once, else -1 */
+void      audio_wake_enable(bool on, kws_level_t level);
+void      audio_name_learn(bool on);  /* the next KWS_LESSONS times it is said are how the owner says it */
+int       audio_name_learned(void);
+bool      audio_name_own(void);
+void      audio_name_forget(void);
+float     audio_name_sure(void);
 bool      audio_name_heard(void);    /* the name was heard: once */
 
 /* ---- Wi-Fi, time sync and the AI bridge ---- */

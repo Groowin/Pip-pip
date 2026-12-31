@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// App state and logic shared by all screens: the pet, settings, helper timers, reminders and the
+// App state and logic shared by all screens: who Edith is, settings, helper timers, reminders and the
 // AI helper. Every app_* function runs in the LVGL task (on the device: with the display lock held).
 #pragma once
 
@@ -14,7 +14,6 @@
 #include "pet.h"
 #include "profile.h"
 #include "stopwatch.h"
-#include "voice_cmd.h"
 #include "wake_gate.h"
 
 #ifdef __cplusplus
@@ -54,9 +53,10 @@ typedef struct {
     uint32_t steps;
     uint16_t pomodoros;
     uint16_t water;           /* glasses logged today */
-    uint16_t games;
+    uint16_t unused;          /* games, up to 2.3 */
 } daily_t;
 
+enum { AFTER_DARK = 1, AFTER_RESTART, AFTER_POWER_OFF, AFTER_THEME };
 typedef enum { POMO_IDLE = 0, POMO_WORK, POMO_BREAK } pomo_phase_t;
 
 /* Everything the phone told us. RAM only: notification text is never saved or sent anywhere. */
@@ -121,14 +121,14 @@ typedef struct {
     bool       hands_free;          /* started by "Edith" or a tap: ends on its own */
     bool       more, more_voice;    /* she asked something: listen when she has finished (speaking) */
     uint32_t   more_ms;             /* ... at this time */
-    bool       wake_on, wake_cmds;  /* what hal_wake_enable() was last told */
+    bool       wake_on;             /* what hal_wake_enable() was last told */
     uint8_t    wake_level;
-    vlisten_t  voice;               /* "Edith" heard alone: waiting for a command */
+    bool       learning;            /* «Дауысымды үйрет» is open: the name is a lesson, not a call */
+    uint8_t    after_answer;        /* AFTER_...: to do when she has said her answer (0 = nothing) */
+    uint32_t   after_ms;
 
     bool       dirty;
     int64_t    last_save;
-    uint8_t    last_stage;
-    bool       last_legend;
 
     phone_t    phone;
     cal_store_t cal;                /* the phone's calendar (Gadgetbridge), kept on the device */
@@ -154,15 +154,6 @@ void app_motion(motion_event_t ev);
 void app_steps(uint32_t steps);
 void app_power_key(void);
 
-/* Actions (from buttons or the AI). They show the reaction themselves. */
-pet_result_t app_feed(pet_food_t food);
-pet_result_t app_clean(void);
-pet_result_t app_medicine(void);
-pet_result_t app_toggle_sleep(void);
-void         app_cuddle(void);
-void         app_poke(int32_t x, int32_t y);
-void         app_game_over(int score, bool won);
-
 /* Helper tools. */
 void app_timer_start(uint32_t seconds);
 void app_timer_pause(void);
@@ -175,6 +166,8 @@ void app_alarm_dismiss(void);
 
 /* AI helper. */
 bool app_ai_ready(void);             /* someone can answer: the Edith app on the phone, or the bridge */
+/* A tap on her face: talk to her, or the question is complete. */
+void app_face_tap(int32_t x, int32_t y);
 void app_listen_start(void);
 void app_listen_stop(void);          /* the question is complete: send it */
 /* Listening that stops by itself after a pause (the name, a tap on the microphone or two on the face). */
@@ -197,7 +190,7 @@ void app_phone_find_stop(void);          /* the owner found Edith */
 void app_power_off(void);
 void app_restart(void);
 
-/* JSON snapshot of the pet for the bridge (never contains notification text). */
+/* What the AI may know about the device, as JSON (never contains notification or calendar text). */
 size_t app_state_json(char *buf, size_t len);
 
 /* Local time helpers. */

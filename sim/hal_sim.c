@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // hal.h for the PC simulator: a controllable clock, an in-memory store and scripted AI replies.
 #include "hal_sim.h"
-#include "voice_cmd.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -78,7 +77,6 @@ bool sim_take_alarm_heard(void)
     return h;
 }
 static bool s_audio_busy, s_wake_on;
-static int s_voice_id = -1;
 static float s_mic = 0.5f;
 bool hal_audio_busy(void) { return s_audio_busy; }
 void sim_set_audio_busy(bool on) { s_audio_busy = on; }
@@ -99,20 +97,24 @@ vad_state_t hal_rec_speech(void)
     return s_vad.state;
 }
 bool sim_rec_pre(void) { return s_rec_pre; }
-static bool s_wake_cmds, s_name;
+static bool s_name, s_learn, s_own;
+static int s_learned;
 void sim_set_mic_level(float level)
 {
     hal_rec_speech();
     s_mic = level;
 }
-void hal_wake_enable(bool on, bool commands, kws_level_t level)
+void hal_wake_enable(bool on, kws_level_t level)
 {
     (void)level;
     s_wake_on = on;
-    s_wake_cmds = commands;
 }
 bool sim_say_name(void)
 {
+    if (s_wake_on && s_learn && s_learned < KWS_LESSONS) {
+        s_own |= ++s_learned == KWS_LESSONS;
+        return true;
+    }
     s_name = s_wake_on;
     return s_name;
 }
@@ -123,26 +125,15 @@ bool hal_name_heard(void)
     return h;
 }
 bool sim_wake_enabled(void) { return s_wake_on; }
-bool sim_voice_say(const char *text)
+void hal_name_learn(bool on)
 {
-    char buf[VCMD_PHRASE_MAX + 1];
-    for (int i = 0; i < vcmd_phrase_count(); i++) {
-        for (int pre = 0; pre < 2; pre++) {
-            if (vcmd_phrase_text(i, pre, buf, sizeof(buf)) > 0 && strcmp(buf, text) == 0) {
-                if (!s_wake_on || !s_wake_cmds) return false;
-                s_voice_id = vcmd_id(i, pre);
-                return true;
-            }
-        }
-    }
-    return false;
+    s_learn = on;
+    if (on) s_learned = 0;
 }
-int hal_voice_heard(void)
-{
-    int id = s_voice_id;
-    s_voice_id = -1;
-    return id;
-}
+int hal_name_learned(void) { return s_learned; }
+bool hal_name_own(void) { return s_own; }
+void hal_name_forget(void) { s_own = false; }
+float hal_name_sure(void) { return 0.4f; }
 
 void hal_set_brightness(int percent) { s_brightness = percent; }
 int hal_battery_percent(void) { return s_battery; }

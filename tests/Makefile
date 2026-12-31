@@ -9,7 +9,7 @@ test_pet: test_pet.c $(CORE)/pet.c $(CORE)/pet.h
 test_motion: test_motion.c $(CORE)/motion.c $(CORE)/motion.h
 	$(CC) $(CFLAGS) -o $@ test_motion.c $(CORE)/motion.c -lm
 
-run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws
+run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_devcmd test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws
 	./test_pet
 	./test_motion
 	./test_sfx
@@ -17,7 +17,7 @@ run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_v
 	./test_eyes
 	./test_gb
 	./test_wake
-	./test_voice
+	./test_devcmd
 	./test_stopwatch
 	./test_cal
 	./test_profile
@@ -28,7 +28,7 @@ run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_v
 	./test_kws
 
 clean:
-	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_voice test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws
+	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_devcmd test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws
 
 .PHONY: all run clean
 
@@ -51,8 +51,8 @@ app_lines: app_lines.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/rules.c $(C
 test_wake: test_wake.c $(CORE)/wake_gate.c $(CORE)/wake_gate.h
 	$(CC) $(CFLAGS) -o $@ test_wake.c $(CORE)/wake_gate.c
 
-test_voice: test_voice.c $(CORE)/voice_cmd.c $(CORE)/voice_cmd.h
-	$(CC) $(CFLAGS) -o $@ test_voice.c $(CORE)/voice_cmd.c
+test_devcmd: test_devcmd.c $(CORE)/devcmd.c $(CORE)/devcmd.h
+	$(CC) $(CFLAGS) -o $@ test_devcmd.c $(CORE)/devcmd.c
 
 test_stopwatch: test_stopwatch.c $(CORE)/stopwatch.c $(CORE)/stopwatch.h
 	$(CC) $(CFLAGS) -o $@ test_stopwatch.c $(CORE)/stopwatch.c

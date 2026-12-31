@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The tools: timer, pomodoro, alarm, reminders, breathing, magic ball, settings.
+// The tools: timer, pomodoro, alarm, reminders, breathing, learning a voice, settings.
 #include <stdio.h>
 #include <string.h>
 
@@ -12,8 +12,8 @@
 
 /* Widgets of the sub screen that is open right now (cleared when it is deleted). */
 static struct {
-    int kind;                      /* 0 none, 1 timer, 2 pomodoro, 3 breath */
-    lv_obj_t *scr, *ring, *big, *sub, *presets, *controls, *pause_lbl, *face, *btn;
+    int kind;                      /* 0 none, 1 timer, 2 pomodoro, 3 breath, 9 learning the voice */
+    lv_obj_t *scr, *ring, *big, *sub, *presets, *controls, *pause_lbl, *face, *btn, *dots[KWS_LESSONS];
     lv_timer_t *anim;
     int step;
     uint32_t phase_ms;
@@ -21,12 +21,21 @@ static struct {
     int pick;                      /* timer: minutes chosen on the rim, 0 = not touched */
 } T;
 
+static void leave_tool(void)
+{
+    if (T.anim) lv_timer_delete(T.anim);
+    if (T.kind == 9) {
+        hal_name_learn(false);
+        app()->learning = false;
+    }
+    memset(&T, 0, sizeof(T));
+}
+
 static void sub_deleted_cb(lv_event_t *e)
 {
     /* a closed screen is deleted after it has slid away: by then T may belong to the next tool already */
     if (lv_event_get_target(e) != T.scr) return;
-    if (T.anim) lv_timer_delete(T.anim);
-    memset(&T, 0, sizeof(T));
+    leave_tool();
 }
 
 static void fmt_mmss(char *buf, size_t n, int s);
@@ -34,12 +43,35 @@ static void fmt_mmss(char *buf, size_t n, int s);
 static lv_obj_t *open_tool(const char *title, lv_color_t col, int kind)
 {
     lv_obj_t *scr = ui_sub_screen(title, col);
-    if (T.anim) lv_timer_delete(T.anim);   /* the previous tool's screen may still be alive */
-    memset(&T, 0, sizeof(T));
+    leave_tool();                          /* the previous tool's screen may still be alive */
     T.kind = kind;
     T.scr = scr;
     lv_obj_add_event_cb(scr, sub_deleted_cb, LV_EVENT_DELETE, NULL);
     return scr;
+}
+
+/* Edith on a tool's screen. In front of the stars she needs something dark behind her: a lid is painted in it. */
+static lv_obj_t *tool_face(lv_obj_t *scr, int32_t size, int32_t y)
+{
+    if (ui_space()) {
+        size = size * 8 / 10;
+        lv_obj_t *deep = lv_obj_create(scr);
+        lv_obj_remove_style_all(deep);
+        lv_obj_set_size(deep, size + 48, size + 48);
+        lv_obj_set_style_radius(deep, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(deep, lv_color_hex(UI_CORE), 0);
+        lv_obj_set_style_bg_opa(deep, LV_OPA_COVER, 0);
+        ui_edge(deep);
+        lv_obj_remove_flag(deep, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(deep, LV_ALIGN_CENTER, 0, y - 6);
+        y -= 6;
+    }
+    lv_obj_t *f = face_create(scr, size);
+    if (ui_space()) face_set_bg(f, lv_color_hex(UI_CORE));
+    lv_obj_align(f, LV_ALIGN_CENTER, 0, y);
+    const face_look_t look = { .species = app()->pet.species };
+    face_set_look(f, &look);
+    return f;
 }
 
 /* The time that is left: large while it fits, and a full ring that runs out. */
@@ -445,8 +477,6 @@ static void breath_tick(lv_timer_t *t)
             lv_label_set_text(T.big, line_pick(L_BREATH_DONE, hal_rand()));
             lv_label_set_text(T.sub, "");
             lv_obj_remove_flag(T.btn, LV_OBJ_FLAG_HIDDEN);
-            app()->pet.xp += 2;
-            app_mark_dirty();
             ui_sfx(SFX_HAPPY);
             return;
         }
@@ -480,14 +510,7 @@ void helper_open_breath(void)
     lv_obj_t *scr = open_tool("Тыныс алу", COL_ENERGY, 3);
     ui_glow(scr, COL_ENERGY, 45, true);
     T.ring = ui_ring(scr, COL_ENERGY);
-    T.face = face_create(scr, 230);
-    lv_obj_align(T.face, LV_ALIGN_CENTER, 0, -26);
-    face_look_t look;
-    face_look_from_pet(&look, &app()->pet, hal_clock());
-    if (look.stage == PET_STAGE_EGG) look.stage = PET_STAGE_BABY;
-    look.rest = PET_FACE_IDLE;
-    look.poop = 0;
-    face_set_look(T.face, &look);
+    T.face = tool_face(scr, 230, -26);
     T.big = ui_label(scr, &font_edith_m, COL_TEXT, "Менімен бірге дем ал");
     lv_obj_align(T.big, LV_ALIGN_BOTTOM_MID, 0, -118);
     T.sub = ui_label(scr, &font_edith_s, COL_MUTED, "4 рет, 1 минут");
@@ -496,49 +519,92 @@ void helper_open_breath(void)
     lv_obj_align(T.btn, LV_ALIGN_BOTTOM_MID, 0, -30);
 }
 
-/* ===================================== MAGIC BALL ================================================= */
-static void magic_reveal(lv_timer_t *t)
+/* ===================================== LEARNING THE VOICE ========================================= */
+/* Two uses: try whether she hears «Эдит», and say it a few times so that she knows this very voice. */
+static void learn_text(void)
+{
+    const bool own = hal_name_own();
+    ui_set_text(T.big, T.step ? "«Эдит» деп айт" : "«Эдит» деп көр");
+    ui_set_text(T.sub, T.step ? "Кәдімгі дауысыңмен,\nарасында сәл кідір" : own ? "Дауысыңды білемін" : "Дауысыңды әлі білмеймін");
+    ui_set_text(T.pause_lbl, own ? "Қайта үйрету" : "Үйрету");
+    lv_obj_set_flag(T.btn, LV_OBJ_FLAG_HIDDEN, T.step);
+    lv_obj_set_flag(T.controls, LV_OBJ_FLAG_HIDDEN, !T.step);
+}
+
+static void learn_tick(lv_timer_t *t)
 {
     (void)t;
-    T.anim = NULL;
-    if (T.kind != 6) return;
-    lv_label_set_text(T.big, line_pick(L_MAGIC, hal_rand()));
-    face_react(T.face, (hal_rand() & 1) ? PET_FACE_HAPPY : PET_FACE_SURPRISED, 2500);
-    face_burst(T.face, FX_SPARKLE, 8);
-    ui_sfx(SFX_LOVE);
-    lv_obj_remove_state(T.btn, LV_STATE_DISABLED);
+    if (T.kind != 9) return;
+    T.phase_ms += 100;
+    if (T.phase_ms < 3 * 60 * 1000) ui_activity();
+    if (T.step) {
+        const int n = hal_name_learned();
+        if (n == T.cycles) return;
+        T.cycles = n;
+        for (int i = 0; i < KWS_LESSONS; i++) lv_obj_set_style_bg_color(T.dots[i], i < n ? COL_GOOD : COL_PANEL2, 0);
+        face_react(T.face, PET_FACE_HAPPY, 900);
+        ui_sfx(SFX_POKE);
+        if (n < KWS_LESSONS) return;
+        T.step = 0;
+        hal_name_learn(false);
+        learn_text();
+        ui_set_text(T.sub, "Есте қалды! Енді айтып көр");
+        face_react(T.face, PET_FACE_LOVE, 2500);
+        ui_sfx(SFX_HAPPY);
+    } else if (hal_name_heard()) {
+        ui_set_text(T.sub, "Естідім!");
+        T.pick = 20;
+        face_react(T.face, PET_FACE_HAPPY, 2000);
+        face_burst(T.face, FX_HEART, 4);
+        ui_sfx(SFX_WAKE);
+    } else if (T.pick > 0 && --T.pick == 0) {
+        learn_text();
+    }
 }
 
-static void magic_ask_cb(lv_event_t *e)
+static void learn_start_cb(lv_event_t *e)
 {
     (void)e;
-    lv_label_set_text(T.big, "Хм-м-м...");
-    face_react(T.face, PET_FACE_DIZZY, 1400);
-    face_wobble(T.face, 1200);
-    ui_sfx(SFX_DIZZY);
-    lv_obj_add_state(T.btn, LV_STATE_DISABLED);
-    T.anim = lv_timer_create(magic_reveal, 1400, NULL);
-    lv_timer_set_repeat_count(T.anim, 1);
+    T.step = 1;
+    T.cycles = 0;
+    T.phase_ms = 0;
+    for (int i = 0; i < KWS_LESSONS; i++) lv_obj_set_style_bg_color(T.dots[i], COL_PANEL2, 0);
+    hal_name_learn(true);
+    learn_text();
 }
 
-void helper_open_magic(void)
+void helper_open_learn(void)
 {
-    lv_obj_t *scr = open_tool("Сиқыр", COL_AI, 6);
-    T.face = face_create(scr, 210);
-    lv_obj_align(T.face, LV_ALIGN_CENTER, 0, -40);
-    face_look_t look;
-    face_look_from_pet(&look, &app()->pet, hal_clock());
-    look.stage = PET_STAGE_ADULT;
-    look.rest = PET_FACE_IDLE;
-    look.poop = 0;
-    face_set_look(T.face, &look);
-    T.big = ui_label(scr, &font_edith_m, COL_TEXT, "Сұрағыңды ойла да, бас!");
-    lv_obj_set_width(T.big, 320);
-    lv_label_set_long_mode(T.big, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_align(T.big, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(T.big, LV_ALIGN_BOTTOM_MID, 0, -96);
-    T.btn = ui_pill_btn(scr, 176, 56, COL_AI, ICON_QUESTION "  Сұрау", magic_ask_cb, NULL);
-    lv_obj_align(T.btn, LV_ALIGN_BOTTOM_MID, 0, -30);
+    lv_obj_t *scr = open_tool("Дауысым", COL_AI, 9);
+    ui_glow(scr, COL_AI, 40, true);
+    T.ring = ui_ring(scr, COL_AI);
+    ui_ring_wave(T.ring, hal_mic_level);         /* the marks move with the voice: the microphone works */
+    T.face = tool_face(scr, 190, -46);
+    T.big = ui_label(scr, &font_edith_l, COL_TEXT, "");
+    lv_obj_align(T.big, LV_ALIGN_CENTER, 0, 62);
+    T.sub = ui_label(scr, &font_edith_s, COL_MUTED, "");
+    lv_obj_set_style_text_align(T.sub, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(T.sub, LV_ALIGN_TOP_MID, 0, 318);
+    T.controls = lv_obj_create(scr);
+    lv_obj_remove_style_all(T.controls);
+    lv_obj_set_size(T.controls, KWS_LESSONS * 34, 22);
+    lv_obj_align(T.controls, LV_ALIGN_BOTTOM_MID, 0, -58);
+    lv_obj_remove_flag(T.controls, LV_OBJ_FLAG_CLICKABLE);
+    for (int i = 0; i < KWS_LESSONS; i++) {
+        T.dots[i] = lv_obj_create(T.controls);
+        lv_obj_remove_style_all(T.dots[i]);
+        lv_obj_set_size(T.dots[i], 20, 20);
+        lv_obj_set_pos(T.dots[i], 7 + i * 34, 1);
+        lv_obj_set_style_radius(T.dots[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(T.dots[i], LV_OPA_COVER, 0);
+        lv_obj_remove_flag(T.dots[i], LV_OBJ_FLAG_CLICKABLE);
+    }
+    T.btn = ui_pill_btn(scr, 212, 58, COL_AI, "", learn_start_cb, NULL);
+    lv_obj_align(T.btn, LV_ALIGN_BOTTOM_MID, 0, -36);
+    T.pause_lbl = lv_obj_get_child(T.btn, 0);
+    app()->learning = true;
+    learn_text();
+    T.anim = lv_timer_create(learn_tick, 100, NULL);
 }
 
 /* ===================================== SETTINGS =================================================== */
@@ -585,34 +651,6 @@ static void set_dd_cb(lv_event_t *e)
     else if (what == 2) app()->set.name_level = (uint8_t)sel;
     else app()->set.utc_offset_min = TZ[sel];
     app_settings_changed();
-}
-
-static void reset_confirm_cb(lv_event_t *e)
-{
-    lv_obj_t *mb = lv_event_get_user_data(e);
-    pet_init(&app()->pet, hal_clock(), hal_rand());
-    app()->last_stage = PET_STAGE_EGG;
-    app()->last_legend = false;
-    app_save_now();
-    lv_msgbox_close(mb);
-    ui_close_sub_screen();
-    ui_go_home();
-    ui_say("Жаңа қорап келді!", 0);
-    ui_refresh();
-}
-
-static void reset_cb(lv_event_t *e)
-{
-    (void)e;
-    lv_obj_t *mb = lv_msgbox_create(NULL);
-    lv_obj_set_width(mb, 320);
-    lv_obj_set_style_bg_color(mb, COL_PANEL, 0);
-    lv_obj_set_style_text_font(mb, &font_edith_s, 0);
-    lv_msgbox_add_title(mb, "Жаңадан бастау?");
-    lv_msgbox_add_text(mb, "Эдит ұмытады, орнына жаңа қорап келеді.");
-    lv_obj_t *ok = lv_msgbox_add_footer_button(mb, "Иә");
-    lv_obj_add_event_cb(ok, reset_confirm_cb, LV_EVENT_CLICKED, mb);
-    lv_msgbox_add_close_button(mb);
 }
 
 static lv_obj_t *slider_row(lv_obj_t *col, const char *icon, lv_color_t c, const char *title, int min, int val, intptr_t what)
@@ -744,6 +782,12 @@ static void style_row_cb(lv_event_t *e)
     helper_open_style();
 }
 
+static void learn_row_cb(lv_event_t *e)
+{
+    (void)e;
+    helper_open_learn();
+}
+
 static void tips_row_cb(lv_event_t *e)
 {
     (void)e;
@@ -782,6 +826,7 @@ void helper_open_settings(void)
     row_switch(r, s->wake_word, set_switch_cb, (void *)3);
     r = setting_row(col, ICON_BELL, COL_AI, "Сезімталдық");
     row_dropdown(r, "Төмен\nОрташа\nЖоғары", s->name_level, set_dd_cb, 2);
+    ui_list_row(col, ICON_VOLUME, COL_AI, "Дауысым", hal_name_own() ? ICON_OK : ICON_RIGHT, learn_row_cb, NULL);
     r = setting_row(col, ICON_BRAIN, COL_AI, "AI көмекші");
     row_switch(r, s->ai_on, set_switch_cb, (void *)2);
     r = setting_row(col, ICON_HOME, COL_FOOD, "Белдеу");
@@ -799,7 +844,6 @@ void helper_open_settings(void)
     ui_list_section(col, "Құрылғы");
     action_row(col, ICON_REFRESH, COL_ENERGY, "Қайта қосу", restart_row_cb);
     action_row(col, ICON_POWER, COL_BAD, "Сөндіру", power_row_cb);
-    action_row(col, ICON_TRASH, COL_BAD, "Жаңадан бастау", reset_cb);
 
     const char *net = "Wi-Fi жоқ";
     switch (hal_net_state()) {

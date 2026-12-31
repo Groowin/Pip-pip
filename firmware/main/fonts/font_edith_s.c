@@ -16,6 +16,8 @@
 
 #if FONT_EDITH_S
 
+#include "emoji.h"
+
 /*-----------------
  *    BITMAPS
  *----------------*/
@@ -7987,6 +7989,7 @@ lv_font_t font_edith_s = {
     .underline_position = -2,
     .underline_thickness = 1,
 #endif
+    .fallback = &font_emoji,
     .dsc = &font_dsc           /*The custom font data. Will be accessed by `get_glyph_bitmap/dsc` */
 };
 

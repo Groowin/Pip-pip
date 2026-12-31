@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import kz.edith.app.ai.Brain
+import kz.edith.app.ai.Compat
 import kz.edith.app.ai.Gemini
 import kz.edith.app.link.ToEdith
 import kz.edith.app.link.VoiceClip
@@ -141,9 +142,9 @@ class MainActivity : ComponentActivity() {
         if (!Listener.allowed(this@MainActivity)) add(Step("Хабарламаны көрсету", "Хабарлама, карта бағыты және музыка Эдит экранына шығады. Тізімнен «Эдит» дегенді қос.",
             "Рұқсат беру", if (Build.VERSION.SDK_INT >= 33) "«Шектеулі параметр» деп шықса: төмендегі бетті аш, оң жақ жоғарғы ⋮ белгісінен «Шектеулі параметрлерге рұқсат беру» дегенді бас, сосын қайта кел." else null,
             if (Build.VERSION.SDK_INT >= 33) "Қосымша беті" else null, { appPage(null) }) { actions.allowListening() })
+        if (!Settings.canDrawOverlays(this@MainActivity)) add(Step("Өзі ашсын", "Музыка мен маршрут телефонға тимей-ақ басталады: «Эдит, музыка қос», «Эдит, үйге апар». Тізімнен «Эдит» дегенді қос.", "Рұқсат беру") { actions.allowOverlay() })
         if (!has(Manifest.permission.RECORD_AUDIO) && Speech.available(this@MainActivity)) add(Step("Дауысты тану", "Кілтсіз де сұрай аласың: маршрут, қоңырау, таймер, музыка, еске салу. Дауысты Google таниды.", "Рұқсат беру") { actions.allowSpeech() })
         if (!edith.store.hasKey) add(Step("ЖИ кілтін қою", "Кез келген сұраққа толық жауап алу үшін. Кілт тегін, міндетті емес.", "Кілт қою") { tab.value = Tab.SETTINGS })
-        if (!Settings.canDrawOverlays(this@MainActivity)) add(Step("Картаны өзі ашсын", "«Эдит, үйге апар» дегенде карта бірден ашылады. Рұқсатсыз хабарламаны өзің басасың.", "Рұқсат беру") { actions.allowOverlay() })
         if (!has(Manifest.permission.READ_CALL_LOG)) add(Step("Қоңырауды көрсету", "Кім соғып жатқаны Эдитте шығады, сол жерден жауап бересің.", "Рұқсат беру") { actions.allowCalls() })
         if (!has(Manifest.permission.READ_CALENDAR)) add(Step("Күнтізбені қосу", "Алдағы кездесулер Эдитке өзі келеді.", "Рұқсат беру") { actions.allowCalendar() })
         if (getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == false)
@@ -174,7 +175,7 @@ class MainActivity : ComponentActivity() {
             keyState.value = "Тексеріп жатырмын"
             edith.io.execute {
                 val all = edith.store.aiKeys
-                val said = if (all.isEmpty()) Gemini.BAD_KEY else all.joinToString("\n") { k -> "${Brain.name(k)}: " + (Brain.of(k).check() ?: "жұмыс істейді.") }
+                val said = if (all.isEmpty()) Gemini.BAD_KEY else all.joinToString("\n") { k -> "${Brain.name(k)}: " + (Brain.of(k).check() ?: ("жұмыс істейді." + if (k.startsWith("gsk_")) " Модель: ${Compat.used.substringAfter('/')}." else "")) }
                 runOnUiThread { keyState.value = said }
             }
         }

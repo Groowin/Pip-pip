@@ -5,7 +5,7 @@
 
 #define KWS_IN_Q 7281.5556f
 #define KWS_OUT_B (0.348858f)
-static const float KWS_LIMIT[3] = {1.6f,0.7f,0.0f};
+static const float KWS_LIMIT[3] = {1.6f,0.4f,0.0f};
 static const uint8_t KWS_DIL[4] = {1, 1, 2, 2};
 static const float KWS_ACT_Q[4] = {2942.88f,2906.51f,1981.15f,1657.67f};
 static const int8_t KWS_C0_W[64][5][40] = {{{-7,-7,-4,2,-6,-13,-3,-6,-6,-10,10,11,15,13,6,14,2,10,15,16,34,17,14,5,4,9,11,4,-1,0,-2,16,10,7,15,20,21,24,9,-15},

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The four swipe pages: Edith (needs) | home | today | notifications (ui_phone.c), plus the care and
-// games lists they open. One thing per screen: home is the time, Edith and the one line that matters.
+// The swipe pages: today | home | notifications (ui_phone.c). One thing per screen: home is the time, Edith and
+// the one line that matters.
 #include <stdio.h>
 #include <string.h>
 
@@ -28,7 +28,7 @@ static void set_hidden(lv_obj_t *o, bool hide)
 /* ===================================== HOME ======================================================= */
 #define FACE_Y 46
 static struct {
-    lv_obj_t *root, *clock, *date, *battery, *face, *mic, *ring, *moon;
+    lv_obj_t *root, *clock, *date, *battery, *face, *mic, *ring;
     lv_obj_t *orb, *deep;      /* the glass world her eyes are in, and its dark inside; only in the detailed style */
     uint32_t orb_color;
     lv_obj_t *now, *now_icon, *now_text;
@@ -42,26 +42,35 @@ static void face_event_cb(lv_event_t *e)
     lv_point_t p = { 0, 0 };
     lv_indev_t *in = lv_indev_active();
     if (in) lv_indev_get_point(in, &p);
-    if (c == LV_EVENT_SHORT_CLICKED) app_poke(p.x, p.y);
-    else if (c == LV_EVENT_DOUBLE_CLICKED) app_listen_hands_free();
-    else if (c == LV_EVENT_LONG_PRESSED || c == LV_EVENT_LONG_PRESSED_REPEAT) app_cuddle();
+    if (c == LV_EVENT_SHORT_CLICKED) app_face_tap(p.x, p.y);
     else if (c == LV_EVENT_PRESSING) face_look_at(H.face, p.x, p.y);
 }
 
-/* A tap: talk, and it ends by itself. Held: it listens as long as the finger stays. */
-#define TAP_MS 600
+/* A tap: talk, and it ends by itself. Held: it listens as long as the finger stays. A finger that moves on pulls
+ * the next page in instead, so nothing starts at the first touch. */
+#define HOLD_MS 220
 static void mic_event_cb(lv_event_t *e)
 {
     static uint32_t since;
-    static bool ends;   /* this touch was the one that ended the listening */
-    if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
-        ends = app()->listening;
+    static bool held;
+    const lv_event_code_t c = lv_event_get_code(e);
+    if (c == LV_EVENT_PRESSED) {
         since = lv_tick_get();
-        if (ends) app_listen_stop();
-        else app_listen_start();
-    } else if (!ends) {
-        if (lv_tick_elaps(since) < TAP_MS) app_listen_let_go();
-        else app_listen_stop();
+        held = false;
+    } else if (c == LV_EVENT_PRESSING) {
+        if (held || app()->listening || lv_tick_elaps(since) < HOLD_MS) return;
+        app_listen_start();
+        held = app()->listening;
+    } else if (held) {
+        app_listen_stop();
+        held = false;
+    } else if (c == LV_EVENT_RELEASED) {
+        if (app()->listening) {
+            app_listen_stop();
+        } else {
+            app_listen_start();
+            app_listen_let_go();
+        }
     }
 }
 
@@ -76,18 +85,16 @@ static void now_cb(lv_event_t *e)
     case NOW_STOPWATCH: helper_open_stopwatch(); break;
     case NOW_EVENT: helper_open_calendar(); break;
     case NOW_BATTERY: ui_open_quick(); break;
-    case NOW_NEED: ui_go_page(PAGE_PET, true); break;
     case NOW_UNREAD: ui_go_page(PAGE_PHONE, true); break;
     case NOW_WEATHER:
     case NOW_STEPS: ui_go_page(PAGE_TODAY, true); break;
     }
 }
 
-void page_home_create(lv_obj_t *tile)
+void page_home_create(lv_obj_t *page)
 {
     memset(&H, 0, sizeof(H));
-    H.root = ui_page_root(tile);
-    lv_obj_set_style_bg_color(H.root, lv_color_hex(0x060A1A), 0);   /* seen at night only */
+    H.root = ui_page_root(page);
 
     H.ring = ui_ring(H.root, COL_ACCENT);
     H.date = ui_label(H.root, &font_edith_s, COL_MUTED, "");
@@ -97,9 +104,6 @@ void page_home_create(lv_obj_t *tile)
     H.battery = ui_label(H.root, &font_edith_s, COL_MUTED, "");
     lv_obj_set_style_text_align(H.battery, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(H.battery, LV_ALIGN_LEFT_MID, 38, 0);
-    H.moon = ui_label(H.root, &font_edith_l, lv_color_hex(0xFFF2B3), ICON_MOON);
-    lv_obj_align(H.moon, LV_ALIGN_LEFT_MID, 44, -42);
-    lv_obj_add_flag(H.moon, LV_OBJ_FLAG_HIDDEN);
 
     if (ui_space()) {
         H.deep = lv_obj_create(H.root);
@@ -120,9 +124,6 @@ void page_home_create(lv_obj_t *tile)
     }
     lv_obj_align(H.face, LV_ALIGN_CENTER, 0, FACE_Y);
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_SHORT_CLICKED, NULL);
-    lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_DOUBLE_CLICKED, NULL);
-    lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_LONG_PRESSED, NULL);
-    lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_LONG_PRESSED_REPEAT, NULL);
     lv_obj_add_event_cb(H.face, face_event_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_remove_flag(H.face, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(H.face, ui_vgesture_cb, LV_EVENT_GESTURE, NULL);   /* a quick flick still opens the panels */
@@ -152,10 +153,9 @@ void page_home_create(lv_obj_t *tile)
     H.mic = ui_round_btn(H.root, 60, COL_AI, ICON_MIC, NULL, NULL, NULL);
     lv_obj_align(H.mic, LV_ALIGN_RIGHT_MID, -32, 0);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(H.mic, mic_event_cb, LV_EVENT_PRESS_LOST, NULL);
-    lv_obj_remove_flag(H.mic, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    lv_obj_remove_flag(H.mic, LV_OBJ_FLAG_SCROLL_CHAIN);
 }
 
 static void ring_state(void)
@@ -181,6 +181,7 @@ void page_home_set_thinking(bool on)
 {
     if (!H.ring || on == H.thinking) return;
     H.thinking = on;
+    set_hidden(H.now, H.now_hidden || H.thinking);   /* the book needs the room */
     ring_state();
 }
 
@@ -188,28 +189,13 @@ void page_home_bubble(int32_t height)
 {
     if (!H.root) return;
     H.now_hidden = height > 0;
-    set_hidden(H.now, H.now_hidden || pet_is_egg(&app()->pet));
+    set_hidden(H.now, H.now_hidden || H.thinking);
     /* one line fits under the eyes; for more, they move up, over the clock at most */
     const int32_t up = LV_CLAMP(0, height - 54, 90);
     lv_obj_align(H.face, LV_ALIGN_CENTER, 0, FACE_Y - up);
     if (H.deep) lv_obj_align(H.deep, LV_ALIGN_CENTER, 0, FACE_Y - up);
     if (H.orb) lv_obj_align(H.orb, LV_ALIGN_CENTER, 0, FACE_Y - up);
     set_hidden(H.clock, up > (H.deep ? 8 : 40));
-}
-
-/* What Edith asks for, in words. */
-static const char *need_text(void)
-{
-    const pet_t *p = &app()->pet;
-    if (p->asleep || pet_is_egg(p)) return NULL;
-    const uint32_t n = pet_needs(p);
-    if (n & PET_NEED_MEDICINE) return "Жаңарту керек";
-    if (n & PET_NEED_FOOD) return "Қуат керек";
-    if (n & PET_NEED_CLEAN) return "Тазалау керек";
-    if (n & PET_NEED_SLEEP) return "Ұйқысы келді";
-    if (n & PET_NEED_FUN) return "Ойнағысы келеді";
-    if (n & PET_NEED_LOVE) return "Сені сағынды";
-    return NULL;
 }
 
 static void now_refresh(void)
@@ -220,7 +206,7 @@ static void now_refresh(void)
     } LOOK[] = {
         [NOW_STEPS] = { ICON_WALK, 0x5EB0FF },      [NOW_WEATHER] = { ICON_CLOUD, 0x5EB0FF },
         [NOW_EVENT] = { ICON_CALENDAR, 0x3DDCB4 },  [NOW_UNREAD] = { ICON_BELL, 0xA597FF },
-        [NOW_NEED] = { ICON_HEART, 0xFF7286 },      [NOW_BATTERY] = { ICON_BATTERY_1, 0xFF5563 },
+        [NOW_BATTERY] = { ICON_BATTERY_1, 0xFF5563 },
         [NOW_FOCUS] = { ICON_BRAIN, 0xFF7286 },     [NOW_TIMER] = { ICON_HOURGLASS, 0xFFA447 },
         [NOW_STOPWATCH] = { ICON_STOPWATCH, 0x5EB0FF },
         [NOW_NAV] = { ICON_ROUTE, 0x5EB0FF },
@@ -236,7 +222,6 @@ static void now_refresh(void)
         .battery = hal_battery_percent(),
         .charging = hal_charging(),
         .event_in_min = -1,
-        .need = need_text(),
         .unread = notif_unread(ph->notifs),
         .weather_ok = ph->weather_ok && now - ph->weather_at < 6 * 3600,
         .temp_c = (int)ph->temp_c,
@@ -319,15 +304,8 @@ void page_home_tick(void)
 void page_home_refresh(void)
 {
     if (!H.root) return;
-    const pet_t *p = &app()->pet;
-    const bool night = p->asleep && p->lights_off;
-    lv_obj_set_style_bg_opa(H.root, night && !H.deep ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    set_hidden(H.moon, !night);
-    set_hidden(H.now, H.now_hidden || pet_is_egg(p));
-
-    face_look_t look;
-    face_look_from_pet(&look, p, hal_clock());
-    look.lights_off = night;
+    set_hidden(H.now, H.now_hidden || H.thinking);
+    const face_look_t look = { .species = app()->pet.species };
     face_set_look(H.face, &look);
     const lv_color_t tint = face_tint(H.face);
     ui_home_light(tint);
@@ -335,162 +313,10 @@ void page_home_refresh(void)
         const uint32_t c = lv_color_to_u32(tint) & 0xFFFFFF;
         if (c != H.orb_color) ui_planet_paint(H.orb, tint, 7);
         H.orb_color = c;
-        lv_obj_set_style_image_opa(H.orb, night ? LV_OPA_40 : LV_OPA_COVER, 0);
     }
 
     set_hidden(H.mic, !app_ai_ready());
     page_home_tick();
-}
-
-/* ===================================== EDITH ====================================================== */
-/* Four needs. Each tile says how full it is, and tapping it does what helps. */
-enum { N_POWER = 0, N_FUN, N_REST, N_CLEAN, N_COUNT };
-
-static struct {
-    lv_obj_t *root, *name, *sub;
-    lv_obj_t *tile[N_COUNT], *cap[N_COUNT], *pct[N_COUNT], *bar[N_COUNT];
-} S;
-
-static const uint32_t NEED_COL[N_COUNT] = { 0xFFA447, 0xFFD15C, 0x5EB0FF, 0x3DDCB4 };
-
-static void need_cb(lv_event_t *e)
-{
-    const intptr_t w = (intptr_t)lv_event_get_user_data(e);
-    if (w == N_FUN) {
-        helper_open_games();
-        return;
-    }
-    ui_go_page(PAGE_HOME, true);   /* watch Edith charge, get cleaned, sleep ... */
-    if (w == N_POWER) app_feed(PET_FOOD_MEAL);
-    else if (w == N_REST) app_toggle_sleep();
-    else app_clean();
-}
-
-static void more_cb(lv_event_t *e)
-{
-    (void)e;
-    helper_open_care();
-}
-
-void page_pet_create(lv_obj_t *tile)
-{
-    memset(&S, 0, sizeof(S));
-    S.root = ui_page_root(tile);
-    S.name = ui_label(S.root, &font_edith_l, COL_ACCENT, "Эдит");
-    lv_obj_align(S.name, LV_ALIGN_TOP_MID, 0, 26);
-    S.sub = ui_label(S.root, &font_edith_s, COL_MUTED, "");
-    lv_obj_align(S.sub, LV_ALIGN_TOP_MID, 0, 68);
-
-    static const char *const IC[N_COUNT] = { ICON_BOLT, ICON_GAMEPAD, ICON_BED, ICON_BROOM };
-    static const char *const CAP[N_COUNT] = { "Қуаттау", "Ойнау", "Ұйықтату", "Тазалау" };
-    for (int i = 0; i < N_COUNT; i++) {
-        const lv_color_t c = lv_color_hex(NEED_COL[i]);
-        lv_obj_t *t = lv_button_create(S.root);
-        lv_obj_remove_style_all(t);
-        lv_obj_set_size(t, 164, 114);
-        lv_obj_set_style_radius(t, 34, 0);
-        ui_edge(t);
-        lv_obj_set_style_bg_color(t, COL_PANEL, 0);
-        lv_obj_set_style_bg_color(t, ui_tint(c), LV_STATE_PRESSED);
-        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-        lv_obj_set_style_pad_hor(t, 20, 0);
-        lv_obj_set_style_pad_ver(t, 14, 0);
-        lv_obj_align(t, LV_ALIGN_TOP_MID, i % 2 ? 87 : -87, 108 + (i / 2) * 124);
-        lv_obj_add_event_cb(t, need_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_align(ui_label(t, &font_edith_l, c, IC[i]), LV_ALIGN_TOP_LEFT, 0, -2);
-        S.pct[i] = ui_label(t, &font_edith_s, COL_TEXT, "");
-        lv_obj_align(S.pct[i], LV_ALIGN_TOP_RIGHT, 0, 4);
-        S.cap[i] = ui_label(t, &font_edith_s, COL_TEXT, CAP[i]);
-        lv_obj_align(S.cap[i], LV_ALIGN_BOTTOM_LEFT, 0, -14);
-        S.bar[i] = lv_bar_create(t);
-        lv_obj_set_size(S.bar[i], 124, 8);
-        lv_obj_align(S.bar[i], LV_ALIGN_BOTTOM_MID, 0, 2);
-        lv_obj_set_style_bg_color(S.bar[i], COL_PANEL2, LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(S.bar[i], LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(S.bar[i], c, LV_PART_INDICATOR);
-        S.tile[i] = t;
-    }
-    lv_obj_t *more = ui_pill_btn(S.root, 176, 52, COL_PANEL2, "Толығырақ", more_cb, NULL);
-    lv_obj_align(more, LV_ALIGN_TOP_MID, 0, 366);
-}
-
-void page_pet_refresh(void)
-{
-    if (!S.root) return;
-    const pet_t *p = &app()->pet;
-    char b[96];
-    ui_set_text(S.name, p->name);
-    if (pet_is_egg(p)) snprintf(b, sizeof(b), "Жақында қосылады");
-    else snprintf(b, sizeof(b), "%s, %u-деңгей", pet_title_kk(p), (unsigned)pet_level(p));
-    ui_set_text(S.sub, b);
-    const int16_t v[N_COUNT] = { p->fullness, p->fun, p->energy, p->hygiene };
-    for (int i = 0; i < N_COUNT; i++) {
-        const int pc = pet_percent(v[i]);
-        snprintf(b, sizeof(b), "%d%%", pc);
-        ui_set_text(S.pct[i], b);
-        lv_obj_set_style_text_color(S.pct[i], pc < 30 ? COL_BAD : COL_TEXT, 0);
-        lv_bar_set_value(S.bar[i], pc, LV_ANIM_OFF);
-    }
-    ui_set_text(S.cap[N_REST], p->asleep ? "Ояту" : "Ұйықтату");
-}
-
-/* ---- care: the rest of what can be done for Edith, and how it is doing ---------------------------- */
-static void care_cb(lv_event_t *e)
-{
-    const intptr_t what = (intptr_t)lv_event_get_user_data(e);
-    ui_go_home();
-    if (what == 0) app_feed(PET_FOOD_SNACK);
-    else if (what == 1) app_feed(PET_FOOD_FRUIT);
-    else app_medicine();
-}
-
-void helper_open_care(void)
-{
-    const pet_t *p = &app()->pet;
-    lv_obj_t *l = ui_list(ui_sub_screen(p->name, COL_ACCENT));
-    char b[64];
-    ui_list_row(l, ICON_GIFT, COL_FUN, "Сыйлық", "тегін", care_cb, (void *)0);
-    ui_list_row(l, ICON_TINT, COL_GOOD, "Майлау", "3 тиын", care_cb, (void *)1);
-    ui_list_row(l, ICON_SYNC, COL_HEALTH, "Жаңарту", p->sick ? "керек" : "", care_cb, (void *)2);
-    ui_list_section(l, "Күйі");
-    snprintf(b, sizeof(b), "%d%%", pet_percent(p->health));
-    ui_list_row(l, ICON_HEART, COL_HEALTH, "Денсаулық", b, NULL, NULL);
-    snprintf(b, sizeof(b), "%d%%", pet_percent(p->bond));
-    ui_list_row(l, ICON_SMILE, COL_LOVE, "Достық", b, NULL, NULL);
-    snprintf(b, sizeof(b), "%u күн", (unsigned)pet_age_days(p, hal_clock()));
-    ui_list_row(l, ICON_CALENDAR, COL_CLEAN, "Жасы", b, NULL, NULL);
-    snprintf(b, sizeof(b), "%u", (unsigned)p->coins);
-    ui_list_row(l, ICON_COINS, COL_COIN, "Тиын", b, NULL, NULL);
-    snprintf(b, sizeof(b), "%u", (unsigned)p->games_won);
-    ui_list_row(l, ICON_TROPHY, COL_ACCENT, "Жеңіс", b, NULL, NULL);
-    if (p->form) ui_list_row(l, ICON_STAR, COL_FUN, "Түрі", pet_form_name_kk((pet_form_t)p->form), NULL, NULL);
-}
-
-/* ---- games ------------------------------------------------------------------------------------------ */
-static void play_cb(lv_event_t *e)
-{
-    const intptr_t g = (intptr_t)lv_event_get_user_data(e);
-    const pet_result_t r = pet_can_play(&app()->pet);
-    if (r != PET_OK) {
-        ui_toast(r == PET_REFUSED_TIRED    ? "Эдит шаршады, әуелі ұйықтасын"
-                 : r == PET_REFUSED_ASLEEP ? "Эдит ұйықтап жатыр"
-                                           : "Әуелі қораптан шықсын");
-        return;
-    }
-    if (g == 0) game_catch_open();
-    else if (g == 1) game_simon_open();
-    else game_reflex_open();
-}
-
-void helper_open_games(void)
-{
-    lv_obj_t *l = ui_list(ui_sub_screen("Ойындар", COL_FUN));
-    lv_obj_t *r = ui_list_row(l, ICON_APPLE, COL_GOOD, "Алма аулау", "", play_cb, (void *)0);
-    lv_obj_set_style_margin_top(r, 40, 0);
-    ui_list_row(l, ICON_BRAIN, COL_AI, "Есте сақта", "", play_cb, (void *)1);
-    ui_list_row(l, ICON_BOLT, COL_FUN, "Жылдам саусақ", "", play_cb, (void *)2);
-    lv_obj_t *h = ui_label(l, &font_edith_s, COL_MUTED, "Жеңсең, Эдит тиын табады");
-    lv_obj_set_style_margin_top(h, 10, 0);
 }
 
 /* ===================================== TODAY ====================================================== */
@@ -512,10 +338,10 @@ static void today_cb(lv_event_t *e)
     }
 }
 
-void page_today_create(lv_obj_t *tile)
+void page_today_create(lv_obj_t *page)
 {
     memset(&D, 0, sizeof(D));
-    D.root = ui_page_root(tile);
+    D.root = ui_page_root(page);
     D.title = ui_label(D.root, &font_edith_m, COL_TEXT, "");
     lv_obj_align(D.title, LV_ALIGN_TOP_MID, 0, 36);
 

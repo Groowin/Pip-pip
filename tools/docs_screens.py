@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Refreshes docs/screens from simulator PNGs (run tools/sim_to_png.py first).
 
-Usage: python3 tools/docs_screens.py APP_DIR ROBOT_DIR
+Usage: python3 tools/docs_screens.py APP_DIR ROBOT_DIR FACES_DIR
   APP_DIR   PNGs of `bota_sim DIR app`
   ROBOT_DIR PNGs of `bota_sim DIR robot`
+  FACES_DIR PNGs of `bota_sim DIR faces`
 """
 import sys
 from pathlib import Path
@@ -16,8 +17,7 @@ BG = (14, 14, 18)
 TILE = 303
 
 SCREENS = {  # docs name -> app shot, in overview order
-    "home": "app_03_home",
-    "pet": "app_06_care",
+    "home": "app_01_home",
     "today": "app_43_today",
     "phone_list": "app_31_phone_list",
     "quick_panel": "app_36_quick_panel",
@@ -35,17 +35,18 @@ SCREENS = {  # docs name -> app shot, in overview order
     "angle": "app_53_angle_exact",
     "reps": "app_54_reps",
     "level": "app_45_level",
-    "game_simon": "app_20_game_simon",
+    "learn": "app_20_learn",
+    "emoji": "app_31b_emoji_open",
+    "thinking": "app_23a_thinking_book",
     "ai_reply": "app_24_ai_reply",
     "card": "app_41_card",
     "pairing": "app_34_pairing",
     "dock": "app_48_dock",
 }
 
-PERSONALITIES = [("0kind", "Мейірімді"), ("1swift", "Жүйрік"), ("2calm", "Сабырлы"),
-                 ("3brave", "Батыл"), ("4sly", "Қу")]
-FACES = [("00_idle", "Тыныш"), ("01_happy", "Қуанышты"), ("02_love", "Ғашық"),
-         ("03_surprised", "Таң қалды"), ("06_angry", "Ашулы"), ("08_sleeping", "Ұйықтап жатыр")]
+CHARACTERS = [("camel", "Мейірімді"), ("foal", "Жүйрік"), ("snow_leopard", "Сабырлы"), ("eagle", "Батыл"), ("fox", "Қу")]
+FACES = [("face_01_happy", "Қуанышты"), ("face_02_love", "Ғашық"), ("face_03_surprised", "Таң қалды"),
+         ("face_06_angry", "Ашулы"), ("face_08_sleeping", "Ұйықтап жатыр")]
 
 
 def tile(path: Path, size: int) -> Image.Image:
@@ -53,7 +54,7 @@ def tile(path: Path, size: int) -> Image.Image:
 
 
 def main() -> None:
-    app, robot = Path(sys.argv[1]), Path(sys.argv[2])
+    app, robot, faces = (Path(a) for a in sys.argv[1:4])
     OUT.mkdir(parents=True, exist_ok=True)
 
     tiles = []
@@ -68,25 +69,17 @@ def main() -> None:
         sheet.paste(im, ((i % cols) * TILE, (i // cols) * TILE), im)
     sheet.save(OUT / "overview.png")
 
-    t, label_w, head_h, pad = 170, 150, 40, 8
-    f = ImageFont.truetype(FONT, 18)
-    w = label_w + len(FACES) * (t + pad)
-    h = head_h + len(PERSONALITIES) * (t + pad) + t + head_h + pad
-    sheet = Image.new("RGB", (w, h), BG)
+    t, cap_h, pad = 220, 40, 10
+    f = ImageFont.truetype(FONT, 20)
+    rows = [[(robot / f"robot_{n}.png", c) for n, c in CHARACTERS], [(faces / f"{n}.png", c) for n, c in FACES]]
+    sheet = Image.new("RGB", (len(CHARACTERS) * (t + pad) + pad, len(rows) * (t + cap_h + pad)), BG)
     d = ImageDraw.Draw(sheet)
-    for j, (_, cap) in enumerate(FACES):
-        d.text((label_w + j * (t + pad) + t // 2, head_h // 2), cap, font=f, fill=(200, 200, 210), anchor="mm")
-    for i, (pid, cap) in enumerate(PERSONALITIES):
-        y = head_h + i * (t + pad)
-        d.text((label_w - 12, y + t // 2), cap, font=f, fill=(230, 230, 240), anchor="rm")
-        for j, (fid, _) in enumerate(FACES):
-            im = tile(robot / f"robot_{pid}_{fid}.png", t)
-            sheet.paste(im, (label_w + j * (t + pad), y), im)
-    y = head_h + len(PERSONALITIES) * (t + pad)
-    for j, (shot, cap) in enumerate([("robot_box", "Қорап"), ("robot_legend", "Аңыз")]):
-        im = tile(robot / f"{shot}.png", t)
-        sheet.paste(im, (label_w + j * (t + pad), y), im)
-        d.text((label_w + j * (t + pad) + t // 2, y + t + head_h // 2), cap, font=f, fill=(200, 200, 210), anchor="mm")
+    for i, row in enumerate(rows):
+        for j, (path, cap) in enumerate(row):
+            im = tile(path, t)
+            x, y = pad + j * (t + pad), pad + i * (t + cap_h + pad)
+            sheet.paste(im, (x, y), im)
+            d.text((x + t // 2, y + t + cap_h // 2), cap, font=f, fill=(210, 210, 220), anchor="mm")
     sheet.save(OUT / "robot.png")
     print("updated", OUT)
 

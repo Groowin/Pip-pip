@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "devcmd.h"
 #include "hal.h"
 #include "lines.h"
 #include "rules.h"
@@ -19,8 +20,6 @@
 #define FIND_BEEP_MS   2000
 
 static app_t s_app;
-static uint32_t s_poke_count;
-static uint32_t s_poke_window_ms;
 static int64_t  s_last_ai_event;
 static int64_t  s_last_steps_at;
 static bool     s_ai_talking;
@@ -35,12 +34,6 @@ int app_local_minutes(void)
     struct tm tm;
     hal_local_time(&tm);
     return tm.tm_hour * 60 + tm.tm_min;
-}
-
-static int local_hour(void)
-{
-    if (!hal_time_valid()) return -1;
-    return app_local_minutes() / 60;
 }
 
 static void morning_brief(void);
@@ -153,205 +146,6 @@ void app_settings_changed(void)
     ui_refresh();
 }
 
-/* ---- reactions ----------------------------------------------------------------------------------- */
-static void alert_need(uint32_t fresh)
-{
-    /* At night with the pet asleep we stay quiet: needs wait for the morning. */
-    if (s_app.pet.asleep) return;
-    line_id_t l;
-    if (fresh & PET_NEED_MEDICINE) l = L_NEED_MED;
-    else if (fresh & PET_NEED_FOOD) l = L_NEED_FOOD;
-    else if (fresh & PET_NEED_CLEAN) l = L_NEED_CLEAN;
-    else if (fresh & PET_NEED_SLEEP) l = L_NEED_SLEEP;
-    else if (fresh & PET_NEED_FUN) l = L_NEED_FUN;
-    else if (fresh & PET_NEED_LOVE) l = L_NEED_LOVE;
-    else return;
-    ui_wake_screen();
-    ui_sfx(SFX_ALERT);
-    if (ui_sub_active()) {   /* busy with a tool or a game: it stays open */
-        ui_toast(line_pick(l, hal_rand()));
-        return;
-    }
-    ui_go_home();
-    say(l);
-}
-
-static void celebrate(line_id_t l, sfx_id_t sfx, const char *ai_event)
-{
-    ui_wake_screen();
-    ui_go_home();
-    ui_react(PET_FACE_HAPPY, 3000, sfx);
-    ui_burst(FX_SPARKLE, 10);
-    say(l);
-    app_ai_event(ai_event);
-    s_app.dirty = true;
-}
-
-/* Something happened to the egg: it leaves a clue about who will hatch (see pet_egg_leaning). */
-static void egg_mark(pet_mark_t m)
-{
-    static const line_id_t CLUE[PET_MARK_COUNT] = { L_EGG_ROCK, L_EGG_DARK, L_EGG_TAP, L_EGG_SHAKE };
-    const pet_species_t before = pet_egg_leaning(&s_app.pet);
-    pet_egg_mark(&s_app.pet, m);
-    const pet_species_t now = pet_egg_leaning(&s_app.pet);
-    face_wobble(ui_face(), 500);
-    ui_sfx(SFX_POKE);
-    if (now != before) {
-        ui_burst(FX_SPARKLE, 6);   /* the spots on the shell just changed colour */
-        say(CLUE[m]);
-    } else if (hal_rand() % 3 == 0) {
-        say(CLUE[m]);
-    }
-    s_app.dirty = true;
-    ui_refresh();
-}
-
-/* ---- actions --------------------------------------------------------------------------------------- */
-pet_result_t app_feed(pet_food_t food)
-{
-    pet_result_t r = pet_feed(&s_app.pet, food, hal_clock());
-    switch (r) {
-    case PET_OK:
-        ui_react(PET_FACE_EATING, 2400, SFX_EAT);
-        ui_burst(FX_CRUMB, 6);
-        say(food == PET_FOOD_MEAL ? L_FEED_OK : food == PET_FOOD_SNACK ? L_SNACK_OK : L_FRUIT_OK);
-        break;
-    case PET_REFUSED_FULL:
-        ui_react(PET_FACE_ANGRY, 1200, SFX_ANGRY);
-        say(L_FULL);
-        break;
-    case PET_REFUSED_ASLEEP: say(L_ASLEEP); break;
-    case PET_NO_COINS:
-        ui_sfx(SFX_ERROR);
-        say(L_NO_COINS);
-        break;
-    case PET_REFUSED_EGG: say(L_EGG); break;
-    default: break;
-    }
-    s_app.dirty = true;
-    ui_refresh();
-    return r;
-}
-
-pet_result_t app_clean(void)
-{
-    pet_result_t r = pet_clean(&s_app.pet, hal_clock());
-    if (r == PET_OK) {
-        ui_react(PET_FACE_HAPPY, 2200, SFX_CLEAN);
-        ui_burst(FX_BUBBLE, 10);
-        say(L_CLEAN_OK);
-    } else if (r == PET_NOTHING_TO_DO) {
-        say(L_ALREADY_CLEAN);
-    } else if (r == PET_REFUSED_EGG) {
-        say(L_EGG);
-    }
-    s_app.dirty = true;
-    ui_refresh();
-    return r;
-}
-
-pet_result_t app_medicine(void)
-{
-    pet_result_t r = pet_medicine(&s_app.pet, hal_clock());
-    if (r == PET_OK) {
-        ui_react(PET_FACE_HAPPY, 2000, SFX_MEDICINE);
-        ui_burst(FX_SPARKLE, 6);
-        say(L_MED_OK);
-    } else if (r == PET_REFUSED_NOT_SICK) {
-        say(L_NOT_SICK);
-    } else if (r == PET_REFUSED_EGG) {
-        say(L_EGG);
-    }
-    s_app.dirty = true;
-    ui_refresh();
-    return r;
-}
-
-pet_result_t app_toggle_sleep(void)
-{
-    pet_result_t r;
-    if (s_app.pet.asleep) {
-        r = pet_wake(&s_app.pet, hal_clock());
-        if (r == PET_OK) {
-            ui_react(PET_FACE_SURPRISED, 1200, SFX_WAKE);
-            say(L_WAKE_OK);
-        }
-    } else {
-        r = pet_sleep(&s_app.pet, hal_clock());
-        if (r == PET_OK) {
-            ui_sfx(SFX_SLEEP);
-            say(L_SLEEP_OK);
-        } else if (r == PET_REFUSED_EGG) {
-            say(L_EGG);
-        }
-    }
-    s_app.dirty = true;
-    ui_refresh();
-    return r;
-}
-
-void app_cuddle(void)
-{
-    if (pet_is_egg(&s_app.pet)) {
-        ui_sfx(SFX_POKE);
-        face_wobble(ui_face(), 600);
-        say(L_EGG_INTRO);
-        return;
-    }
-    if (s_app.pet.asleep) {
-        ui_burst(FX_HEART, 2);
-        return;
-    }
-    pet_result_t r = pet_cuddle(&s_app.pet, hal_clock());
-    ui_burst(FX_HEART, r == PET_OK ? 6 : 2);
-    if (r == PET_OK) {
-        ui_react(PET_FACE_LOVE, 2600, SFX_LOVE);
-        say(L_CUDDLE);
-        s_app.dirty = true;
-        ui_refresh();
-    }
-}
-
-void app_poke(int32_t x, int32_t y)
-{
-    face_poke(ui_face(), x, y);
-    if (pet_is_egg(&s_app.pet)) {
-        egg_mark(PET_MARK_TAP);
-        return;
-    }
-    if (s_app.pet.asleep) {
-        ui_sfx(SFX_TAP);
-        say(L_ASLEEP);
-        return;
-    }
-    uint32_t ms = hal_millis();
-    if (ms - s_poke_window_ms > 8000) {
-        s_poke_window_ms = ms;
-        s_poke_count = 0;
-    }
-    s_poke_count++;
-    if (s_poke_count >= 6) {
-        ui_react(PET_FACE_ANGRY, 1800, SFX_ANGRY);
-        ui_say("Жетер енді! Қытығым келеді!", 2200);
-        s_poke_count = 0;
-        s_poke_window_ms = ms;
-        return;
-    }
-    bool giggle = (hal_rand() % 3) == 0;
-    ui_react(giggle ? PET_FACE_HAPPY : PET_FACE_SURPRISED, 900, giggle ? SFX_GIGGLE : SFX_POKE);
-    if (s_poke_count == 1 || giggle) say(L_POKE);
-}
-
-void app_game_over(int score, bool won)
-{
-    pet_result_t r = pet_play_result(&s_app.pet, hal_clock(), score, won);
-    if (r == PET_OK) s_app.today.games++;
-    s_app.dirty = true;
-    ui_refresh();
-    say(won ? L_WIN : L_LOSE);
-    ui_react(won ? PET_FACE_HAPPY : PET_FACE_SAD, 2500, SFX_NONE);
-}
-
 /* ---- motion ---------------------------------------------------------------------------------------- */
 void app_motion(motion_event_t ev)
 {
@@ -360,59 +154,27 @@ void app_motion(motion_event_t ev)
         app_alarm_dismiss();
         return;
     }
-    if (ui_reps_open()) return;   /* an exercise, not a cuddle or a shake */
-    bool egg = pet_is_egg(&s_app.pet);
+    if (ui_reps_open()) return;   /* an exercise, not a shake */
     switch (ev) {
     case MOTION_SHAKE:
         ui_wake_screen();
-        if (egg) {
-            egg_mark(PET_MARK_SHAKE);
-            break;
-        }
-        pet_rough_handling(&s_app.pet, hal_clock());
         face_wobble(ui_face(), 1500);
         ui_react(PET_FACE_DIZZY, 2800, SFX_DIZZY);
         ui_burst(FX_STAR, 6);
         say(L_SHAKE);
         app_ai_event("shake");
-        s_app.dirty = true;
-        break;
-    case MOTION_PICKUP:
-        ui_wake_screen();
-        if (egg) egg_mark(PET_MARK_ROCK);
-        if (egg || s_app.pet.asleep) break;
-        ui_react(PET_FACE_SURPRISED, 1500, SFX_SURPRISE);
-        say(L_PICKUP);
-        break;
-    case MOTION_PUTDOWN:
-        if (egg || s_app.pet.asleep) break;
-        ui_react(PET_FACE_HAPPY, 1200, SFX_NONE);
-        if (hal_rand() % 2) say(L_PUTDOWN);
         break;
     case MOTION_FLIP:
         ui_wake_screen();
-        if (egg) egg_mark(PET_MARK_DARK);
-        if (egg) break;
         ui_react(PET_FACE_SURPRISED, 3000, SFX_SURPRISE);
         say(L_FLIP);
         break;
-    case MOTION_UNFLIP:
-        if (!egg && !s_app.pet.asleep) ui_react(PET_FACE_HAPPY, 1000, SFX_NONE);
-        break;
+    case MOTION_PICKUP:   /* in the hand, or a knock on the case: show the screen */
     case MOTION_TAP:
-        /* knock on the case wakes the screen */
-        if (!ui_screen_on()) {
-            ui_wake_screen();
-        } else if (egg) {
-            egg_mark(PET_MARK_TAP);
-        } else if (!s_app.pet.asleep) {
-            ui_react(PET_FACE_SURPRISED, 900, SFX_POKE);
-            say(L_TAP);
-        }
+        ui_wake_screen();
         break;
     default: break;
     }
-    ui_refresh();
 }
 
 void app_steps(uint32_t steps)
@@ -421,13 +183,14 @@ void app_steps(uint32_t steps)
     uint32_t before = s_app.today.steps;
     s_app.today.steps += steps;
     s_last_steps_at = hal_clock();
-    pet_add_steps(&s_app.pet, steps);
     uint32_t goal = s_app.set.step_goal ? s_app.set.step_goal : 6000;
     if (before < goal && s_app.today.steps >= goal) {
-        s_app.pet.coins += 10;
-        celebrate(L_STEPS, SFX_WIN, "steps_goal");
-    } else if (before / 1000 != s_app.today.steps / 1000 && ui_screen_on()) {
+        ui_wake_screen();
+        ui_go_home();
+        ui_react(PET_FACE_HAPPY, 3000, SFX_WIN);
+        ui_burst(FX_SPARKLE, 10);
         say(L_STEPS);
+        app_ai_event("steps_goal");
     }
     s_app.dirty = true;
 }
@@ -517,11 +280,12 @@ void app_alarm_dismiss(void)
 {
     if (!s_app.alarm_ringing) return;
     alarm_stop();
-    ui_react(PET_FACE_HAPPY, 2000, SFX_WAKE);
+    ui_react(PET_FACE_HAPPY, 2000, SFX_HAPPY);
     say(L_MORNING);
 }
 
 /* ---- AI ------------------------------------------------------------------------------------------- */
+#define STATE_JSON        900
 #define PHONE_ANSWER_MS   25000
 static bool phone_ai(void) { return s_app.set.ai_on && s_app.phone.ai && hal_phone_state() == HAL_PHONE_CONNECTED; }
 static bool bridge_ai(void) { return s_app.set.ai_on && hal_net_state() == HAL_NET_AI_READY; }
@@ -537,150 +301,31 @@ static bool quiet_now(void)
 static void listen_begin(bool pre);
 static void listen_cancel(void);
 
-/* ---- offline voice commands ("Edith, ...") ------------------------------------------------------- */
-static void voice_reply(pet_face_t face, const char *text)
-{
-    ui_react(face, 1500, SFX_NONE);   /* no sound: the microphone stays open for the next phrase */
-    ui_say(text, 0);
-}
-
-static bool phone_ready(void)
-{
-    if (hal_phone_state() == HAL_PHONE_CONNECTED) return true;
-    voice_reply(PET_FACE_SAD, "Телефон қосылмаған");
-    return false;
-}
-
-static void voice_volume(int step)
-{
-    if (hal_phone_state() == HAL_PHONE_CONNECTED && s_app.phone.playing) {
-        app_phone_music(step > 0 ? "volumeup" : "volumedown");
-        voice_reply(PET_FACE_HAPPY, step > 0 ? "Қаттырақ" : "Ақырынырақ");
-        return;
-    }
-    int v = (int)s_app.set.volume + step;
-    s_app.set.volume = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
-    s_app.set.sound = s_app.set.volume > 0;
-    hal_set_volume(s_app.set.sound ? s_app.set.volume : 0);
-    s_app.dirty = true;
-    char t[40];
-    snprintf(t, sizeof(t), "Дыбыс: %u%%", (unsigned)s_app.set.volume);
-    voice_reply(PET_FACE_HAPPY, t);
-}
-
-static void voice_run(vcmd_t c)
-{
-    if (c == VC_NONE) return;
-    ui_wake_screen();
-    char t[64];
-    const uint32_t secs = vcmd_timer_seconds(c);
-    if (secs) {
-        app_timer_start(secs);
-        snprintf(t, sizeof(t), "Таймер: %u минут", (unsigned)(secs / 60));
-        voice_reply(PET_FACE_HAPPY, t);
-        return;
-    }
-    switch (c) {
-    case VC_WAKE:
-        ui_go_home();
-        ui_react(PET_FACE_SURPRISED, 800, SFX_NONE);
-        ui_say("Иә? Тыңдап тұрмын", VLISTEN_ARM_MS);
-        break;
-    case VC_ASK:
-        ui_go_home();
-        listen_begin(true);   /* says so itself when the AI is not reachable */
-        break;
-    case VC_TIME: {
-        struct tm tm;
-        hal_local_time(&tm);
-        snprintf(t, sizeof(t), "Сағат %02d:%02d", tm.tm_hour, tm.tm_min);
-        voice_reply(PET_FACE_HAPPY, t);
-        break;
-    }
-    case VC_TIMER_STOP:
-        app_timer_stop();
-        voice_reply(PET_FACE_IDLE, "Таймер тоқтады");
-        break;
-    case VC_POMODORO:
-        app_pomo_start();
-        voice_reply(PET_FACE_HAPPY, "Помодоро: 25 минут жұмыс");
-        break;
-    case VC_MUSIC_PLAY:
-        if (phone_ready()) { app_phone_music("play"); voice_reply(PET_FACE_HAPPY, "Музыка"); }
-        break;
-    case VC_MUSIC_PAUSE:
-        if (phone_ready()) { app_phone_music("pause"); voice_reply(PET_FACE_IDLE, "Кідірттім"); }
-        break;
-    case VC_MUSIC_NEXT:
-        if (phone_ready()) { app_phone_music("next"); voice_reply(PET_FACE_HAPPY, "Келесі ән"); }
-        break;
-    case VC_MUSIC_PREV:
-        if (phone_ready()) { app_phone_music("previous"); voice_reply(PET_FACE_HAPPY, "Алдыңғы ән"); }
-        break;
-    case VC_VOLUME_UP: voice_volume(+10); break;
-    case VC_VOLUME_DOWN: voice_volume(-10); break;
-    case VC_FIND_PHONE:
-        if (phone_ready()) app_phone_ring();
-        break;
-    case VC_BREATHE:
-        helper_open_breath();
-        break;
-    case VC_GAME:
-        helper_open_games();
-        break;
-    case VC_SLEEP:
-        ui_screen_off();
-        break;
-    case VC_HOW_ARE_YOU: {
-        uint32_t needs = pet_needs(&s_app.pet);
-        if (needs) {
-            alert_need(needs);
-            if (s_app.pet.asleep) voice_reply(PET_FACE_SLEEPY, "Ұйқым келеді...");
-        } else {
-            voice_reply(PET_FACE_HAPPY, "Керемет! Ал сен қалайсың?");
-        }
-        break;
-    }
-    case VC_LOVE:
-        ui_go_home();
-        app_cuddle();
-        break;
-    default:
-        break;
-    }
-}
-
-/* Runs every fast tick: switches the voice engine with wake_gate(), runs what was heard and ends
- * hands-free listening. */
+/* Runs every fast tick: switches the detector of the name with wake_gate(), and ends hands-free listening. */
 static void wake_tick(bool audio_busy)
 {
     const uint32_t now = hal_millis();
-    const bool ready = app_ai_ready();
-    if (hal_name_heard() && !s_app.listening && !s_app.voice.armed)
-        voice_run(vlisten_heard(&s_app.voice, vcmd_id(0, false), now, ready));
-    const int id = hal_voice_heard();
-    if (id >= 0 && !s_app.listening) voice_run(vlisten_heard(&s_app.voice, id, now, ready));
-    vlisten_expired(&s_app.voice, now);   /* the bubble times out by itself */
+    if (!s_app.learning && hal_name_heard() && !s_app.listening) {
+        ui_wake_screen();
+        ui_go_home();
+        listen_begin(true);   /* says so itself when nobody can answer */
+    }
     const wake_inputs_t in = {
-        .enabled = s_app.set.wake_word && !s_app.phone.call_active && !s_app.alarm_ringing,
+        .enabled = (s_app.set.wake_word || s_app.learning) && !s_app.phone.call_active && !s_app.alarm_ringing,
         .screen_on = ui_screen_on(),
         .audio_busy = audio_busy,
         .recording = s_app.listening || s_app.thinking,
-        .touching = ui_touching(),
+        .touching = !s_app.learning && ui_touching(),
         .charging = hal_charging(),
         .battery = hal_battery_percent(),
     };
     const bool on = wake_gate(&in);
-    /* with the AI everything goes to it; the offline phrases take a lot of work, so only without it */
-    const bool commands = !ready;
-    if (on != s_app.wake_on || commands != s_app.wake_cmds || s_app.set.name_level != s_app.wake_level) {
+    if (on != s_app.wake_on || s_app.set.name_level != s_app.wake_level) {
         s_app.wake_on = on;
-        s_app.wake_cmds = commands;
         s_app.wake_level = s_app.set.name_level;
-        hal_wake_enable(on, commands, (kws_level_t)s_app.set.name_level);
+        hal_wake_enable(on, (kws_level_t)s_app.set.name_level);
     }
     hal_phone_voice_allow(s_app.set.sound && !quiet_now() && !s_app.alarm_ringing && !s_app.phone.call_active);
-    if (!on && !audio_busy) vlisten_cancel(&s_app.voice);   /* a short sound only pauses it */
     if (s_app.listening && s_app.hands_free) {
         const vad_state_t v = hal_rec_speech();
         if (v == VAD_DONE) app_listen_stop();
@@ -698,12 +343,12 @@ static void wake_tick(bool audio_busy)
 size_t app_state_json(char *buf, size_t len)
 {
     const pet_t *p = &s_app.pet;
+    const settings_t *s = &s_app.set;
     struct tm tm;
     hal_local_time(&tm);
-    uint32_t needs = pet_needs(p);
-    char name[2 * sizeof(p->name)], owner[2 * sizeof(s_app.set.owner)];   /* typed by the owner: escape */
+    char name[2 * sizeof(p->name)], owner[2 * sizeof(s->owner)];   /* typed by the owner: escape */
     json_escape(name, sizeof(name), p->name);
-    json_escape(owner, sizeof(owner), s_app.set.owner);
+    json_escape(owner, sizeof(owner), s->owner);
     /* the phone's weather, when fresh (place and sky come from the phone: escape) */
     char weather[200] = "";
     const phone_t *ph = &s_app.phone;
@@ -715,19 +360,18 @@ size_t app_state_json(char *buf, size_t len)
     }
     if (!len) return 0;
     int n = snprintf(buf, len,
-                     "{\"name\":\"%s\",\"owner\":\"%s\",\"species\":\"%s\",\"legend\":%s,\"stage\":\"%s\",\"form\":\"%s\",\"age_days\":%u,"
-                     "\"level\":%u,\"fullness\":%d,\"fun\":%d,\"energy\":%d,\"hygiene\":%d,\"health\":%d,"
-                     "\"bond\":%d,\"asleep\":%s,\"sick\":%s,\"poop\":%u,\"coins\":%u,\"steps_today\":%u,"
-                     "\"needs\":%u,\"face\":\"%s\",\"time\":\"%02d:%02d\",\"weekday\":%d,"
-                     "\"timer_left\":%d,\"alarm\":\"%s%02d:%02d\"%s,\"lang\":\"kk\"}",
-                     name, owner, pet_species_id((pet_species_t)p->species), p->legend ? "true" : "false",
-                     pet_title_kk(p), pet_form_name_kk((pet_form_t)p->form),
-                     (unsigned)pet_age_days(p, hal_clock()), (unsigned)pet_level(p), pet_percent(p->fullness),
-                     pet_percent(p->fun), pet_percent(p->energy), pet_percent(p->hygiene), pet_percent(p->health),
-                     pet_percent(p->bond), p->asleep ? "true" : "false", p->sick ? "true" : "false", p->poop,
-                     (unsigned)p->coins, (unsigned)s_app.today.steps, (unsigned)needs, pet_face_name(pet_face(p)),
-                     tm.tm_hour, tm.tm_min, tm.tm_wday, app_timer_left(), s_app.set.alarm_on ? "" : "off ",
-                     s_app.set.alarm_h, s_app.set.alarm_m, weather);
+                     "{\"name\":\"%s\",\"owner\":\"%s\",\"species\":\"%s\",\"lang\":\"kk\",\"time\":\"%02d:%02d\",\"weekday\":%d,"
+                     "\"battery\":%d,\"charging\":%s,\"steps_today\":%u,\"step_goal\":%u,\"water\":%u,\"water_goal\":%u,"
+                     "\"timer_left\":%d,\"pomodoro_left\":%d,\"stopwatch\":%d,\"alarm\":\"%s%02d:%02d\",\"bedtime\":\"%s%02d:%02d\","
+                     "\"remind_water\":%u,\"remind_stand\":%u,\"volume\":%u,\"brightness\":%u,\"quiet_night\":%s,"
+                     "\"theme\":%u,\"music\":%s,\"route\":%s%s}",
+                     name, owner, pet_species_id((pet_species_t)p->species), tm.tm_hour, tm.tm_min, tm.tm_wday,
+                     hal_battery_percent(), hal_charging() ? "true" : "false", (unsigned)s_app.today.steps, s->step_goal,
+                     s_app.today.water, s->water_goal, app_timer_left(), app_pomo_left(),
+                     s_app.sw.running ? (int)(sw_elapsed(&s_app.sw, hal_millis()) / 1000) : -1,
+                     s->alarm_on ? "" : "off ", s->alarm_h, s->alarm_m, s->bedtime_on ? "" : "off ", s->bed_h, s->bed_m,
+                     s->water_min, s->stand_min, s->sound ? s->volume : 0, s->brightness, s->quiet_night ? "true" : "false",
+                     s->theme, ph->playing ? "true" : "false", ph->nav_on ? "true" : "false", weather);
     if (n < 0) return 0;
     return (size_t)n < len ? (size_t)n : len - 1;   /* truncated: report what is in buf */
 }
@@ -782,6 +426,15 @@ void app_listen_let_go(void)
     if (s_app.listening) s_app.hands_free = true;
 }
 
+void app_face_tap(int32_t x, int32_t y)
+{
+    face_poke(ui_face(), x, y);
+    if (s_app.listening) app_listen_stop();
+    else if (s_app.thinking) return;
+    else if (app_ai_ready()) app_listen_hands_free();
+    else ui_react(PET_FACE_HAPPY, 900, SFX_POKE);
+}
+
 /* Nobody spoke. */
 static void listen_cancel(void)
 {
@@ -801,7 +454,7 @@ void app_listen_stop(void)
     s_app.hands_free = false;
     ui_set_listening(false);
     ui_sfx(SFX_LISTEN_STOP);
-    char json[840];
+    char json[STATE_JSON];
     app_state_json(json, sizeof(json));
     if (s_app.asked_phone) {
         hal_phone_voice_stop(json);
@@ -812,53 +465,135 @@ void app_listen_stop(void)
     }
     s_app.thinking = true;
     ui_set_thinking(true);
-    say(L_THINKING);
 }
 
 void app_ai_event(const char *event)
 {
     if (!bridge_ai() || s_app.listening || s_app.thinking) return;
     int64_t now = hal_clock();
-    if (now - s_last_ai_event < AI_EVENT_GAP_S && strcmp(event, "hatch") != 0 &&
-        strcmp(event, "evolve") != 0 && strcmp(event, "legend") != 0)
-        return;
+    if (now - s_last_ai_event < AI_EVENT_GAP_S) return;
     s_last_ai_event = now;
-    char json[840];
+    char json[STATE_JSON];
     app_state_json(json, sizeof(json));
     hal_ai_event(event, json);
 }
 
+static void set_volume(int v)
+{
+    s_app.set.volume = (uint8_t)LV_CLAMP(0, v, 100);
+    s_app.set.sound = s_app.set.volume > 0;
+}
+
+static void open_page(devpage_t p)
+{
+    static void (*const PAGE[DP_COUNT])(void) = {
+        [DP_TOOLS] = ui_open_apps, [DP_QUICK] = ui_open_quick, [DP_TIMER] = helper_open_timer, [DP_STOPWATCH] = helper_open_stopwatch,
+        [DP_ALARM] = helper_open_alarm, [DP_CALENDAR] = helper_open_calendar, [DP_REMINDERS] = helper_open_reminders,
+        [DP_POMODORO] = helper_open_pomodoro, [DP_BREATH] = helper_open_breath, [DP_REPS] = helper_open_reps,
+        [DP_LEVEL] = helper_open_level, [DP_LIGHT] = helper_open_torch, [DP_ROUTE] = helper_open_nav, [DP_MUSIC] = phone_open_music,
+        [DP_TOSS] = helper_open_toss, [DP_CARD] = helper_open_card, [DP_SETTINGS] = helper_open_settings,
+        [DP_STYLE] = helper_open_style, [DP_VOICE] = helper_open_voice_help, [DP_PAIR] = phone_open_pairing,
+    };
+    if (PAGE[p]) {
+        PAGE[p]();
+        return;
+    }
+    ui_go_home();
+    if (p == DP_TODAY) ui_go_page(PAGE_TODAY, false);
+    else if (p == DP_MESSAGES) ui_go_page(PAGE_PHONE, false);
+}
+
+/* One command of the AI. true: the settings changed. */
+static bool run_command(const devcmd_t *c)
+{
+    settings_t *s = &s_app.set;
+    switch (c->id) {
+    case DC_TIMER: app_timer_start((uint32_t)c->a); return false;
+    case DC_TIMER_PAUSE: app_timer_pause(); return false;
+    case DC_TIMER_STOP: app_timer_stop(); return false;
+    case DC_STOPWATCH:
+        if (c->a < 0) sw_reset(&s_app.sw);
+        else if (c->a) sw_start(&s_app.sw, hal_millis());
+        else sw_stop(&s_app.sw, hal_millis());
+        return false;
+    case DC_POMODORO:
+        if (c->a) app_pomo_start();
+        else app_pomo_stop();
+        return false;
+    case DC_WATER: app_water_add(); return false;
+    case DC_SCREEN_OFF: s_app.after_answer = AFTER_DARK; return false;
+    case DC_LIGHT:
+        if (c->a) helper_open_torch();
+        else ui_go_home();
+        return false;
+    case DC_OPEN: open_page((devpage_t)c->a); return false;
+    case DC_FIND_PHONE: app_phone_ring(); return false;
+    case DC_CLEAR: app_phone_clear(); return false;
+    case DC_RESTART: s_app.after_answer = AFTER_RESTART; return false;
+    case DC_POWER_OFF: s_app.after_answer = AFTER_POWER_OFF; return false;
+    case DC_THEME:
+        if (s->theme != c->a) s_app.after_answer = AFTER_THEME;
+        return false;
+    case DC_ALARM:
+        s->alarm_on = true;
+        s->alarm_h = (uint8_t)c->a;
+        s->alarm_m = (uint8_t)c->b;
+        s->alarm_days = (uint8_t)c->c;
+        break;
+    case DC_ALARM_ON: s->alarm_on = c->a; break;
+    case DC_WATER_EVERY: s->water_min = (uint8_t)c->a; break;
+    case DC_STAND_EVERY: s->stand_min = (uint8_t)c->a; break;
+    case DC_BEDTIME:
+        s->bedtime_on = true;
+        s->bed_h = (uint8_t)c->a;
+        s->bed_m = (uint8_t)c->b;
+        break;
+    case DC_BEDTIME_ON: s->bedtime_on = c->a; break;
+    case DC_VOLUME: set_volume(c->a); break;
+    case DC_VOLUME_BY: set_volume((s->sound ? s->volume : 0) + c->a); break;
+    case DC_BRIGHTNESS: s->brightness = (uint8_t)c->a; break;
+    case DC_BRIGHTNESS_BY: s->brightness = (uint8_t)LV_CLAMP(10, s->brightness + c->a, 100); break;
+    case DC_SOUND: s->sound = c->a; break;
+    case DC_QUIET: s->quiet_night = c->a; break;
+    case DC_LISTEN: s->wake_word = c->a; break;
+    case DC_CLOCK: s->dock_clock = c->a; break;
+    case DC_SCREEN_AFTER: s->screen_off_s = (uint8_t)c->a; break;
+    case DC_GOAL: s->step_goal = (uint16_t)c->a; break;
+    default: return false;
+    }
+    return true;
+}
+
 static void apply_action(const char *a)
 {
-    if (!a || !a[0]) return;
-    int v1 = 0, v2 = 0;
-    if (sscanf(a, "timer:%d", &v1) == 1 && v1 > 0) {
-        app_timer_start((uint32_t)v1);
-    } else if (sscanf(a, "alarm:%d:%d", &v1, &v2) == 2 && v1 >= 0 && v1 < 24 && v2 >= 0 && v2 < 60) {
-        s_app.set.alarm_on = true;
-        s_app.set.alarm_h = (uint8_t)v1;
-        s_app.set.alarm_m = (uint8_t)v2;
-        s_app.set.alarm_days = 0x7F;
-        app_settings_changed();
-    } else if (sscanf(a, "remind:water:%d", &v1) == 1 && v1 >= 0 && v1 <= 240) {
-        s_app.set.water_min = (uint8_t)v1;
-        app_settings_changed();
-    } else if (sscanf(a, "remind:stand:%d", &v1) == 1 && v1 >= 0 && v1 <= 240) {
-        s_app.set.stand_min = (uint8_t)v1;
-        app_settings_changed();
-    } else if (strcmp(a, "pomodoro") == 0) {
-        app_pomo_start();
-    } else if (strcmp(a, "feed") == 0) {
-        pet_feed(&s_app.pet, PET_FOOD_MEAL, hal_clock());
-    } else if (strcmp(a, "clean") == 0) {
-        pet_clean(&s_app.pet, hal_clock());
-    } else if (strcmp(a, "sleep") == 0) {
-        pet_sleep(&s_app.pet, hal_clock());
-    } else if (strcmp(a, "medicine") == 0) {
-        pet_medicine(&s_app.pet, hal_clock());
-    }
+    devcmd_t c;
+    bool changed = false;
+    while (devcmd_next(&a, &c)) changed |= run_command(&c);
+    if (changed) app_settings_changed();
     s_app.dirty = true;
     ui_refresh();
+}
+
+/* What would cut her off happens when she has said her answer. */
+static void after_answer(uint32_t now, bool speaking)
+{
+    if (!s_app.after_answer) return;
+    if (speaking) s_app.after_ms = now + 400;
+    if ((int32_t)(now - s_app.after_ms) < 0) return;
+    const uint8_t what = s_app.after_answer;
+    s_app.after_answer = 0;
+    if (what == AFTER_DARK) {
+        ui_go_home();
+        ui_screen_off();
+    } else if (what == AFTER_RESTART) {
+        app_restart();
+    } else if (what == AFTER_POWER_OFF) {
+        app_power_off();
+    } else {
+        s_app.set.theme = !s_app.set.theme;
+        app_settings_changed();
+        ui_restyle((ui_theme_t)s_app.set.theme);
+    }
 }
 
 #define LONG_ANSWER 330   /* bytes: more does not fit into the bubble */
@@ -871,6 +606,7 @@ static void handle_ai(const hal_ai_msg_t *m)
         ui_set_thinking(true);
         break;
     case HAL_AI_REPLY: {
+        const bool asked = s_app.thinking;
         thinking_end();
         ui_wake_screen();
         pet_face_t f = PET_FACE_HAPPY;
@@ -878,10 +614,13 @@ static void handle_ai(const hal_ai_msg_t *m)
         size_t len = strlen(m->text);
         uint32_t ms = (uint32_t)(2500 + len * 45);
         if (ms > 12000) ms = 12000;
+        if (asked) ui_go_home();      /* the answer is on her face; a page she opens comes after it */
         ui_react(f, ms, SFX_NONE);
         if (len > LONG_ANSWER) ui_read(m->heard, m->text);
         else if (len) ui_say(m->text, ms);
         s_ai_talking = true;
+        s_app.after_answer = 0;
+        s_app.after_ms = hal_millis() + LV_MIN(ms, 3000);
         apply_action(m->action);
         break;
     }
@@ -931,8 +670,6 @@ static void check_helpers(int64_t now)
         ui_wake_screen();
         if (s_app.pomo == POMO_WORK) {
             s_app.today.pomodoros++;
-            s_app.pet.coins += 2;
-            s_app.pet.xp += 3;
             s_app.pomo = POMO_BREAK;
             s_app.pomo_end = now + POMO_BREAK_S;
             ui_react(PET_FACE_HAPPY, 3000, SFX_WIN);
@@ -999,8 +736,7 @@ static void check_clock_events(int64_t now)
         ui_react(PET_FACE_SLEEPY, 3000, SFX_SLEEP);
         say(L_BEDTIME);
     }
-    if (s_app.greeted_day != day && tm.tm_hour >= 6 && tm.tm_hour < 11 && ui_screen_on() &&
-        !pet_is_egg(&s_app.pet) && !s_app.pet.asleep) {
+    if (s_app.greeted_day != day && tm.tm_hour >= 6 && tm.tm_hour < 11 && ui_screen_on()) {
         s_app.greeted_day = day;
         ui_react(PET_FACE_HAPPY, 2000, SFX_HAPPY);
         morning_brief();
@@ -1010,7 +746,7 @@ static void check_clock_events(int64_t now)
         profile_birthday(&s_app.prof, tm.tm_mon + 1, tm.tm_mday) && hal_time_valid()) {
         s_app.bday_said_day = day;
         char hb[96];
-        snprintf(hb, sizeof(hb), "Туған күніңмен, %s! Мен сенің досыңмын!", s_app.prof.owner[0] ? s_app.prof.owner : "досым");
+        snprintf(hb, sizeof(hb), "Туған күніңмен, %s!", s_app.prof.owner[0] ? s_app.prof.owner : "досым");
         ui_wake_screen();
         ui_go_home();
         ui_react(PET_FACE_HAPPY, 4000, SFX_EVOLVE);
@@ -1196,7 +932,8 @@ void app_phone_event(const gb_event_t *e)
     case GB_AI: {
         if (s_app.listening) break;
         if (e->asks) {   /* she speaks first: not into a call, an alarm or work */
-            if (s_app.thinking || ph->call_active || s_app.alarm_ringing || s_app.pomo == POMO_WORK || quiet_now()) break;
+            if (s_app.thinking || ph->call_active || s_app.alarm_ringing) break;
+            if (!e->sender[0] && (s_app.pomo == POMO_WORK || quiet_now())) break;   /* a command typed on the phone still counts */
         } else if (!s_app.answer_by_ms) {
             break;       /* too late, or not asked */
         }
@@ -1421,51 +1158,20 @@ static void tick_1s(lv_timer_t *t)
 {
     (void)t;
     const int64_t now = hal_clock();
-    uint32_t fresh = pet_tick(&s_app.pet, now, local_hour());
     if (s_app.alarm_ringing && alarm_timed_out(s_app.alarm_started, now)) alarm_stop();   /* nobody answered */
-
-    uint8_t stage = s_app.pet.stage;
-    if (stage != s_app.last_stage) {
-        if (s_app.last_stage == PET_STAGE_EGG) {
-            celebrate(L_HATCH, SFX_HATCH, "hatch");
-            char hi[64];
-            snprintf(hi, sizeof(hi), "Сәлем! Мен — %s!", s_app.pet.name);
-            ui_say(hi, 4000);
-        } else if (stage > s_app.last_stage) {
-            celebrate(L_EVOLVE, SFX_EVOLVE, "evolve");
-            /* grown up: tell the owner how to unlock the legendary form */
-            if (stage == PET_STAGE_ADULT && !s_app.pet.legend)
-                ui_say(pet_legend_hint_kk((pet_species_t)s_app.pet.species), 7000);
-        }
-        s_app.last_stage = stage;
-        app_save_now();
-    }
-    if (s_app.pet.legend && !s_app.last_legend) {
-        s_app.last_legend = true;
-        celebrate(L_LEGEND, SFX_EVOLVE, "legend");
-        ui_burst(FX_STAR, 12);
-        char msg[80];
-        snprintf(msg, sizeof(msg), "Мен енді %s!", pet_legend_name_kk((pet_species_t)s_app.pet.species));
-        ui_say(msg, 5000);
-        app_save_now();
-    }
-    if (fresh) alert_need(fresh);
-
     check_helpers(now);
     check_clock_events(now);
     if (s_app.restart_at && now >= s_app.restart_at) app_restart();
 
     if (((s_app.dirty || s_app.cal_dirty) && now - s_app.last_save >= SAVE_EVERY_S) || now - s_app.last_save >= 300) app_save_now();
-    /* stats drift every minute, the egg cracks, the pet hatches or grows: keep the pages current */
     if (ui_screen_on()) ui_refresh();
     ui_tick_1s();
 }
 
 /* Clock stepped (first network time after booting with a guessed clock): shift every deadline so
- * the pet does not think hours passed and timers keep their remaining time. */
+ * timers keep their remaining time. */
 static void apply_time_jump(int64_t d)
 {
-    pet_time_shift(&s_app.pet, d);
     int64_t *ts[] = {&s_app.timer_end, &s_app.pomo_end, &s_app.next_water, &s_app.next_stand,
                      &s_app.last_save, &s_last_ai_event, &s_last_steps_at, &s_app.alarm_started,
                      &s_app.phone.next_status, &s_app.phone.next_steps, &s_app.phone.weather_at,
@@ -1487,6 +1193,7 @@ static void tick_fast(lv_timer_t *t)
     ui_set_talking(s_ai_talking && busy);
     if (s_app.listening) face_set_mic_level(ui_face(), hal_mic_level());
     wake_tick(busy);
+    after_answer(hal_millis(), busy);
     if (s_app.alarm_ringing && !busy) hal_sfx(SFX_ALARM);
 
     serial_tick();
@@ -1523,7 +1230,7 @@ void app_init(void)
             pet_migrate_v3(&s_app.pet, &old, pet_save_v3_size()))
             s_app.dirty = true;  /* write it back in the new layout */
         else
-            pet_init(&s_app.pet, now, hal_rand());
+            pet_init(&s_app.pet);
     }
     if (pet_rename_default(&s_app.pet)) s_app.dirty = true;   /* an old default name (1.0-1.2) -> Эдит */
     if (!hal_store_load("day", &s_app.today, sizeof(s_app.today))) memset(&s_app.today, 0, sizeof(s_app.today));
@@ -1533,10 +1240,6 @@ void app_init(void)
     if (s_app.prof.owner[0]) snprintf(s_app.set.owner, sizeof(s_app.set.owner), "%s", s_app.prof.owner);
     sw_reset(&s_app.sw);
 
-    /* Catch up on the time the device was off before the UI shows anything. */
-    pet_tick(&s_app.pet, now, local_hour());
-    s_app.last_stage = s_app.pet.stage;
-    s_app.last_legend = s_app.pet.legend;
     s_app.last_save = now;
     s_last_steps_at = now;
 
@@ -1553,11 +1256,8 @@ void app_init(void)
     lv_timer_create(tick_1s, 1000, NULL);
     lv_timer_create(tick_fast, 100, NULL);
 
-    if (pet_is_egg(&s_app.pet)) say(L_EGG_INTRO);
-    else {
-        ui_react(PET_FACE_HAPPY, 1800, SFX_HAPPY);
-        say(L_HELLO);
-    }
+    ui_react(PET_FACE_HAPPY, 1800, SFX_HAPPY);
+    say(L_HELLO);
     const char *why = hal_reset_reason();
     if (why[0]) {   /* crashed, froze or lost power: say so, the reason is in Settings too */
         char msg[96];

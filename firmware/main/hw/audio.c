@@ -3,7 +3,7 @@
 // reply and records push-to-talk clips. Both codecs run at 16 kHz, 16 bit, 2 slots (as Waveshare's
 // examples do); we write the mono signal to both slots and average the two microphones.
 // When nothing plays or records and the app allows it, the microphone feeds the detector of the name
-// (core/kws.c) and, when nobody smarter can answer, the offline phrase recogniser (wake.c).
+// (core/kws.c), which also learns how the owner says it.
 #include "board.h"
 
 #include <math.h>
@@ -16,7 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
-#include "wake.h"
+#include "nvs.h"
 
 static const char *TAG = "audio";
 
@@ -45,19 +45,19 @@ static int16_t *s_rec;
 static volatile size_t s_rec_n;
 static volatile int s_volume = 70;
 static volatile bool s_volume_new;   /* the audio task writes it to the codec (I2C can wait 100 ms) */
-static bool s_wake_ok;                 /* model loaded */
-static volatile bool s_wake_on, s_wake_cmds;
+static volatile bool s_wake_on;
 static volatile kws_level_t s_level_name = KWS_NORMAL;
 static volatile bool s_name;           /* the name was heard */
 static kws_t *s_kws;
+static volatile bool s_learn, s_learn_new, s_own_new;   /* the audio task owns s_kws and takes these up */
+static volatile int s_learned;
+static volatile float s_sure;          /* the surest of the last second */
+static kws_voice_t s_own;              /* how the owner says it: model 0 = not learned */
 static int16_t *s_pre;                 /* ring of what the waiting microphone heard */
 static size_t s_pre_at, s_pre_n;
 static vad_t s_vad;                    /* audio task */
 static volatile vad_state_t s_speech;
 static volatile float s_room;          /* how loud the quiet here is */
-static volatile int s_voice_id = -1;   /* last phrase heard, -1 when none */
-static int16_t *s_wake_buf;            /* one MultiNet chunk of mono samples */
-static int s_wake_n;
 
 static void wake(void)
 {
@@ -118,7 +118,7 @@ static void rec_begin(void)
     s_recording = true;
 }
 
-/* 20 ms of microphone into the detector of the name and the phrase recogniser. */
+/* 20 ms of microphone into the detector of the name. */
 static void wake_listen_chunk(void)
 {
     static int16_t st[320 * 2], mono[320];
@@ -142,17 +142,33 @@ static void wake_listen_chunk(void)
         frames = 0;
         acc = 0;
     }
-    if (kws_feed(s_kws, mono, s_level_name)) s_name = true;
-    if (!s_wake_ok || !s_wake_cmds) return;
-    const int chunk = wake_chunk_samples();
-    for (int i = 0; i < 320; i++) {
-        s_wake_buf[s_wake_n++] = mono[i];
-        if (s_wake_n == chunk) {
-            s_wake_n = 0;
-            int id = wake_detect(s_wake_buf);
-            if (id >= 0) s_voice_id = id;   /* keeps listening: "Edith" may be followed by a command */
-        }
+    float rms = 0;
+    for (int i = 0; i < 320; i++) rms += (float)mono[i] * (float)mono[i];
+    rms = sqrtf(rms / 320) / 4000.0f;
+    s_level = s_level * 0.6f + (rms > 1 ? 1 : rms) * 0.4f;
+
+    if (s_own_new) {
+        s_own_new = false;
+        s_kws->own = s_own;
     }
+    const bool heard = kws_feed(s_kws, mono, s_level_name);
+    const float sure = kws_sure(s_kws);
+    s_sure = sure > s_sure ? sure : s_sure * 0.96f;
+    static kws_lesson_t lesson;
+    if (s_learn_new) {
+        s_learn_new = false;
+        memset(&lesson, 0, sizeof(lesson));
+    }
+    if (s_learn && s_learned < KWS_LESSONS) {
+        kws_voice_t v;
+        s_learned = kws_lesson(s_kws, &lesson, &v);
+        if (s_learned < KWS_LESSONS) return;
+        s_own = v;
+        s_kws->own = v;
+        s_name = false;
+        return;
+    }
+    if (heard) s_name = true;
 }
 
 static void apply_volume(void);
@@ -236,13 +252,63 @@ static void audio_task(void *arg)
             s_pre_n = 0;
             kws_reset(s_kws);
         }
-        if (s_wake_n) {   /* stopped mid-chunk: start clean next time */
-            s_wake_n = 0;
-            wake_reset();
-        }
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
     }
 }
+
+/* ---- how the owner says «Эдит»: kept in flash ---- */
+static void name_load(void)
+{
+    nvs_handle_t h;
+    size_t n = sizeof(s_own);
+    if (nvs_open("audio", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_blob(h, "name", &s_own, &n) != ESP_OK || n != sizeof(s_own)) memset(&s_own, 0, sizeof(s_own));
+    nvs_close(h);
+    s_own_new = true;
+}
+
+static void name_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("audio", NVS_READWRITE, &h) != ESP_OK) return;
+    if (s_own.model) nvs_set_blob(h, "name", &s_own, sizeof(s_own));
+    else nvs_erase_key(h, "name");
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+void audio_name_learn(bool on)
+{
+    if (on) {
+        s_learned = 0;
+        s_learn_new = true;
+        s_sure = 0;
+    }
+    s_learn = on;
+}
+
+int audio_name_learned(void)
+{
+    static bool saved;
+    const int n = s_learned;
+    if (n < KWS_LESSONS) saved = false;
+    else if (!saved) {              /* the caller's task writes the flash, not the audio task */
+        saved = true;
+        name_save();
+    }
+    return n;
+}
+
+bool audio_name_own(void) { return s_own.model == kws_model_id(); }
+
+void audio_name_forget(void)
+{
+    s_own.model = 0;
+    s_own_new = true;
+    name_save();
+}
+
+float audio_name_sure(void) { return s_sure; }
 
 esp_err_t audio_init(void)
 {
@@ -270,12 +336,8 @@ esp_err_t audio_init(void)
     s_kws = heap_caps_malloc(sizeof(kws_t), MALLOC_CAP_SPIRAM);
     if (!s_rec || !s_voice || !s_pre || !s_kws) return ESP_ERR_NO_MEM;
     kws_reset(s_kws);
-    if (wake_init() == ESP_OK) {
-        s_wake_buf = heap_caps_malloc(wake_chunk_samples() * sizeof(int16_t), MALLOC_CAP_INTERNAL);
-        s_wake_ok = s_wake_buf != NULL;
-    }
-    /* MultiNet needs a bigger stack than the player alone */
-    if (xTaskCreatePinnedToCore(audio_task, "audio", 12 * 1024, NULL, 6, &s_task, 1) != pdPASS) return ESP_ERR_NO_MEM;
+    name_load();
+    if (xTaskCreatePinnedToCore(audio_task, "audio", 8 * 1024, NULL, 6, &s_task, 1) != pdPASS) return ESP_ERR_NO_MEM;
     ESP_LOGI(TAG, "ready");
     return ESP_OK;
 }
@@ -389,18 +451,13 @@ float audio_mic_level(void) { return s_level; }
 
 vad_state_t audio_rec_speech(void) { return s_rec_n >= REC_SAMPLES ? VAD_DONE : s_speech; }
 
-void audio_wake_enable(bool on, bool commands, kws_level_t level)
+void audio_wake_enable(bool on, kws_level_t level)
 {
     if (on && !s_wake_on) s_name = false;
-    s_wake_cmds = commands;
     s_level_name = level;
+    if (!on && s_wake_on) s_level = 0;
     s_wake_on = on && s_kws;
     wake();
-}
-
-int audio_voice_heard(void)
-{
-    return __atomic_exchange_n(&s_voice_id, -1, __ATOMIC_ACQ_REL);
 }
 
 bool audio_name_heard(void)

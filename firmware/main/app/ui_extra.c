@@ -53,6 +53,7 @@ void helper_open_torch(void)
     lv_obj_t *scr = open_x("", COL_TEXT);
     X.torch = true;
     lv_obj_set_style_bg_color(scr, lv_color_white(), 0);
+    lv_obj_set_style_bg_image_src(scr, NULL, 0);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, close_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *l = ui_label(scr, &font_edith_m, lv_color_hex(0x8A8F98), "Өшіру үшін бас");
@@ -113,48 +114,42 @@ void helper_open_toss(void)
 }
 
 /* ---- what to say -------------------------------------------------------------------------------------- */
+static void learn_cb(lv_event_t *e)
+{
+    (void)e;
+    helper_open_learn();
+}
+
 void helper_open_voice_help(void)
 {
     lv_obj_t *l = ui_list(open_x("Дауыс", COL_AI));
+    ui_list_row(l, ICON_MIC, COL_AI, "Дауысымды жатта", "", learn_cb, NULL);
     lv_obj_t *h = ui_label(l, &font_edith_s, COL_MUTED,
                            app()->set.wake_word ? "Алдымен «Эдит» де, сосын:" : "Баптаудан «Эдит» тыңдауды қос");
     lv_obj_set_width(h, 300);
     lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+    /* examples: the phone understands any words, and everything Edith can do herself (core/devcmd.h) */
     static const struct {
         const char *icon, *say;
         uint32_t color;
-    } SAY[] = {   /* phrases from core/voice_cmd.c */
-        { ICON_CLOCK, "Сағат неше?", 0x5EB0FF },
-        { ICON_HOURGLASS, "Бес минутқа таймер", 0xFFA447 },
-        { ICON_STOP, "Таймерді тоқтат", 0xFFA447 },
-        { ICON_MUSIC, "Музыка қос", 0xFF8CC0 },
-        { ICON_NEXT, "Келесі ән", 0xFF8CC0 },
-        { ICON_VOLUME, "Қаттырақ", 0xFF8CC0 },
-        { ICON_PHONE, "Телефонымды тап", 0xA597FF },
-        { ICON_WIND, "Тыныс алайық", 0x5EB0FF },
-        { ICON_GAMEPAD, "Ойнайық", 0xFFD15C },
-        { ICON_SMILE, "Қалайсың?", 0x43DB7D },
-        { ICON_MOON, "Қайырлы түн", 0xA597FF },
-    };
-    static const struct {
-        const char *icon, *say;
-        uint32_t color;
-    } ASK[] = {   /* the phone understands these in any words */
-        { ICON_BELL, "Тоғызда еске сал", 0xFFD54A },
+    } SAY[] = {
+        { ICON_QUESTION, "Ең биік тау қайсы?", 0xA597FF },
         { ICON_ROUTE, "Арбатқа апар", 0x5EB0FF },
+        { ICON_MUSIC, "Музыка қос", 0xFF8CC0 },
+        { ICON_HOURGLASS, "Бес минутқа таймер", 0xFFA447 },
+        { ICON_BELL, "Жетіде оят", 0xFFA447 },
+        { ICON_BELL, "Тоғызда еске сал", 0xFFD54A },
         { ICON_PHONE, "Анама қоңырау шал", 0x43DB7D },
+        { ICON_SUN, "Жарықты көтер", 0xFFD15C },
+        { ICON_VOLUME, "Дыбысты азайт", 0xFF8CC0 },
         { ICON_CLOUD, "Ауа райы қандай?", 0x5EB0FF },
-        { ICON_ID_CARD, "Атым кім?", 0xFFB454 },
+        { ICON_MAGIC, "Ғарыш стилін қос", 0xA597FF },
+        { ICON_MEGAPHONE, "Телефонымды тап", 0x43DB7D },
     };
-    const bool ai = app_ai_ready();
-    if (ai) {
-        for (size_t i = 0; i < sizeof(ASK) / sizeof(ASK[0]); i++)
-            ui_list_row(l, ASK[i].icon, lv_color_hex(ASK[i].color), ASK[i].say, "", NULL, NULL);
-    }
     for (size_t i = 0; i < sizeof(SAY) / sizeof(SAY[0]); i++)
         ui_list_row(l, SAY[i].icon, lv_color_hex(SAY[i].color), SAY[i].say, "", NULL, NULL);
-    lv_obj_t *f = ui_label(l, &font_edith_s, COL_MUTED, ai ? "Өз сөзіңмен айта бер,\nқалғанын телефон түсінеді." : "Интернетсіз істейді.\nОрысша, ағылшынша да түсінеді.");
+    lv_obj_t *f = ui_label(l, &font_edith_s, COL_MUTED, app_ai_ready() ? "Өз сөзіңмен айта бер." : "Телефонда «Эдит» қосымшасы\nқосулы болу керек.");
     lv_obj_set_style_text_align(f, LV_TEXT_ALIGN_CENTER, 0);
 }
 
@@ -195,8 +190,8 @@ void ui_tips_open(void)
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_GESTURE_BUBBLE);
     tip(o, ICON_UP, "Жылдам баптау", LV_ALIGN_TOP_MID, 0, 26, COL_ENERGY);
-    tip(o, ICON_LEFT, "Эдит", LV_ALIGN_LEFT_MID, 30, -6, COL_ACCENT);
-    tip(o, ICON_RIGHT, "Бүгін", LV_ALIGN_RIGHT_MID, -28, -6, COL_CLEAN);
+    tip(o, ICON_LEFT, "Бүгін", LV_ALIGN_LEFT_MID, 28, -6, COL_CLEAN);
+    tip(o, ICON_RIGHT, "Хабар", LV_ALIGN_RIGHT_MID, -28, -6, COL_AI);
     lv_obj_t *b = ui_label(o, &font_edith_s, COL_AI, "Құралдар\n" ICON_DOWN);
     lv_obj_set_style_text_align(b, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(b, LV_ALIGN_BOTTOM_MID, 0, -26);

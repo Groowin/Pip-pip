@@ -49,8 +49,35 @@ static void test_notify_text(void)
     CHECK(!strcmp(ev.body, "na\xC3\xAFve"));
 }
 
+static const char *body_of(const char *escaped)
+{
+    char line[512];
+    snprintf(line, sizeof(line), "GB({\"t\":\"notify\",\"id\":1,\"body\":\"%s\"})", escaped);
+    CHECK(parse(line));
+    return ev.body;
+}
+
+static void test_emoji(void)
+{
+    CHECK(!strcmp(body_of("\\u2764\\ufe0f!"), "\u2764!"));                          /* "as a picture" */
+    CHECK(!strcmp(body_of("\\ud83d\\udc4d\\ud83c\\udffd ok"), "\U0001F44D ok"));       /* skin */
+    CHECK(!strcmp(body_of("\\ud83e\\udd37\\ud83c\\udffb\\u200d\\u2642\\ufe0fx"), "\U0001F937x"));  /* joined */
+    CHECK(!strcmp(body_of("\\ud83d\\udc68\\u200d\\ud83d\\udc69\\u200d\\ud83d\\udc67"), "\U0001F468"));
+    CHECK(!strcmp(body_of("\\ud83c\\uddf0\\ud83c\\uddff\\ud83c\\uddf9\\ud83c\\uddf7"), "\U000F011D\U000F01FF"));   /* KZ TR */
+    CHECK(!strcmp(body_of("\\ud83c\\uddf0a"), "a"));                                 /* half a flag */
+    CHECK(!strcmp(body_of("1\\ufe0f\\u20e3"), "1"));
+    CHECK(!strcmp(body_of("\\ud835\\udc00\\ud835\\udc1b\\uff01"), "Ab!"));             /* dressed up letters */
+    CHECK(!strcmp(body_of("a\\u200db"), "ab"));                                        /* not an emoji before it */
+    CHECK(!strcmp(body_of("\\u2018a\\u2019 \\u201cb\\u201d"), "'a' \"b\""));
+}
+
 static void test_edith_app(void)
 {
+    /* several things to do in one answer */
+    char line[400], act[GB_ACTION_MAX] = "";
+    while (strlen(act) + 9 < sizeof(act)) strcat(act, "volume:5;");
+    snprintf(line, sizeof(line), "GB({\"t\":\"ai\",\"line\":\"Hi\",\"action\":\"%s\"})", act);
+    CHECK(parse(line) && !strcmp(ev.sender, act));
     CHECK(parse("GB({\"t\":\"edith\",\"ai\":true,\"owner\":\"\\u0410\\u043b\\u043c\\u0430\\u0441\"})"));
     CHECK(ev.type == GB_APP && ev.on && !strcmp(ev.title, "Алмас"));
     CHECK(parse("GB({\"t\":\"edith\",\"ai\":false})") && !ev.on && !ev.title[0]);
@@ -417,6 +444,7 @@ int main(void)
     test_store();
     test_garbage();
     test_notify_text();
+    test_emoji();
     test_edith_app();
     test_long_body_cut();
     test_time();

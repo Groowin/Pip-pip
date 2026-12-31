@@ -15,9 +15,6 @@ eye_shape_t eyes_for_face(pet_face_t f)
     case PET_FACE_ANGRY: e.tilt = 0.28f; e.lid_top = 0.3f; break;
     case PET_FACE_SLEEPY: e.lid_top = 0.55f; break;
     case PET_FACE_SLEEPING: e.lid_top = 0.92f; break;
-    case PET_FACE_HUNGRY: e.dy = 18; e.lid_top = 0.15f; break;
-    case PET_FACE_SICK: e.lid_top = 0.35f; e.dx = -6; e.dy = 8; break;
-    case PET_FACE_EATING: e.lid_bot = 0.3f; e.h = 130; break;
     default: break;   /* idle and unknown values */
     }
     return e;

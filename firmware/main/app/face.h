@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Edith's face: two glowing robot eyes (colour by personality, glow when legendary) or, before it
-// switches on, a box with a loading bar. Vector drawing, no bitmaps, animated by its own 16 ms timer
-// that redraws only what moved.
+// Edith's face: two glowing robot eyes in the colour of her character. Vector drawing, no bitmaps, animated by
+// its own timer that redraws only what moved.
 #pragma once
 
 #include <stdbool.h>
@@ -20,31 +19,22 @@ typedef enum {
     FX_ZZZ,
     FX_NOTE,
     FX_SPARKLE,
-    FX_CRUMB,
     FX_TEAR,
     FX_BUBBLE,
     FX_COUNT,
 } face_fx_t;
 
-/* What the pet looks like right now (from pet_t). */
 typedef struct {
-    pet_stage_t stage;
-    pet_form_t  form;
-    pet_face_t  rest;        /* resting expression from pet_face() */
-    uint8_t     poop;
-    bool        lights_off;
-    float       hatch;       /* 0..1 while an egg: how close to hatching */
-    pet_species_t species;
-    bool        legend;
-    pet_species_t egg_lean;  /* box: who would switch on now (tints the slot light) */
+    pet_species_t species;       /* her character: the colour of the eyes */
 } face_look_t;
 
-/* Fills look from the pet (rest expression, stage, species ...). now = epoch s. */
-void face_look_from_pet(face_look_t *look, const pet_t *p, int64_t now);
+/* What she is busy with. Thinking: a "hmm" first, then she looks it up in a book, then with a magnifying glass. */
+typedef enum { FACE_PLAIN = 0, FACE_THINKING } face_mode_t;
 
 lv_obj_t *face_create(lv_obj_t *parent, int32_t size);
 void face_set_look(lv_obj_t *face, const face_look_t *look);
-/* Temporary expression for ms milliseconds, then back to the resting one. */
+void face_set_mode(lv_obj_t *face, face_mode_t mode);
+/* Temporary expression for ms milliseconds, then back to calm. */
 void face_react(lv_obj_t *face, pet_face_t expr, uint32_t ms);
 /* Finger touched at screen point (x, y): eyes squash and look there. */
 void face_poke(lv_obj_t *face, int32_t x, int32_t y);

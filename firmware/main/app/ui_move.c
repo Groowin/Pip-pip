@@ -193,11 +193,7 @@ static void reps_show(int count)
 {
     const bool was = P.shown >= s_goal, done = count >= s_goal;
     if (P.shown >= 0 && count > P.shown && !done) ui_sfx(SFX_TAP);
-    if (P.shown >= 0 && done && !was) {
-        ui_sfx(SFX_HAPPY);
-        app()->pet.xp += 2;
-        app_mark_dirty();
-    }
+    if (P.shown >= 0 && done && !was) ui_sfx(SFX_HAPPY);
     if (P.shown < 0 || was != done) {
         ui_glow_set(P.glow, done ? COL_GOOD : COL_REPS, done ? 90 : 45);
         ui_ring_color(P.ring, done ? COL_GOOD : COL_REPS);

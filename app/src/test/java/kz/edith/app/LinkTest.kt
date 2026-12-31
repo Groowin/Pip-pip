@@ -100,6 +100,6 @@ class LinkTest {
     }
 
     private companion object {
-        fun settle() { repeat(3) { org.robolectric.shadows.ShadowLooper.shadowMainLooper().idle(); Thread.sleep(50); org.robolectric.shadows.ShadowLooper.getAllLoopers().forEach { org.robolectric.Shadows.shadowOf(it).idle() } } }
+        fun settle() { repeat(3) { org.robolectric.shadows.ShadowLooper.shadowMainLooper().idle(); Thread.sleep(50); org.robolectric.shadows.ShadowLooper.getAllLoopers().forEach { runCatching { org.robolectric.Shadows.shadowOf(it).idle() } }   /* one of another test may be ending */ } }
     }
 }

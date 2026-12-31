@@ -47,7 +47,7 @@ LV_FONT_DECLARE(font_edith_icon)   /* 64 px, the icons of the dial only */
 #define COL_AI        lv_color_hex(0xA597FF)
 
 /* Four pages, left to right; home is the second one, where Edith starts. */
-typedef enum { PAGE_PET = 0, PAGE_HOME, PAGE_TODAY, PAGE_PHONE, PAGE_COUNT } ui_page_t;
+typedef enum { PAGE_TODAY = 0, PAGE_HOME, PAGE_PHONE, PAGE_COUNT } ui_page_t;   /* left to right */
 
 void ui_init(void);
 void ui_restyle(ui_theme_t t);                   /* another style: builds the main screen again */
@@ -105,25 +105,21 @@ void      ui_close_sub_screen(void);
 void      ui_toast(const char *text);
 
 /* Pages (ui_pages.c / ui_phone.c). */
-void page_pet_create(lv_obj_t *tile);
-void page_pet_refresh(void);
-void page_home_create(lv_obj_t *tile);
+void page_home_create(lv_obj_t *page);
 void page_home_refresh(void);
 void page_home_tick(void);
 void page_home_bubble(int32_t height);           /* speech bubble shown (0 = gone): Edith makes room */
-void page_today_create(lv_obj_t *tile);
+void page_today_create(lv_obj_t *page);
 void page_today_refresh(void);
 void helper_tick(void);                          /* open timer / pomodoro screen, once a second */
 
-void helper_open_care(void);
-void helper_open_games(void);
 void helper_open_timer(void);
 void helper_open_pomodoro(void);
 void helper_open_alarm(void);
 void helper_open_reminders(void);
 void helper_open_breath(void);
-void helper_open_magic(void);
 void helper_open_settings(void);
+void helper_open_learn(void);        /* «Эдит» in the owner's voice */
 void helper_open_style(void);
 
 /* ui_dial.c: every tool on a dial. */
@@ -160,7 +156,7 @@ void ui_calendar_changed(void);                  /* the phone sent or removed an
 lv_obj_t *ui_qr(lv_obj_t *parent, int32_t size, const char *text);   /* QR code on a white tile */
 
 /* Phone (ui_phone.c). */
-void page_phone_create(lv_obj_t *tile);
+void page_phone_create(lv_obj_t *page);
 void page_phone_refresh(void);
 void ui_phone_changed(void);                     /* phone state, list or music changed */
 void ui_phone_notify(const notif_t *n);          /* new notification card */
@@ -171,9 +167,6 @@ bool ui_phone_call_visible(void);
 void phone_open_music(void);
 void phone_open_pairing(void);
 
-void game_catch_open(void);
-void game_simon_open(void);
-void game_reflex_open(void);
 
 #ifdef __cplusplus
 }

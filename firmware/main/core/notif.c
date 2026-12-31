@@ -24,8 +24,8 @@ static void fill(notif_t *n, const gb_event_t *e, int64_t now)
     n->unread = true;
     snprintf(n->src, sizeof(n->src), "%s", e->src);
     const char *t = e->sender[0] ? e->sender : e->title[0] ? e->title : e->src;
-    snprintf(n->title, sizeof(n->title), "%s", t);
-    gb_utf8_cut(n->title, sizeof(n->title) - 1);   /* sender may be cut mid-character by snprintf */
+    snprintf(n->title, sizeof(n->title), "%.*s", (int)sizeof(n->title) - 1, t);
+    gb_utf8_cut(n->title, sizeof(n->title) - 1);   /* it may be cut in the middle of a character */
     snprintf(n->body, sizeof(n->body), "%s", e->body);
 }
 

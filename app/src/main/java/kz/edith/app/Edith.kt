@@ -50,9 +50,12 @@ class Edith(private val app: Context) : EdithLink.Listener {
     val finder by lazy { FindPhone(app, this) }
     val speaker by lazy { Speaker(app, this) }
     private val doer by lazy { Doer(app, this) }
+    private val wiki = Wiki()
 
     /** Firmware 2.3.0 and later: long texts, her voice, questions of her own. */
     val modern: Boolean get() = atLeast(now.value.firmware, 2, 3)
+    /** Firmware 2.4.0 and later: every command of core/devcmd.h, several at once. */
+    val obeys: Boolean get() = atLeast(now.value.firmware, 2, 4)
     val textMax: Int get() = if (modern) 1900 else 500
     /** The last recording that came from her, to be listened to. Only in memory. */
     @Volatile var lastClip: ByteArray? = null
@@ -146,15 +149,26 @@ class Edith(private val app: Context) : EdithLink.Listener {
 
     private fun reply(a: Answer, asks: Boolean = false) {
         val voice = speaker.reachesEdith()
-        send(ToEdith.answer(true, a.face, a.line, a.heard, (a.action as? Action.OnEdith)?.text ?: "", if (modern) 1100 else 400, asks, a.more && modern, voice))
+        val act = if (obeys) a.onEdith else a.onEdith.substringBefore(';')
+        send(ToEdith.answer(true, a.face, a.line, a.heard, act, if (modern) 1100 else 400, asks, a.more && modern, voice, if (obeys) 159 else 23))
         if (voice) speaker.onEdith(a.line)
+        (a.action as? Action.Route)?.let { io.schedule({ leading(it.to) }, 2500, TimeUnit.MILLISECONDS) }
+    }
+
+    /** The way screen opens on Edith at once; the map's first turn takes its place, or it goes when none comes. */
+    private fun leading(to: String) {
+        if (!obeys || now.value.turn != null) return
+        send(ToEdith.nav("$to: жол ізделіп жатыр", "", "", "continue", null))
+        io.schedule({ if (now.value.turn == null) send(ToEdith.navEnd()) }, 90, TimeUnit.SECONDS)
     }
 
     /** From the phone's own microphone or keyboard. texts: what was typed, or what the phone may have heard. */
     fun askHere(wav: ByteArray?, texts: List<String>?, aloud: Boolean = false) = ask(wav, texts, "{}") { a, why ->
         if (aloud) speaker.here(a?.line ?: why)
         if (a == null) tell(texts?.firstOrNull() ?: "", why)
-        else (a.action as? Action.OnEdith)?.let { doer.onEdithFromPhone(it.text) }
+        else if (a.onEdith.isNotEmpty() && obeys && now.value.link == Link.READY) send(ToEdith.answer(true, a.face, a.line, a.heard, a.onEdith, 1100, asks = true, actionMax = 159))
+        else if (a.onEdith.isNotEmpty()) doer.onEdithFromPhone(a.onEdith)
+        (a?.action as? Action.Route)?.let { leading(it.to) }
     }
 
     fun tell(heard: String, line: String) { store.addTalk(Turned(heard, line, System.currentTimeMillis())); changed() }
@@ -168,8 +182,12 @@ class Edith(private val app: Context) : EdithLink.Listener {
             var a: Answer? = null
             try {
                 if (store.aiOn) {
-                    val backup = if (texts != null) 2000 else if (Speech.hearsEdith(app)) 6000 else 0
-                    val r = think(Mind.system(state, store.facts, nowText(), store.owner), store.talk, wav, texts, end - backup)
+                    val backup = if (texts != null) 3500 else if (Speech.hearsEdith(app)) 6000 else 0
+                    var said = texts
+                    // Google's recogniser knows Kazakh better than Whisper does; the AI gets all of its guesses
+                    if (said == null && store.aiKeys.firstOrNull()?.let(Brain::isOther) == true && Speech.hearsEdith(app))
+                        said = Speech.hear(app, wav!!.copyOfRange(44, wav.size), 7000).texts.ifEmpty { null }
+                    val r = think(Mind.system(state, store.facts, nowText(), store.owner), store.talk, wav, said, end - backup)
                     a = r.first
                     why = r.second
                 }
@@ -177,7 +195,7 @@ class Edith(private val app: Context) : EdithLink.Listener {
             } catch (_: Exception) {
                 why = "Бірдеңе дұрыс болмады. Қайта сұра."
             }
-            val told = a?.let { it.copy(heard = it.heard.ifEmpty { texts?.first() ?: "" }, line = doer.run(it.action) ?: it.line) }
+            val told = a?.let { it.copy(heard = it.heard.ifEmpty { texts?.first() ?: "" }, line = doer.run(it.action) ?: done(it)) }
                 ?.let { it.copy(line = Mind.clean(it.line)) }
             now.update { it.copy(thinking = false, face = told?.face ?: "sad") }
             if (told != null) {
@@ -188,6 +206,14 @@ class Edith(private val app: Context) : EdithLink.Listener {
             done(told, why)
             io.schedule({ now.update { it.copy(face = "idle") } }, 8, TimeUnit.SECONDS)
         }
+    }
+
+    /** What was only promised is done by now. */
+    private fun done(a: Answer): String = if (!Mind.isPromise(a.line)) a.line else when (val x = a.action) {
+        is Action.Music -> "Қостым: ${x.what}."
+        is Action.Route -> "Кеттік: ${x.to}."
+        null, is Action.Search -> a.line
+        else -> "Дайын."
     }
 
     /** Asks the owner's AI services one after the other; or says why none of them answered. */
@@ -204,8 +230,13 @@ class Edith(private val app: Context) : EdithLink.Listener {
                     val h = Speech.hear(app, wav!!.copyOfRange(44, wav.size), minOf(8000, end - now))
                     written = h.texts.firstOrNull() ?: throw NoAnswer(h.why)
                 }
-                val a = b.ask(system, talk, wav.takeIf { written == null }, written, if (i < brains.lastIndex) now + (end - now) * 6 / 10 else end)
-                return (if (a.action is Action.Look) looked(a, a.action.question, brains, end) else a) to ""
+                val guesses = texts.orEmpty().drop(1).distinct().take(4)
+                val said = written?.let { if (guesses.isEmpty()) it else "$it\n(the speech recogniser was not sure; it may also be: ${guesses.joinToString(" | ")})" }
+                val a = b.ask(system, talk, wav.takeIf { written == null }, said, if (i < brains.lastIndex) now + (end - now) * 6 / 10 else end)
+                    .let { x -> if (said != null && (x.heard.isEmpty() || x.heard == said)) x.copy(heard = written!!) else x }
+                val question = (a.action as? Action.Look)?.question
+                    ?: a.heard.takeIf { it.isNotEmpty() && Mind.isPromise(a.line) && (a.action == null || a.action is Action.Search) }
+                return (if (question != null) looked(a, question, system, brains, end) else a) to ""
             } catch (e: NoAnswer) {
                 if (why.isEmpty()) why = e.message!!
             }
@@ -213,10 +244,21 @@ class Edith(private val app: Context) : EdithLink.Listener {
         return null to why.ifEmpty { "ЖИ жауап бермеді. Сәлден кейін қайта сұра." }
     }
 
-    /** Fresh facts: the web is read for the answer. What cannot be found so is opened on the phone. */
-    private fun looked(a: Answer, question: String, brains: List<Brain>, end: Long): Answer {
-        for (b in brains) b.lookUp(lookPrompt(question, nowText()), end)?.let { return a.copy(line = it, action = null, more = false) }
-        return if (a.line.isNotEmpty()) a.copy(action = null) else a.copy(line = "Нақты жауабын таппадым, телефонда Google-дан аштым.", action = Action.Search(question))
+    /** Fresh facts: the web is read for the answer. When that fails, what the AI knows itself, with an encyclopedia
+     *  beside it: the owner gets an answer, not a promise. */
+    private fun looked(a: Answer, question: String, system: String, brains: List<Brain>, end: Long): Answer {
+        fun left() = end - System.currentTimeMillis()
+        for (b in brains) if (left() > 7000) b.lookUp(lookPrompt(question, nowText()), end - 5000)?.takeIf { !Mind.isPromise(it) }?.let { return a.copy(line = it, action = null, more = false) }
+        val pages = if (left() > 5000) wiki.find(question, end - 3500) else emptyList()
+        val found = pages.joinToString("\n") { "${it.title}: ${it.text.take(500)}" }
+        for (b in brains) if (left() > 1500) try {
+            val own = b.ask(Mind.withoutWeb(system, found), emptyList(), null, question, end)
+            if (own.line.isNotBlank() && own.action !is Action.Look && !Mind.isPromise(own.line)) return a.copy(face = own.face, line = own.line, action = null, more = own.more)
+        } catch (_: NoAnswer) {
+        }
+        if (pages.isNotEmpty()) return a.copy(line = Wiki.brief(pages[0]), action = null, more = false)
+        return if (a.line.isNotEmpty() && !Mind.isPromise(a.line)) a.copy(action = null)
+        else a.copy(line = "Нақты жауабын таппадым, телефонда Google-дан аштым.", action = Action.Search(question))
     }
 
     // --- Edith speaks first ---
@@ -249,6 +291,7 @@ class Edith(private val app: Context) : EdithLink.Listener {
         val heard = if (texts != null) Speech.Heard(texts, "") else Speech.hear(app, wav!!.copyOfRange(44, wav.size), end - System.currentTimeMillis())
         if (heard.texts.isEmpty()) return null to aiWhy.ifEmpty { heard.why }
         val a = Rules.answer(heard.texts, LocalDateTime.now(), store.owner, store.talk.lastOrNull()?.takeIf { System.currentTimeMillis() - it.at < 90_000 }) { Weather.spoken(this) }
+        if (a.action is Action.Search && Rules.isQuestion(a.heard)) wiki.find(a.heard, end).firstOrNull()?.let { return a.copy(face = "happy", line = Wiki.brief(it), action = null) to "" }
         if (a.action !is Action.Search || aiWhy.isEmpty()) return a to ""
         // the search is only the second best: say why, and without internet do not pretend
         return if (aiWhy.startsWith("Интернет")) null to aiWhy else a.copy(line = "$aiWhy Әзірше Google-дан аштым.") to ""

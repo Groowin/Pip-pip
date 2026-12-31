@@ -292,8 +292,9 @@ typedef struct {
     char src[32], title[96], subject[96], sender[64], tel[64], name[96], number[64], track[96], artist[64];
     char txt[64], loc[96], loc2[64];
     char body[GB_TEXT_MAX];
+    char icon[GB_ICON_BYTES * 4 / 3 + 8];
     double id, temp, hi, lo, hum, rain, code, dur, ts, cal_dur;
-    bool has_temp, has_hi, has_lo, n_bool, all_day;
+    bool has_temp, has_hi, has_lo, n_bool, all_day, ai, failed;
 } fields_t;
 
 typedef struct { const char *key; size_t off, cap; } str_field_t;
@@ -303,6 +304,7 @@ static const str_field_t STR_FIELDS[] = {
     SF("sender", sender), SF("tel", tel), SF("name", name), SF("number", number), SF("track", track),
     SF("artist", artist), SF("txt", txt), SF("loc", loc), SF("location", loc2), SF("body", body),
     SF("description", body), SF("instr", title), SF("distance", number), SF("action", cmd), SF("eta", eta),
+    SF("icon", icon), SF("face", src), SF("line", body), SF("heard", title),
 };
 
 static int32_t kelvin_to_c(double k) { return (int32_t)lround(k - 273.15); }
@@ -331,6 +333,26 @@ static gb_nav_t nav_action(const char *w)
     for (int i = 0; i < GB_NAV_COUNT; i++)
         if (!strcmp(w, NAV_WORDS[i])) return (gb_nav_t)i;
     return GB_NAV_CONTINUE;
+}
+
+/* Base64 to at most cap bytes; returns the bytes the text holds (more than cap: it does not fit). */
+static size_t b64_bytes(const char *s, uint8_t *out, size_t cap)
+{
+    uint32_t acc = 0;
+    int bits = 0;
+    size_t n = 0;
+    for (; *s; s++) {
+        const int v = b64v(*s);
+        if (v < 0) continue;
+        acc = (acc << 6) | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (n < cap) out[n] = (uint8_t)(acc >> bits);
+            n++;
+        }
+    }
+    return n;
 }
 
 static bool parse_gb(const char *json, gb_event_t *out)
@@ -386,6 +408,8 @@ static bool parse_gb(const char *json, gb_event_t *out)
             else if (!strcmp(key, "durationInSeconds")) f.cal_dur = num;
             else if (!strcmp(key, "n")) f.n_bool = bl;
             else if (!strcmp(key, "allDay")) f.all_day = bl;
+            else if (!strcmp(key, "ai")) f.ai = bl;
+            else if (!strcmp(key, "ok")) f.failed = !bl;
         }
         ws(&r);
         if (*r.s == ',') { r.s++; ws(&r); }
@@ -453,6 +477,18 @@ static bool parse_gb(const char *json, gb_event_t *out)
         copy_text(out->title, sizeof(out->title), f.title);
         copy_text(out->sender, sizeof(out->sender), f.number);
         copy_text(out->src, sizeof(out->src), f.eta);
+        if (b64_bytes(f.icon, (uint8_t *)out->body, GB_ICON_BYTES) == GB_ICON_BYTES) out->icon_len = GB_ICON_BYTES;
+        else out->body[0] = 0;
+    } else if (!strcmp(f.t, "edith")) {
+        out->type = GB_APP;
+        out->on = f.ai;
+    } else if (!strcmp(f.t, "ai")) {
+        out->type = GB_AI;
+        out->on = !f.failed;
+        copy_text(out->src, sizeof(out->src), f.src);
+        copy_text(out->title, sizeof(out->title), f.title);
+        copy_text(out->body, sizeof(out->body), f.body);
+        copy_text(out->sender, sizeof(out->sender), f.cmd);
     } else {
         return false;   /* alarm, vibrate, http, ... are not used */
     }
@@ -544,6 +580,13 @@ size_t gb_fmt_find_phone(char *out, size_t n, bool on)
 size_t gb_fmt_steps(char *out, size_t n, uint32_t steps)
 {
     return fit(snprintf(out, n, "\r\n{\"t\":\"act\",\"stp\":%u,\"rt\":1}\r\n", (unsigned)steps), n);
+}
+
+size_t gb_fmt_voice(char *out, size_t n, const char *what, uint32_t samples, const char *state_json)
+{
+    if (strcmp(what, "end") != 0) return fmt_cmd(out, n, "voice", what);
+    return fit(snprintf(out, n, "\r\n{\"t\":\"voice\",\"n\":\"end\",\"samples\":%u,\"st\":%s}\r\n", (unsigned)samples,
+                        state_json && state_json[0] == '{' ? state_json : "{}"), n);
 }
 
 size_t gb_fmt_version(char *out, size_t n, const char *fw)

@@ -29,3 +29,4 @@ tests/test_profile
 tests/test_storeq
 tests/test_now
 tests/test_reps
+tests/test_adpcm

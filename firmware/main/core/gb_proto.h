@@ -15,7 +15,8 @@ extern "C" {
 #define GB_TEXT_MAX 512   /* UTF-8 bytes incl. NUL, cut on a code point boundary */
 
 typedef enum { GB_NONE = 0, GB_NOTIFY, GB_NOTIFY_DEL, GB_CALL, GB_MUSIC_INFO, GB_MUSIC_STATE,
-               GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME, GB_CAL_SYNC, GB_NAV } gb_type_t;
+               GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME, GB_CAL_SYNC, GB_NAV,
+               GB_APP, GB_AI } gb_type_t;
 typedef enum { GB_CALL_INCOMING, GB_CALL_OUTGOING, GB_CALL_START, GB_CALL_END, GB_CALL_OTHER } gb_call_t;
 /* The next turn, in the words Gadgetbridge uses for it (gb_proto.c, NAV_WORDS). */
 typedef enum { GB_NAV_CONTINUE = 0, GB_NAV_LEFT, GB_NAV_LEFT_SLIGHT, GB_NAV_LEFT_SHARP, GB_NAV_RIGHT,
@@ -30,7 +31,11 @@ typedef struct {
     /* notify: title, sender, body; call: title = name, sender = number;
      * musicinfo: title = track, sender = artist; weather: title = place, body = description;
      * calendar: title, body = description, sender = location;
-     * nav: title = street or instruction, sender = distance to the turn, src = arrival time */
+     * nav: title = street or instruction, sender = distance to the turn, src = arrival time,
+     *      body = the map's own arrow (icon_len bytes, see GB_ICON), when it sends one;
+     * The Edith app only (not Gadgetbridge):
+     * app: on = it can answer questions (AI);
+     * ai: src = face, title = what the owner said, body = the answer, sender = action, on = it worked */
     gb_call_t call;
     gb_nav_t  nav;
     bool      playing, on;                 /* musicstate play / find n / nav: a route is being followed */
@@ -38,9 +43,15 @@ typedef struct {
     int64_t   ts;                          /* calendar timestamp, time: unix s */
     int32_t   tz_min;                      /* time: zone offset minutes */
     bool      all_day;
+    uint16_t  icon_len;                    /* nav: 0 or GB_ICON_BYTES */
 } gb_event_t;
 
-typedef struct { char buf[1536]; size_t n; bool overflow; } gb_rx_t;
+/* The map's arrow: GB_ICON x GB_ICON pixels, 2 bits of cover each, first pixel in the high bits. */
+#define GB_ICON       44
+#define GB_ICON_BYTES (GB_ICON * GB_ICON / 4)
+
+/* 400 bytes of Kazakh text are 200 letters of six characters each (\uXXXX), twice with what was heard. */
+typedef struct { char buf[2560]; size_t n; bool overflow; } gb_rx_t;
 
 void   gb_rx_init(gb_rx_t *rx);
 /* Feed raw bytes; calls cb for every complete line (without \x10 and \r\n). A line longer than the
@@ -58,6 +69,9 @@ size_t gb_fmt_call(char *out, size_t n, const char *cmd);
 size_t gb_fmt_notify(char *out, size_t n, const char *cmd, int64_t id);
 size_t gb_fmt_find_phone(char *out, size_t n, bool on);
 size_t gb_fmt_steps(char *out, size_t n, uint32_t steps);
+/* The owner's question, recorded here and sent beside these lines as ADPCM blocks: "start", then "end" with
+ * the number of samples and our state (a JSON object). "cancel": nothing to send. */
+size_t gb_fmt_voice(char *out, size_t n, const char *what, uint32_t samples, const char *state_json);
 size_t gb_fmt_version(char *out, size_t n, const char *fw);
 /* Answer to force_calendar_sync_start (and sent on connect): the calendar ids we hold. As many ids as
  * fit; 0 and "" when not even the empty list fits. */

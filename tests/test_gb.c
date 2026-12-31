@@ -359,8 +359,48 @@ static void test_helpers(void)
     CHECK(gb_steps_report(1, 2, out, 4) < 4 && strlen(out) < 4);
 }
 
+/* What only the Edith app sends. */
+static void test_app(void)
+{
+    gb_event_t e;
+    CHECK(gb_parse_line("GB({\"t\":\"edith\",\"ai\":true})", &e) && e.type == GB_APP && e.on);
+    CHECK(gb_parse_line("GB({\"t\":\"edith\"})", &e) && e.type == GB_APP && !e.on);
+    CHECK(gb_parse_line("GB({\"t\":\"ai\",\"face\":\"love\",\"heard\":\"\\u0441\",\"line\":\"\\u04d9\\u0436\","
+                        "\"action\":\"remind:water:60\"})", &e));
+    CHECK(e.type == GB_AI && e.on && !strcmp(e.src, "love") && !strcmp(e.title, "с") && !strcmp(e.body, "әж"));
+    CHECK(!strcmp(e.sender, "remind:water:60"));
+    CHECK(gb_parse_line("GB({\"t\":\"ai\",\"ok\":false,\"line\":\"x\"})", &e) && e.type == GB_AI && !e.on);
+
+    /* the longest answer fits a line, with every letter escaped */
+    static char line[4096];
+    static gb_rx_t rx;
+    strcpy(line, "GB({\"t\":\"ai\",\"face\":\"surprised\",\"action\":\"remind:water:60\",\"heard\":\"");
+    for (int i = 0; i < 47; i++) strcat(line, "\\u0441");
+    strcat(line, "\",\"line\":\"");
+    for (int i = 0; i < 255; i++) strcat(line, "\\u0441");
+    strcat(line, "\"})");
+    CHECK(strlen(line) + 1 < sizeof(rx.buf));
+    CHECK(gb_parse_line(line, &e) && strlen(e.body) == 510 && strlen(e.title) == 94);
+
+    /* the map's arrow */
+    strcpy(line, "GB({\"t\":\"nav\",\"instr\":\"A\",\"distance\":\"5 m\",\"icon\":\"");
+    const size_t at = strlen(line);
+    for (int i = 0; i < (GB_ICON_BYTES + 2) / 3 * 4 - 2; i++) line[at + (size_t)i] = i ? 'A' : '/';
+    strcpy(line + at + (GB_ICON_BYTES + 2) / 3 * 4 - 2, "==\"})");
+    CHECK(gb_parse_line(line, &e) && e.type == GB_NAV && e.icon_len == GB_ICON_BYTES);
+    CHECK((uint8_t)e.body[0] == 0xFC && e.body[1] == 0 && !strcmp(e.title, "A"));
+    CHECK(gb_parse_line("GB({\"t\":\"nav\",\"instr\":\"A\",\"icon\":\"AAAA\"})", &e) && e.icon_len == 0);
+
+    char out[128];
+    gb_fmt_voice(out, sizeof(out), "start", 0, NULL);
+    CHECK(!strcmp(out, "\r\n{\"t\":\"voice\",\"n\":\"start\"}\r\n"));
+    gb_fmt_voice(out, sizeof(out), "end", 32000, "{\"a\":1}");
+    CHECK(!strcmp(out, "\r\n{\"t\":\"voice\",\"n\":\"end\",\"samples\":32000,\"st\":{\"a\":1}}\r\n"));
+}
+
 int main(void)
 {
+    test_app();
     test_helpers();
     test_store();
     test_garbage();

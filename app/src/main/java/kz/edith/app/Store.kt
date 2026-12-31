@@ -33,6 +33,11 @@ class Store(ctx: Context) {
     var notifications: Boolean
         get() = p.getBoolean("notifications", true)
         set(v) = p.edit().putBoolean("notifications", v).apply()
+    /** With a key: does the AI answer? Off: the phone's own speech recognition and rules, as without a key. */
+    var useAi: Boolean
+        get() = p.getBoolean("use_ai", true)
+        set(v) = p.edit().putBoolean("use_ai", v).apply()
+    val aiOn: Boolean get() = useAi && hasKey
     var updateSeen: Int
         get() = p.getInt("update_seen", 0)
         set(v) = p.edit().putInt("update_seen", v).apply()

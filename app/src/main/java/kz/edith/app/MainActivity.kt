@@ -57,12 +57,18 @@ class MainActivity : ComponentActivity() {
         if (got[Manifest.permission.READ_CALENDAR] == true) CalendarSync.poke(edith)
         if (got[Manifest.permission.BLUETOOTH_CONNECT] == true || (Build.VERSION.SDK_INT < 31 && pairing)) pair()
         else if (got[Manifest.permission.BLUETOOTH_CONNECT] == false) say("Bluetooth рұқсатынсыз Эдит қосылмайды.")
-        if (got[Manifest.permission.RECORD_AUDIO] == true) record()
+        if (got[Manifest.permission.RECORD_AUDIO] == true) {
+            edith.sendAi()
+            EdithService.start(this)
+            if (talking) record()
+        }
+        talking = false
         // refused for good: Android does not ask any more, so show where it is switched on
         if (got.isNotEmpty() && got.values.none { it } && got.keys.none { shouldShowRequestPermissionRationale(it) } && got.keys != setOf(Manifest.permission.POST_NOTIFICATIONS))
             appPage("Рұқсатты осы жерден аш: Рұқсаттар.")
     }
     private var pairing = false
+    private var talking = false
     private val chosen = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) r.data?.let(::address)?.let(::use)
     }
@@ -101,7 +107,7 @@ class MainActivity : ComponentActivity() {
         if (w != null && Updater.mayInstall(this)) install(w)
     }
 
-    override fun onPause() { visible = false; recording.value = false; super.onPause() }
+    override fun onPause() { visible = false; enough(); super.onPause() }
 
     @Composable
     private fun Screen() {
@@ -113,8 +119,8 @@ class MainActivity : ComponentActivity() {
                 when (tab.value) {
                     Tab.HOME -> HomeScreen(now, update, remember(visit, now.stored, now.link) { steps(now) }, remember(now.stored) { edith.store.reminders },
                         ::install, ::pair, { edith.send(ToEdith.find(true)) }, { edith.finder.stop() }, { Reminders.remove(this@MainActivity, it) })
-                    Tab.TALK -> TalkScreen(remember(now.stored) { edith.store.talk }, remember(now.stored) { edith.store.hasKey }, now.thinking, recording.value,
-                        ::mic, { edith.askHere(null, it) }, { tab.value = Tab.SETTINGS })
+                    Tab.TALK -> TalkScreen(remember(now.stored) { edith.store.talk }, remember(now.stored) { edith.store.aiOn }, now.thinking, recording.value,
+                        ::mic, { edith.askHere(null, listOf(it)) }, { tab.value = Tab.SETTINGS })
                     Tab.SETTINGS -> SettingsScreen(now, remember(visit, now.stored, keyState.value) { settings() }, update, BuildConfig.VERSION_NAME, actions)
                 }
             }
@@ -129,7 +135,8 @@ class MainActivity : ComponentActivity() {
         if (!Listener.allowed(this@MainActivity)) add(Step("Хабарламаны көрсету", "Хабарлама, карта бағыты және музыка Эдит экранына шығады. Тізімнен «Эдит» дегенді қос.",
             "Рұқсат беру", if (Build.VERSION.SDK_INT >= 33) "«Шектеулі параметр» деп шықса: төмендегі бетті аш, оң жақ жоғарғы ⋮ белгісінен «Шектеулі параметрлерге рұқсат беру» дегенді бас, сосын қайта кел." else null,
             if (Build.VERSION.SDK_INT >= 33) "Қосымша беті" else null, { appPage(null) }) { actions.allowListening() })
-        if (!edith.store.hasKey) add(Step("ЖИ кілтін қою", "Эдит сұраққа жауап беріп, маршрут ашуы үшін. Кілт тегін.", "Кілт қою") { tab.value = Tab.SETTINGS })
+        if (!has(Manifest.permission.RECORD_AUDIO) && Speech.available(this@MainActivity)) add(Step("Дауысты тану", "Кілтсіз де сұрай аласың: маршрут, қоңырау, таймер, музыка, еске салу. Дауысты Google таниды.", "Рұқсат беру") { actions.allowSpeech() })
+        if (!edith.store.hasKey) add(Step("ЖИ кілтін қою", "Кез келген сұраққа толық жауап алу үшін. Кілт тегін, міндетті емес.", "Кілт қою") { tab.value = Tab.SETTINGS })
         if (!Settings.canDrawOverlays(this@MainActivity)) add(Step("Картаны өзі ашсын", "«Эдит, үйге апар» дегенде карта бірден ашылады. Рұқсатсыз хабарламаны өзің басасың.", "Рұқсат беру") { actions.allowOverlay() })
         if (!has(Manifest.permission.READ_CALL_LOG)) add(Step("Қоңырауды көрсету", "Кім соғып жатқаны Эдитте шығады, сол жерден жауап бересің.", "Рұқсат беру") { actions.allowCalls() })
         if (!has(Manifest.permission.READ_CALENDAR)) add(Step("Күнтізбені қосу", "Алдағы кездесулер Эдитке өзі келеді.", "Рұқсат беру") { actions.allowCalendar() })
@@ -139,7 +146,7 @@ class MainActivity : ComponentActivity() {
 
     private fun settings(): kz.edith.app.ui.Settings {
         val s = edith.store
-        return Settings(s.hasKey, keyState.value, s.notifications, Listener.allowed(this),
+        return Settings(s.hasKey, s.useAi, keyState.value, has(Manifest.permission.RECORD_AUDIO), s.notifications, Listener.allowed(this),
             s.apps().map { (p, on) -> Triple(p, Listener.appName(this, p), on) }.sortedBy { it.second.lowercase() },
             has(Manifest.permission.READ_CALL_LOG), has(Manifest.permission.READ_CALENDAR), Settings.canDrawOverlays(this), s.city, s.facts, Listener.lastMap)
     }
@@ -149,12 +156,21 @@ class MainActivity : ComponentActivity() {
             keyState.value = "Тексеріп жатырмын"
             edith.io.execute {
                 val wrong = kz.edith.app.ai.Gemini(key.trim()).check()
-                // no internet is not the key's fault: keep it
-                if (wrong == null || wrong.startsWith("Интернет")) edith.store.aiKey = key
+                // no internet or a used up limit is not the key's fault: keep it
+                if (wrong !in kz.edith.app.ai.Gemini.KEY_FAULTS) edith.store.aiKey = key
                 edith.sendAi()
                 runOnUiThread { keyState.value = wrong ?: "Кілт жұмыс істейді."; edith.changed() }
             }
         }
+        override fun checkKey() {
+            keyState.value = "Тексеріп жатырмын"
+            edith.io.execute {
+                val wrong = edith.store.aiKey?.let { kz.edith.app.ai.Gemini(it).check() } ?: if (edith.store.aiKey == null) kz.edith.app.ai.Gemini.BAD_KEY else null
+                runOnUiThread { keyState.value = wrong ?: "Кілт жұмыс істейді." }
+            }
+        }
+        override fun useAi(on: Boolean) { edith.store.useAi = on; edith.sendAi(); edith.changed() }
+        override fun allowSpeech() = grant.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
         override fun dropKey() { edith.store.aiKey = null; keyState.value = null; edith.sendAi(); edith.changed() }
         override fun openKeyPage() = go(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
         override fun notifications(on: Boolean) { edith.store.notifications = on; edith.changed() }
@@ -258,13 +274,29 @@ class MainActivity : ComponentActivity() {
     // --- the phone's own microphone ---
 
     private fun mic() {
-        if (recording.value) { recording.value = false; return }
-        if (!has(Manifest.permission.RECORD_AUDIO)) grant.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) else record()
+        if (recording.value) { enough(); return }
+        if (!has(Manifest.permission.RECORD_AUDIO)) { talking = true; grant.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) } else record()
+    }
+
+    private fun enough() {
+        if (recording.value) Speech.stop()
+        recording.value = false
+    }
+
+    /** Without the AI the phone's recogniser listens itself, and stops itself when the owner falls silent. */
+    private fun listen() {
+        recording.value = true
+        edith.io.execute {
+            val h = Speech.hear(applicationContext, null, 15000)
+            runOnUiThread { recording.value = false }
+            if (h.texts.isEmpty()) edith.tell("", h.why) else edith.askHere(null, h.texts)
+        }
     }
 
     @SuppressLint("MissingPermission")
     private fun record() {
         if (recording.value) return
+        if (!edith.store.aiOn) { listen(); return }
         recording.value = true
         edith.io.execute {
             val clip = VoiceClip()

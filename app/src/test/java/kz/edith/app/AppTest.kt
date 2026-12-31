@@ -31,7 +31,7 @@ class AppTest {
 
     @Test fun startsAndEveryTabOpens() {
         rule.onNodeWithText("Эдит қосылмаған").assertExists()
-        rule.onNodeWithText("Сөйлесу").performClick(); rule.onNodeWithText("Кілт қою").assertExists().performClick()
+        rule.onNodeWithText("Сөйлесу").performClick(); rule.onNodeWithText("ЖИ қосу").assertExists().performClick()
         rule.onNodeWithText("Кілт алатын бет").assertExists()
         rule.onNodeWithText("Рұқсаттар").performScrollTo()
     }
@@ -83,6 +83,33 @@ class AppTest {
         ShadowSettings.setCanDrawOverlays(false)
         assertTrue(Doer(app, app.edith).run(Action.Route("Арбат"))!!.contains("хабарламаны бас"))
         assertNotNull(shadowOf(Notes.manager(app)).getNotification(Notes.ID_ACTION))
+    }
+
+    /** Without a key: a recording goes to the phone's recogniser, its words to Rules, and the timer starts. */
+    @Test fun aRecordingIsAnsweredWithoutAKey() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val google = android.content.ComponentName("com.google.android.googlequicksearchbox", "Recogniser")
+        shadowOf(app.packageManager).addServiceIfNotPresent(google)
+        shadowOf(app.packageManager).addIntentFilterForService(google, android.content.IntentFilter(android.speech.RecognitionService.SERVICE_INTERFACE))
+        assertEquals(android.os.Build.VERSION.SDK_INT >= 33, Speech.hearsEdith(app))
+        app.edith.askHere(ByteArray(44 + 32000), null)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            until { org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer() != null }
+            val r = shadowOf(org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+            until { r.lastRecognizerIntent != null }
+            assertEquals("kk-KZ", r.lastRecognizerIntent.getStringExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE))
+            assertTrue(r.lastRecognizerIntent.hasExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE))
+            r.triggerOnResults(android.os.Bundle().apply { putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("5 минутқа таймер қой")) })
+        }
+        until { !app.edith.now.value.thinking && app.edith.store.talk.isNotEmpty() }
+        val t = app.edith.store.talk.last()
+        if (android.os.Build.VERSION.SDK_INT >= 33) { assertEquals("5 минутқа таймер қой", t.heard); assertTrue(t.line.contains("5 минут")) }
+        else assertTrue(t.line, t.line.contains("Android 13"))
+    }
+
+    private fun until(ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + 8000
+        while (!ok()) { assertTrue("too long", System.currentTimeMillis() < end); shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) }
     }
 
     /** The installer's answers, as they come back to the app. */

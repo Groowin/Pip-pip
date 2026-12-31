@@ -19,6 +19,8 @@ sealed interface Action {
     data class Call(val who: String) : Action
     data class Music(val what: String) : Action
     data class Search(val what: String) : Action
+    /** play, pause, next, previous: what already plays on the phone. */
+    data class Player(val command: String) : Action
     /** Local time, yyyy-MM-ddTHH:mm. */
     data class Reminder(val at: String, val text: String) : Action
 
@@ -29,6 +31,7 @@ sealed interface Action {
             Regex("remind:(water|stand):(\\d{1,3})") to { m -> m.groupValues[2].toInt() <= 240 },
             Regex("pomodoro|feed|clean|sleep|medicine") to { _ -> true },
         )
+        private val PLAYER = setOf("play", "pause", "next", "previous")
         private val REMINDER = Regex("(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})(?::\\d{2})?\\|(.+)")
 
         fun parse(raw: String): Action? {
@@ -42,6 +45,7 @@ sealed interface Action {
                 "call" -> Call(arg)
                 "music" -> Music(arg)
                 "search" -> Search(arg)
+                "player" -> Player(arg.lowercase()).takeIf { it.command in PLAYER }
                 "reminder" -> REMINDER.matchEntire(arg)?.let { Reminder(it.groupValues[1], it.groupValues[2].trim()) }
                 else -> null
             }
@@ -78,6 +82,7 @@ Rules:
   "route:<place>"            directions in Google Maps: name the place so that a map search finds it, with the city when it was said
   "call:<name or number>"    opens the dialler; use the name exactly as the owner says it, in the basic form
   "music:<song or artist>"   plays music
+  "player:<play|pause|next|previous>"   what plays already
   "search:<words>"           searches the web
   "reminder:<yyyy-MM-dd>T<HH:mm>|<text>"   a reminder at a time
   "timer:<seconds>"  "alarm:<HH>:<MM>"  "remind:water:<minutes>"  "remind:stand:<minutes>" (0 = off)

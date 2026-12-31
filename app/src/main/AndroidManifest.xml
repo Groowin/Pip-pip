@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:ignore="BatteryLife" />
     <!-- the AI, the weather, new versions -->
@@ -40,6 +41,7 @@
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="geo" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="google.navigation" /></intent>
         <intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" /></intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
     </queries>
 
     <application
@@ -63,7 +65,7 @@
             </intent-filter>
         </activity>
 
-        <service android:name=".EdithService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name=".EdithService" android:exported="false" android:foregroundServiceType="connectedDevice|microphone" />
         <service android:name=".update.UpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".phone.Listener"

@@ -88,7 +88,8 @@ class Edith(private val app: Context) : EdithLink.Listener {
         send(ToEdith.time(t / 1000, TimeZone.getDefault().getOffset(t) / 60000))
     }
 
-    fun sendAi() = send(ToEdith.hello(store.hasKey))
+    /** Tells Edith whether she may send questions here. */
+    fun sendAi() = send(ToEdith.hello(store.aiOn || Speech.hearsEdith(app)))
 
     override fun onLine(line: String) {
         when (val m = FromEdith.parse(line)) {
@@ -124,28 +125,34 @@ class Edith(private val app: Context) : EdithLink.Listener {
         }
     }
 
-    /** From the phone's own microphone or keyboard. */
-    fun askHere(wav: ByteArray?, text: String?) = ask(wav, text, "{}") { a, why ->
-        if (a == null) { store.addTalk(Turned(text ?: "", why, System.currentTimeMillis())); changed() }
+    /** From the phone's own microphone or keyboard. texts: what was typed, or what the phone may have heard. */
+    fun askHere(wav: ByteArray?, texts: List<String>?) = ask(wav, texts, "{}") { a, why ->
+        if (a == null) tell(texts?.firstOrNull() ?: "", why)
         else (a.action as? Action.OnEdith)?.let { doer.onEdithFromPhone(it.text) }
     }
 
-    private fun ask(wav: ByteArray?, text: String?, state: String, done: (Answer?, String) -> Unit) {
+    fun tell(heard: String, line: String) { store.addTalk(Turned(heard, line, System.currentTimeMillis())); changed() }
+
+    /** The AI when there is a key; without it, or when it cannot answer now, the phone's speech recognition and Rules. */
+    private fun ask(wav: ByteArray?, texts: List<String>?, state: String, done: (Answer?, String) -> Unit) {
         now.update { it.copy(thinking = true) }
-        val deadline = System.currentTimeMillis() + 21000   // Edith herself waits 25 s
+        val end = System.currentTimeMillis() + 21000   // Edith herself waits 25 s
         io.execute {
             var why = ""
-            val a = try {
-                val key = store.aiKey ?: throw NoAnswer("Алдымен қосымшаға ЖИ кілтін қой.")
-                Gemini(key).ask(Mind.system(state, store.facts, nowText()), store.talk, wav, text, deadline)
-            } catch (e: NoAnswer) {
-                why = e.message!!
-                null
+            var a: Answer? = null
+            try {
+                if (store.aiOn) try {
+                    val key = store.aiKey ?: throw NoAnswer(Gemini.BAD_KEY)
+                    val backup = if (texts != null) 2000 else if (Speech.hearsEdith(app)) 7000 else 0
+                    a = Gemini(key).ask(Mind.system(state, store.facts, nowText()), store.talk, wav, texts?.first(), end - backup)
+                } catch (e: NoAnswer) {
+                    why = e.message!!
+                }
+                if (a == null) a = withoutAi(wav, texts, why, end).let { (r, w) -> why = w; r }
             } catch (_: Exception) {
                 why = "Бірдеңе дұрыс болмады. Қайта сұра."
-                null
             }
-            val told = if (a == null) null else a.copy(heard = a.heard.ifEmpty { text ?: "" }, line = doer.run(a.action) ?: a.line)
+            val told = a?.let { it.copy(heard = it.heard.ifEmpty { texts?.first() ?: "" }, line = doer.run(it.action) ?: it.line) }
             now.update { it.copy(thinking = false, face = told?.face ?: "sad") }
             if (told != null) {
                 store.addTalk(Turned(told.heard, told.line, System.currentTimeMillis()))
@@ -155,6 +162,16 @@ class Edith(private val app: Context) : EdithLink.Listener {
             done(told, why)
             io.schedule({ now.update { it.copy(face = "idle") } }, 8, TimeUnit.SECONDS)
         }
+    }
+
+    /** aiWhy: why the AI did not answer, "" when it was not asked. */
+    private fun withoutAi(wav: ByteArray?, texts: List<String>?, aiWhy: String, end: Long): Pair<Answer?, String> {
+        val heard = if (texts != null) Speech.Heard(texts, "") else Speech.hear(app, wav!!.copyOfRange(44, wav.size), end - System.currentTimeMillis())
+        if (heard.texts.isEmpty()) return null to aiWhy.ifEmpty { heard.why }
+        val a = Rules.answer(heard.texts, LocalDateTime.now()) { Weather.spoken(this) }
+        if (a.action !is Action.Search || aiWhy.isEmpty()) return a to ""
+        // the search is only the second best: say why, and without internet do not pretend
+        return if (aiWhy.startsWith("Интернет")) null to aiWhy else a.copy(line = "$aiWhy Әзірше Google-дан іздедім.") to ""
     }
 
     private fun nowText() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm, EEEE", Locale.ENGLISH)) +

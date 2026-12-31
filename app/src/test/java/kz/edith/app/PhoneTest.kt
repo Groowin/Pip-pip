@@ -35,17 +35,46 @@ class PhoneTest {
             if (asked.size == 1) throw HttpError(429, "") else answer("Сәлем!")
         }
         assertNull(g.check())
+        assertEquals(listOf("gemini-flash-latest", "gemini-3-flash"), asked); asked.clear(); asked += "full"
         val a = g.ask("s", listOf(Turned("Бұрын", "Иә", 0)), byteArrayOf(1, 2), null, soon)
         assertEquals("Сәлем!", a.line); assertEquals("love", a.face)
-        assertEquals(listOf("gemini-flash-latest", "gemini-3-flash"), asked)
+        assertEquals(listOf("full", "gemini-flash-latest"), asked)
+    }
+
+    @Test fun aSlowModelLeavesTimeForTheNext() {
+        val waits = mutableListOf<Int>()
+        val g = Gemini("k") { _, body, ms ->
+            if (body == null) return@Gemini listing
+            waits += ms
+            if (waits.size == 1) throw java.net.SocketTimeoutException() else answer("Сәлем!")
+        }
+        g.check(); waits.clear()
+        assertEquals("Сәлем!", g.ask("s", emptyList(), null, "x", soon).line)
+        assertTrue(waits.size == 2 && waits[0] in 10000..12500)
+    }
+
+    @Test fun aModelThatRefusesTheThinkingSettingIsAskedWithoutIt() {
+        val bodies = mutableListOf<String>()
+        val g = Gemini("k") { _, body, _ ->
+            if (body == null) return@Gemini listing
+            bodies += String(body)
+            if ("thinkingLevel" in bodies.last()) throw HttpError(400, "Thinking level is not supported") else answer("Сәлем!")
+        }
+        assertEquals("Сәлем!", g.ask("s", emptyList(), null, "x", soon).line); assertEquals(2, bodies.size)
     }
 
     @Test fun saysWhyThereIsNoAnswer() {
         fun why(e: IOException) = try { Gemini("k") { _, b, _ -> if (b == null) listing else throw e }.ask("s", emptyList(), null, "x", soon); "" } catch (n: NoAnswer) { n.message!! }
         assertTrue(why(HttpError(400, "API_KEY_INVALID")).contains("кілті"))
         assertTrue(why(HttpError(429, "")).contains("шегі"))
-        assertTrue(why(IOException("x")).contains("Интернет"))
-        assertTrue(Gemini("k") { _, _, _ -> throw HttpError(400, "") }.check()!!.contains("Кілт қате"))
+        assertEquals(Gemini.BAD_KEY, why(HttpError(401, "ACCESS_TOKEN_TYPE_UNSUPPORTED")))
+        assertTrue(why(HttpError(400, "User location is not supported for the API use.")).contains("VPN"))
+        // only a missing network may be called that
+        assertTrue(why(java.net.UnknownHostException()).contains("Интернет"))
+        assertTrue(why(java.net.SocketTimeoutException()).contains("уақытында"))
+        assertTrue(why(javax.net.ssl.SSLException("x")).contains("сағатын"))
+        assertFalse(why(IOException("x")).contains("Интернет"))
+        assertEquals(Gemini.BAD_KEY, Gemini("k") { _, _, _ -> throw HttpError(400, "API key not valid") }.check())
     }
 
     @Test fun takesOnlyThePublishedFile() {
@@ -69,7 +98,9 @@ class PhoneTest {
     }
 
     @Test fun weather() {
-        val l = Weather.line("Алматы", """{"current":{"temperature_2m":-7.4,"relative_humidity_2m":80,"weather_code":73},"daily":{"temperature_2m_max":[-2.1],"temperature_2m_min":[-12],"precipitation_probability_max":[40]}}""")
+        val json = """{"current":{"temperature_2m":-7.4,"relative_humidity_2m":80,"weather_code":73},"daily":{"temperature_2m_max":[-2.1],"temperature_2m_min":[-12],"precipitation_probability_max":[40]}}"""
+        assertEquals("Алматы: -7°, қар. Күндіз -2°, түнде -12°.", Weather.sentence("Алматы", json))
+        val l = Weather.line("Алматы", json)
         val o = JSONObject(l.substringAfter("GB(").substringBeforeLast(")"))
         assertEquals(266, o.getInt("temp")); assertEquals("Қар", o.getString("txt")); assertEquals(261, o.getInt("lo"))
     }

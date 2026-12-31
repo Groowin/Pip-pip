@@ -10,15 +10,27 @@ import kotlin.math.roundToInt
 
 /** The weather of the city the owner typed in, from open-meteo.com (free, no key; it learns only the place). */
 object Weather {
-    fun send(e: Edith) {
+    fun send(e: Edith) { runCatching { fetch(e, 15000)?.let { (name, json) -> line(name, json) } }.getOrNull()?.let(e::send) }
+
+    /** The weather in a sentence, when the owner asks; null without a city or an answer. */
+    fun spoken(e: Edith): String? = if (e.store.city.isBlank()) null
+        else runCatching { fetch(e, 5000)?.let { (name, json) -> sentence(name, json) } }.getOrNull() ?: "Ауа райын біле алмадым. Кейінірек сұра."
+
+    private fun fetch(e: Edith, timeoutMs: Int): Pair<String, String>? {
         val city = e.store.city.trim()
-        if (city.isEmpty()) return
-        runCatching {
-            val place = e.store.place ?: find(city)?.also { e.store.place = it } ?: return
-            val (lat, lon, name) = place.split(',', limit = 3)
-            line(name, Http.text("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&timezone=auto&forecast_days=1" +
-                "&current=temperature_2m,relative_humidity_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"))
-        }.getOrNull()?.let(e::send)
+        if (city.isEmpty()) return null
+        val place = e.store.place ?: find(city)?.also { e.store.place = it } ?: return null
+        val (lat, lon, name) = place.split(',', limit = 3)
+        return name to Http.text("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&timezone=auto&forecast_days=1" +
+            "&current=temperature_2m,relative_humidity_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max", timeoutMs = timeoutMs)
+    }
+
+    fun sentence(name: String, json: String): String {
+        val o = JSONObject(json)
+        val cur = o.getJSONObject("current")
+        fun t(v: Double) = v.roundToInt().let { if (it > 0) "+$it°" else "$it°" }
+        fun d(k: String) = t(o.getJSONObject("daily").getJSONArray(k).optDouble(0, 0.0))
+        return "$name: ${t(cur.getDouble("temperature_2m"))}, ${sky(cur.optInt("weather_code")).lowercase()}. Күндіз ${d("temperature_2m_max")}, түнде ${d("temperature_2m_min")}."
     }
 
     /** "lat,lon,name", or null when there is no such place. */

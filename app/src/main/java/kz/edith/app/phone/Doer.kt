@@ -31,6 +31,7 @@ class Doer(private val c: Context, private val edith: Edith) {
             ?: web("https://music.youtube.com/search?q=" + Uri.encode(a.what)), "Музыка дайын", a.what)
         is Action.Search -> open(web("https://www.google.com/search?q=" + Uri.encode(a.what)), "Іздеу дайын", a.what)
         is Action.Reminder -> remind(a)
+        is Action.Player -> { edith.main.post { edith.music.command(a.command) }; null }
     }
 
     private fun web(u: String) = Intent(Intent.ACTION_VIEW, Uri.parse(u))

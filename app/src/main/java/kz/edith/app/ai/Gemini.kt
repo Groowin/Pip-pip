@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.Base64
 
 /** Why there is no answer, in words for the owner. */
@@ -19,36 +20,47 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
 }) {
     /** Asks with a recording (WAV) or with text. deadline: System.currentTimeMillis() by which it must be over. */
     fun ask(system: String, talk: List<Turned>, wav: ByteArray?, text: String?, deadline: Long): Answer {
-        val body = body(system, talk, wav, text).toByteArray()
         var why = "ЖИ жауап бермеді. Сәлден кейін қайта сұра."
-        for (model in models()) {
+        val models = models()
+        for ((i, model) in models.withIndex()) {
             val left = deadline - System.currentTimeMillis()
             if (left < 1500) break
             try {
-                val raw = http("$API/models/$model:generateContent", body, left.toInt())
+                // a slow model must leave time for the next one
+                val raw = one(model, system, talk, wav, text, (if (i == models.lastIndex) left else maxOf(left * 6 / 10, 1500)).toInt())
                 Mind.parse(textOf(raw))?.let { return it }
             } catch (e: HttpError) {
-                when (e.code) {
-                    400, 401, 403 -> if (e.code != 400 || e.body.contains("API_KEY") || e.body.contains("API key"))
-                        throw NoAnswer("ЖИ кілті жарамайды. Қосымшадан тексер.")
-                    429 -> why = "ЖИ-дің тегін шегі бітті. Кейінірек сұра."
-                }   // 404, 429, 5xx and a refused option: another model may do
+                refused(e)?.let { throw NoAnswer(it) }
+                if (e.code == 429) why = "ЖИ-дің тегін шегі бітті. Кейінірек сұра."   // 404, 429, 5xx: another model may do
             } catch (_: JSONException) {
-            } catch (_: IOException) {
-                throw NoAnswer("Интернет жоқ сияқты.")
+            } catch (e: IOException) {
+                why = Http.why(e)
+                if (e !is SocketTimeoutException) throw NoAnswer(why)
             }
         }
         throw NoAnswer(why)
     }
 
-    /** null when the key works, else what is wrong with it. */
+    private fun one(model: String, system: String, talk: List<Turned>, wav: ByteArray?, text: String?, ms: Int): String {
+        fun send(think: String?) = http("$API/models/$model:generateContent", body(system, talk, wav, text, think).toByteArray(), ms)
+        // these answers need speed, not long thought; a model that does not know the setting refuses at once
+        if (model in plain) return send(null)
+        return try { send("low") } catch (e: HttpError) { if (e.code == 400 && refused(e) == null) { plain += model; send(null) } else throw e }
+    }
+
+    /** Asks a real question, so that "works" is the truth. null when it does, else what is wrong. */
     fun check(): String? = try {
         cached = null
-        if (list().isEmpty()) "Бұл кілтпен модель ашылмады." else null
+        if (list().isEmpty()) NO_MODEL else {
+            ask(Mind.system("{}", emptyList(), ""), emptyList(), null, "Сәлем", System.currentTimeMillis() + 20000)
+            null
+        }
+    } catch (e: NoAnswer) {
+        e.message
     } catch (e: HttpError) {
-        if (e.code in 400..403) "Кілт қате. Қайта көшіріп қой." else "Google жауап бермеді (${e.code})."
-    } catch (_: IOException) {
-        "Интернет жоқ."
+        refused(e) ?: "Google жауап бермеді (${e.code})."
+    } catch (e: IOException) {
+        Http.why(e)
     } catch (_: JSONException) {
         "Google жауабы түсініксіз."
     }
@@ -65,7 +77,24 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
 
     companion object {
         const val API = "https://generativelanguage.googleapis.com/v1beta"
-        private val FALLBACK = listOf("gemini-flash-latest", "gemini-flash-lite-latest")
+        /** The light one first: it answers sooner and its free limit is much higher. */
+        private val FALLBACK = listOf("gemini-flash-lite-latest", "gemini-flash-latest")
+        const val BAD_KEY = "ЖИ кілті жарамайды. Баптаудан қайта қой."
+
+        const val NO_RIGHT = "Бұл кілтке ЖИ рұқсаты жоқ. Жаңа кілт ал."
+        private const val NO_MODEL = "Бұл кілтпен модель ашылмады."
+        /** Faults of the key itself: such a key is not worth keeping. */
+        val KEY_FAULTS = setOf(BAD_KEY, NO_RIGHT, NO_MODEL)
+
+        /** No other model would help: the words for the owner. */
+        fun refused(e: HttpError): String? = when {
+            e.code == 400 && "location is not supported" in e.body -> "Google ЖИ бұл желіде ашылмайды. VPN-ді тексер."
+            e.code == 401 || (e.code == 400 && ("API_KEY" in e.body || "API key" in e.body)) -> BAD_KEY
+            e.code == 403 -> NO_RIGHT
+            else -> null
+        }
+        /** Models that refused the thinking setting. */
+        private val plain: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         @Volatile private var cached: List<String>? = null
 
         /** The fast models that hear and write, best first. */
@@ -76,7 +105,7 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
 
         private val NOT = listOf("image", "tts", "live", "audio", "embedding", "robotics", "computer", "8b")
 
-        fun body(system: String, talk: List<Turned>, wav: ByteArray?, text: String?): String {
+        fun body(system: String, talk: List<Turned>, wav: ByteArray?, text: String?, think: String? = null): String {
             fun part(role: String, vararg parts: JSONObject) = JSONObject().put("role", role).put("parts", JSONArray(parts.toList()))
             val contents = JSONArray()
             for (t in talk.takeLast(6)) if (t.heard.isNotEmpty()) {
@@ -93,7 +122,8 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
                 .put("contents", contents)
                 .put("generationConfig", JSONObject().put("temperature", 0.7).put("responseMimeType", "application/json")
                     .put("responseSchema", JSONObject().put("type", "OBJECT").put("properties", props)
-                        .put("required", JSONArray(listOf("heard", "face", "line", "action", "remember")))))
+                        .put("required", JSONArray(listOf("heard", "face", "line", "action", "remember"))))
+                    .apply { if (think != null) put("thinkingConfig", JSONObject().put("thinkingLevel", think)) })
                 .toString()
         }
 

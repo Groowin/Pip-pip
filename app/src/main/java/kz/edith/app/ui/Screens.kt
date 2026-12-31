@@ -154,7 +154,7 @@ fun UpdateCard(s: Updater.State, onInstall: (Release) -> Unit) {
 // --- Сөйлесу ---
 
 @Composable
-fun TalkScreen(talk: List<Turned>, hasKey: Boolean, thinking: Boolean, recording: Boolean, onMic: () -> Unit, onText: (String) -> Unit, onKey: () -> Unit) =
+fun TalkScreen(talk: List<Turned>, ai: Boolean, thinking: Boolean, recording: Boolean, onMic: () -> Unit, onText: (String) -> Unit, onKey: () -> Unit) =
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().padding(horizontal = 16.dp)) {
         val list = rememberLazyListState()
         LaunchedEffect(talk.size, thinking) { if (talk.isNotEmpty()) list.scrollToItem(talk.size) }
@@ -162,7 +162,7 @@ fun TalkScreen(talk: List<Turned>, hasKey: Boolean, thinking: Boolean, recording
             if (talk.isEmpty()) item {
                 Text("Сұра", style = T.big)
                 Spacer(Modifier.height(8.dp))
-                Text("«Алматы, Арбатқа апар»\n«Анама қоңырау шал»\n«Ертең тоғызда дәрі ішуді еске сал»\n«Қазақстанда қанша облыс бар?»", style = T.body, color = C.muted)
+                Text("«Арбатқа апар»\n«Анама қоңырау шал»\n«Ертең тоғызда дәрі ішуді еске сал»\n" + if (ai) "«Қазақстанда қанша облыс бар?»" else "«Он минутқа таймер қой»", style = T.body, color = C.muted)
                 Spacer(Modifier.height(16.dp))
                 Text("Құрылғыда да солай: алдымен «Эдит» де, сосын сұра.", style = T.small)
             }
@@ -174,10 +174,11 @@ fun TalkScreen(talk: List<Turned>, hasKey: Boolean, thinking: Boolean, recording
             }
             item { if (thinking) Text("Ойланып тұр", style = T.small, color = C.accent) }
         }
-        if (!hasKey) Card(Modifier.padding(bottom = 12.dp)) {
-            Text("Алдымен ЖИ кілті керек. Ол тегін.", style = T.body)
-            Do("Кілт қою", Modifier.fillMaxWidth(), onClick = onKey)
-        } else {
+        if (!ai) Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Кілтсіз режим: тапсырманы орындайды, басқа сұрақты Google-дан іздейді.", Modifier.weight(1f).padding(end = 12.dp), style = T.small)
+            Do("ЖИ қосу", strong = false, onClick = onKey)
+        }
+        run {
             var text by remember { mutableStateOf("") }
             val send = { if (text.isNotBlank() && !thinking) { onText(text.trim()); text = "" } }
             Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -202,7 +203,7 @@ fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Mod
 
 /** Everything the settings show. */
 data class Settings(
-    val hasKey: Boolean, val keyState: String?, val notifications: Boolean, val listening: Boolean,
+    val hasKey: Boolean, val useAi: Boolean, val keyState: String?, val speech: Boolean, val notifications: Boolean, val listening: Boolean,
     /** package, name, passed on */
     val apps: List<Triple<String, String, Boolean>>,
     val calls: Boolean, val calendar: Boolean, val overlay: Boolean, val city: String, val facts: List<String>, val lastMap: String,
@@ -210,6 +211,9 @@ data class Settings(
 
 interface SettingsActions {
     fun saveKey(key: String)
+    fun checkKey()
+    fun useAi(on: Boolean)
+    fun allowSpeech()
     fun dropKey()
     fun openKeyPage()
     fun notifications(on: Boolean)
@@ -230,12 +234,17 @@ fun SettingsScreen(now: Now, s: Settings, update: Updater.State, version: String
     Text("Баптау", style = T.big)
 
     Card {
-        Text("ЖИ кілті", style = T.title)
+        Text("Кім жауап береді", style = T.title)
         if (s.hasKey) {
-            Text(s.keyState ?: "Кілт қойылған. Ол тек осы телефонда, шифрланып сақталады.", style = T.small)
-            Do("Кілтті өшіру", strong = false, onClick = a::dropKey)
+            Toggle("ЖИ (кілтпен)", s.useAi, a::useAi)
+            Text(if (s.useAi) "ЖИ жауап бере алмаса, кілтсіз режим өзі қосылады." else "Кілтсіз режим: дауысты Google таниды, тапсырманы Эдит өзі орындайды, басқа сұрақты Google-дан іздейді.", style = T.small)
+            Text(s.keyState ?: "Кілт қойылған. Ол тек осы телефонда, шифрланып сақталады.", style = T.small, color = if (s.keyState != null) C.accent else C.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Do("Кілтті тексеру", strong = false, onClick = a::checkKey)
+                Do("Өшіру", strong = false, onClick = a::dropKey)
+            }
         } else {
-            Text("Эдит сұрақтарға Google Gemini арқылы жауап береді. Кілт тегін: бетті аш, «Create API key» бас, көшіріп осында қой.", style = T.small)
+            Text("Қазір кілтсіз режим: тапсырмаларды орындайды, басқа сұрақты Google-дан іздейді. Толық жауап үшін Google Gemini кілтін қой, ол тегін: бетті аш, «Create API key» бас, көшіріп осында қой.", style = T.small)
             Do("Кілт алатын бет", Modifier.fillMaxWidth(), strong = false, onClick = a::openKeyPage)
             var key by remember { mutableStateOf("") }
             Field(key, { key = it }, "Кілтті осында қой", Modifier.fillMaxWidth(), secret = true) { if (key.isNotBlank()) a.saveKey(key) }
@@ -258,6 +267,7 @@ fun SettingsScreen(now: Now, s: Settings, update: Updater.State, version: String
 
     Card {
         Text("Рұқсаттар", style = T.title)
+        Permit("Дауысты тану", "Кілтсіз сұрау үшін. Даусыңды мәтінге Google айналдырады", s.speech, a::allowSpeech)
         Permit("Қоңырау", "Кім соғып жатқаны, жауап беру", s.calls, a::allowCalls)
         Permit("Күнтізбе", "Алдағы 14 күн", s.calendar, a::allowCalendar)
         Permit("Картаны өзі ашу", "«Апар» десең, маршрут бірден ашылады", s.overlay, a::allowOverlay)

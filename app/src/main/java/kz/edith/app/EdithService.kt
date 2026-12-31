@@ -15,6 +15,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kz.edith.app.phone.Reminders
+import kz.edith.app.phone.Speech
 import kz.edith.app.phone.Weather
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -22,6 +23,7 @@ import java.util.concurrent.TimeUnit
 /** Keeps the app alive while Edith is paired, so that the link and the notifications work with the screen off. */
 class EdithService : Service() {
     private val scope = MainScope()
+    private var hears = false
     private var hourly: ScheduledFuture<*>? = null
     private val clock = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = Edith.of(c).sendTime()
@@ -45,6 +47,9 @@ class EdithService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         if (Edith.of(this).store.device == null) { stopSelf(); return START_NOT_STICKY }
+        // Android lets the phone's speech recognition work for a hidden app only with the microphone type, and that type
+        // may be taken only while the app is open. Nothing here ever listens to the phone's microphone.
+        if (!hears && MainActivity.visible && Speech.hearsEdith(this)) { hears = true; front(Edith.of(this).now.value) }
         return START_STICKY
     }
 
@@ -56,8 +61,9 @@ class EdithService : Service() {
         }
         val n = Notes.build(this, Notes.LINK, "Эдит", text, Notes.tap(this, Edith.openApp(this))).setOngoing(true).build()
         try {
-            startForeground(Notes.ID_LINK, n, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
+            startForeground(Notes.ID_LINK, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or if (hears) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         } catch (_: Exception) {
+            if (hears) { hears = false; return front(s) }   // the link matters more than the microphone type
             stopSelf()   // not allowed right now: the next opening of the app starts it again
         }
     }

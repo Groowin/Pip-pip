@@ -63,6 +63,9 @@ class LooksTest {
     private val nothing = object : SettingsActions {
         override fun saveKey(key: String) {}
         override fun dropKey() {}
+        override fun checkKey() {}
+        override fun useAi(on: Boolean) {}
+        override fun allowSpeech() {}
         override fun openKeyPage() {}
         override fun notifications(on: Boolean) {}
         override fun allowListening() {}
@@ -76,8 +79,8 @@ class LooksTest {
         override fun checkUpdate() {}
         override fun install(r: Release) {}
     }
-    @Test fun settings() = look("9-settings", Tab.SETTINGS) { SettingsScreen(ready, Settings(false, null, true, false, emptyList(), false, true, false, "Алматы", emptyList(), ""), Updater.State.Idle, "1.0.0", nothing) }
+    @Test fun settings() = look("9-settings", Tab.SETTINGS) { SettingsScreen(ready, Settings(false, true, null, false, true, false, emptyList(), false, true, false, "Алматы", emptyList(), ""), Updater.State.Idle, "1.0.0", nothing) }
     @Test @Config(qualifiers = "w393dp-h2000dp-xhdpi") fun settingsAll() = look("10-settings-all", Tab.SETTINGS) {
-        SettingsScreen(ready, Settings(true, "Кілт жұмыс істейді.", true, true, listOf(Triple("a", "Telegram", true), Triple("b", "WhatsApp", false)), true, true, false, "Алматы", listOf("Аты Арман"), "150 м | Абай даңғылы | 13 мин · 11:55"), Updater.State.Latest, "1.0.0", nothing)
+        SettingsScreen(ready, Settings(true, true, "Кілт жұмыс істейді.", true, true, true, listOf(Triple("a", "Telegram", true), Triple("b", "WhatsApp", false)), true, true, false, "Алматы", listOf("Аты Арман"), "150 м | Абай даңғылы | 13 мин · 11:55"), Updater.State.Latest, "1.0.0", nothing)
     }
 }

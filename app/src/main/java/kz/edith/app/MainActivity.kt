@@ -280,10 +280,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var usedLast = ""
+    private var usedAt = 0L
+
     private fun use(address: String) {
         pairing = false
         val a = address.uppercase()   // Android's Bluetooth accepts capitals only
-        if (edith.store.device == a && edith.now.value.link == Link.SEARCHING) return   // both ways of telling came
+        val t = Edith.uptime()
+        if (a == usedLast && t - usedAt < 10_000) return   // both ways of telling came
+        usedLast = a
+        usedAt = t
         edith.store.device = a
         edith.connect(pair = true)
         edith.changed()

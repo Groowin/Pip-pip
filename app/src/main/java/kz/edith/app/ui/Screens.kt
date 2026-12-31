@@ -97,9 +97,10 @@ fun HomeScreen(
             lit && !now.voice -> Text("Эдиттің прошивкасы ескі: дауыс үшін 2.2.0 керек.", style = T.small, color = C.accent, textAlign = TextAlign.Center)
         }
     }
-    if (now.link == Link.NONE || now.link == Link.UNPAIRED) Card {
-        Text("Эдитті қос", style = T.title)
-        Text("Эдитте «Телефон» бөлімінен «Телефон қосу» дегенді аш. Содан кейін осы түймені бас.", style = T.small)
+    // also while searching: Edith may have forgotten this phone, and then the search never ends
+    if (!lit) Card {
+        Text(if (now.link == Link.SEARCHING) "Өзі қосылмай жатыр ма?" else "Эдитті қос", style = T.title)
+        Text("Эдитте Баптау бетінен «Телефон қосу» дегенді аш. Содан кейін осы түймені бас.", style = T.small)
         Do("Қосу", Modifier.fillMaxWidth(), onClick = onPair)
     }
     if (lit) Do("Эдитті дыбысынан тап", Modifier.fillMaxWidth(), strong = false, onClick = onFind)

@@ -229,7 +229,7 @@ Wi-Fi құпиясөзі құрылғыдан қайтып оқылмайды. W
 ## 2. Телефонды қосу («Эдит» қосымшасы)
 
 **Қосымша беті: https://groowin.github.io/Pip-pip/app/** (тікелей файл:
-[`edith-1.2.0.apk`](https://github.com/Groowin/Pip-pip/raw/main/docs/app/edith-1.2.0.apk), Android 10 және жаңасы).
+[`edith-1.2.1.apk`](https://github.com/Groowin/Pip-pip/raw/main/docs/app/edith-1.2.1.apk), Android 10 және жаңасы).
 
 1. Эдитте: **Баптау → Телефон қосу**. Бұл экран ашық тұрғанда ғана жаңа телефон жұптаса алады. Ондағы QR
    қосымша бетін ашады.

@@ -46,6 +46,7 @@ class LooksTest {
         HomeScreen(n, u, s, rem, install, pair, {}, {}, {})
 
     @Test fun first() { var n = 0; look("1-first", Tab.HOME) { home(Now(), pair = { n++ }) }; rule.onNodeWithText("Қосу").performClick(); assertEquals(1, n) }
+    @Test fun searching() { var n = 0; look("11-searching", Tab.HOME) { home(Now(link = Link.SEARCHING), pair = { n++ }) }; rule.onNodeWithText("Қосу").performClick(); assertEquals(1, n) }
     @Test fun step() = look("2-step", Tab.HOME) { home(ready, s = listOf(step, step, step)) }
     @Test fun ready() = look("3-ready", Tab.HOME) { home(ready.copy(face = "happy"), rem = listOf(Reminder(1, 1798800000000, "Дәрі ішу"))) }
     @Test fun route() = look("4-route", Tab.HOME) { home(ready.copy(turn = Turn("150 м", "Абай даңғылы", "11:55"))) }

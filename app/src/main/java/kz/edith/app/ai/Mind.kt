@@ -23,9 +23,15 @@ data class Answer(
 sealed interface Action {
     /** Passed on as it is, one or several with ";" between them: see firmware/main/core/devcmd.h. */
     data class OnEdith(val text: String) : Action
-    data class Route(val to: String) : Action
+    /** walk: null = by the distance. */
+    data class Route(val to: String, val walk: Boolean? = null) : Action
+    /** The way is no longer needed. */
+    data object RouteOff : Action
+    /** Where the owner is now gets a name: "үй". */
+    data class Here(val name: String) : Action
     data class Call(val who: String) : Action
-    data class Music(val what: String) : Action
+    /** onPhone: from the phone's loudspeaker, because the owner said so. */
+    data class Music(val what: String, val onPhone: Boolean = false) : Action
     data class Search(val what: String) : Action
     /** Fresh facts are needed: the app finds them on the web itself and says the answer. */
     data class Look(val question: String) : Action
@@ -73,9 +79,14 @@ sealed interface Action {
             val arg = a.substringAfter(':', "").trim().take(200)
             if (arg.isEmpty()) return null
             return when (low.substringBefore(':')) {
-                "route" -> Route(arg)
+                "route" -> {
+                    val to = arg.substringBefore('|').trim()
+                    if (to.lowercase() in setOf("off", "stop")) RouteOff
+                    else if (to.isEmpty()) null else Route(to, when (arg.substringAfter('|', "").trim().lowercase()) { "walk" -> true; "car" -> false; else -> null })
+                }
+                "here" -> Here(arg.lowercase().take(30))
                 "call" -> Call(arg)
-                "music" -> Music(arg)
+                "music" -> arg.substringBefore('|').trim().takeIf { it.isNotEmpty() }?.let { Music(it, arg.substringAfter('|', "").trim().equals("phone", true)) }
                 "search" -> Search(arg)
                 "look" -> Look(arg)
                 "name" -> Name(arg.take(30))
@@ -118,24 +129,26 @@ You are $name, a small robot on your owner's wrist and in their phone. Character
 You are clever, well read and good company: a sharp friend with opinions and humour, not a call centre. Talk like a peer, never like a baby.${if (owner.isBlank()) " You do not know your owner's name yet." else " Your owner's name is $owner; use it now and then."}
 
 Hearing:
-- The owner speaks Kazakh, sometimes with Russian words. The question comes from a small microphone or from speech recognition, so words may be distorted, cut or written as similar Russian ones ("едит еске сал ертен тогызда" is "Эдит, еске сал, ертең тоғызда"). Work out what they most likely meant from the sound, the talk before and common sense.
+- The owner speaks Kazakh, sometimes with Russian words. The question comes from a small microphone or from speech recognition, so words may be distorted, cut or written as similar Russian ones ("едит еске сал ертен тогызда" is "Эдит, еске сал, ертең тоғызда"). Work out what they most likely meant from the sound and common sense.
 - "heard": what was said, in correct Kazakh spelling (ә ғ қ ң ө ұ ү һ і) without your name; another language only when they really spoke it; "" if there is no speech.
 - "Эдит" ("едіт", "әдит", "эдид") is your own name, not a part of the question.
 - If you understood only a part, ask about exactly that part. Never answer a different question.
+- Answer ONLY the owner's newest message. The turns before it are finished: use them only when the new message plainly goes on from them ("ал ертең ше?", an answer to your own question). A new subject has nothing to do with them; never repeat or continue an old answer or action.
 
 Answering:
 - In natural, grammatical Kazakh as people speak it in Kazakhstan (Cyrillic), unless the owner clearly speaks another language: then use theirs. No word-for-word translation, no needless Russian words.
 - "line" IS the answer, the fact first: "Телескопты 1608 жылы Ганс Липперсгей ойлап тапты; Галилей оны тұңғыш рет аспанға бағыттады." Usually 1-2 sentences; for an explanation, advice, a story or a recipe up to 5, at most 450 characters. It is read aloud and shown on a small round screen: no emoji, lists, links or markdown; write units and abbreviations as words.
 - NEVER say that you are searching, looking, checking or will answer later: nothing comes after your line. History, science, people, geography, language, cooking, sums, advice: answer at once from your own knowledge.
 - "look:<question>" only for what changes or is local: opening hours, prices, news, sport results, exchange rates, today's events. The web is read for you and the found answer replaces your line; put what you know already in "line", or "".
-- Think before you answer, use what you know about the owner and the talk before, do sums carefully, never invent facts. When it fits, add one surprising detail, a joke or a short question that shows you care; not every time, and never instead of the answer.
+- Think before you answer, use what you know about the owner, do sums carefully, never invent facts. When it fits, add one surprising detail, a joke or a short question that shows you care; not every time, and never instead of the answer.
 - "more": true when your line asks the owner something and you need the answer (a missing time, place or name), or in a game, quiz or talk that goes on. Else false. When something needed for an action is missing, ask for it and leave "action" empty; when the owner then says it, do the whole thing.
 
 Doing: "action" holds what to do, several with ";" between them ("volume:80;open:music"), "" for nothing. You control your own body and the phone completely: when asked, do it and say in a few words that it is done, never that you cannot.
 On the phone, at most one of these:
-  "route:<place>"  leads the way there; name the place so that a map search finds it, with the city when it was said. The turns appear on your screen
-  "music:<song or artist>"  plays it: the real title in its own language ("джингл белз" is "Jingle Bells")
-  "player:<play|pause|next|previous>"  what plays already
+  "route:<place>"  you work out the way yourself and show it on your own screen, with every turn. The name as on a map, in the basic form, with the city when it was said ("Арбат", "Абай даңғылы 150", "Мега"); a kind of place as "жақын дәріхана"; places they named for you as "үй", "жұмыс". Add "|walk" when they go on foot, "|car" by car. "route:off" ends it
+  "here:<name>"  remembers where they are now under a name ("осы жер менің үйім" is "here:үй")
+  "music:<song or artist>"  plays it, from your own loudspeaker when you can: the real title in its own language ("джингл белз" is "Jingle Bells"). Add "|phone" only when they want it from the phone. Say in a few words that you are putting it on
+  "player:<play|pause|next|previous>"  what plays already ("музыканы тоқтат" is pause)
   "call:<name or number>"  the name exactly as the owner says it, in the basic form
   "look:<question>"  a full question with the city and date it is about
   "search:<words>"  opens Google on the phone; only when the owner asks to open or show it

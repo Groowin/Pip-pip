@@ -38,7 +38,7 @@ class BrainTest {
                     val o = JSONObject(String(body!!))
                     assertEquals("openai/gpt-oss-120b", o.getString("model"))
                     val m = o.getJSONArray("messages")
-                    assertEquals("едит атым ким", m.getJSONObject(m.length() - 1).getString("content"))
+                    assertTrue(m.getJSONObject(m.length() - 1).getString("content").startsWith("едит атым ким\n"))
                     chat("<think>{hm}</think>{\"heard\":\"Атым кім?\",\"face\":\"happy\",\"line\":\"Сенің атың Алмас.\",\"action\":\"\",\"remember\":\"\",\"more\":false}")
                 }
             }
@@ -46,6 +46,31 @@ class BrainTest {
         val a = b.ask("system", listOf(Turned("Сәлем", "Сәлем!", 0)), "RIFF-sound".toByteArray(), null, soon)
         assertEquals("Сенің атың Алмас.", a.line); assertEquals("Атым кім?", a.heard); assertFalse(a.more)
         assertEquals(listOf("audio/transcriptions", "models", "chat/completions"), asked)
+    }
+
+    /** Whisper gives example sentences of its prompt back when it hears nothing, and old turns draw the models to old questions. */
+    @Test fun nothingOfTheLastQuestionGetsIntoTheNew() {
+        val t = System.currentTimeMillis()
+        val old = listOf(Turned("Телескопты кім ойлап тапты?", "Галилей.", t - 600_000), Turned("Арбат қайда?", "Алматыда.", t - 60_000))
+        var chat: JSONArray? = null
+        var hears = "Ауа райы қандай?"
+        val b = Compat("gsk_1", "https://groqnew.test/a", Compat.GROQ, true) { url, _, body, _ ->
+            when {
+                url.endsWith("/models") -> models("openai/gpt-oss-120b")
+                url.endsWith("transcriptions") -> {
+                    val s = body!!.toString(Charsets.UTF_8)
+                    for (w in listOf("Телескоп", "Арбат", "таймер", "музыка")) assertFalse(w, w in s)
+                    JSONObject().put("text", hears).toString()
+                }
+                else -> { chat = JSONObject(String(body!!)).getJSONArray("messages"); chat("{\"line\":\"Суық.\"}") }
+            }
+        }
+        assertEquals("Суық.", b.ask("system", old, "RIFF".toByteArray(), null, soon).line)
+        val all = chat.toString()
+        assertFalse("ten minutes old", "Телескоп" in all); assertTrue("Арбат қайда" in all)
+        val last = chat!!.getJSONObject(chat!!.length() - 1).getString("content")
+        assertTrue(last, last.startsWith("Ауа райы қандай?") && ANSWER_THIS in last)
+        for (none in listOf("Эдит.", "Продолжение следует...", "")) { hears = none; try { b.ask("system", old, "RIFF".toByteArray(), null, soon); fail(none) } catch (_: NoAnswer) {} }
     }
 
     @Test fun groqTriesTheNextModelAndSaysWhatIsWrong() {

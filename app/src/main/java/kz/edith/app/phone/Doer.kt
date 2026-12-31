@@ -25,15 +25,17 @@ import java.util.concurrent.TimeUnit
 
 /** Does what the owner asked for. Returns another line to say when it could not. */
 class Doer(private val c: Context, private val edith: Edith) {
-    fun run(a: Action?): String? = when (a) {
+    fun run(a: Action?, byEdith: Boolean = true): String? = when (a) {
         null, is Action.OnEdith, is Action.Look -> null
         is Action.Name -> { edith.named(a.name); null }
-        is Action.Route -> open(route(a.to), "Маршрут дайын", a.to) { edith.now.value.turn != null }
+        is Action.Route -> { edith.io.execute { lead(a) }; null }
+        is Action.RouteOff -> { edith.guide.stop(); null }
+        is Action.Here -> if (edith.guide.keepHere(a.name)) null else if (Guide.allowed(c)) "Қай жерде екеніңді таппадым. Далаға шығып қайта айт." else NO_PLACE_RIGHT
         is Action.Call -> call(a.who)
-        is Action.Music -> music(a.what)
+        is Action.Music -> { edith.io.execute { music(a, byEdith) }; null }
         is Action.Search -> open(web("https://www.google.com/search?q=" + Uri.encode(a.what)), "Іздеу дайын", a.what)
         is Action.Reminder -> remind(a)
-        is Action.Player -> { edith.main.post { edith.music.command(a.command) }; null }
+        is Action.Player -> { edith.io.execute { player(a.command, byEdith) }; null }
     }
 
     /** The way is ready behind one tap; nothing opens by itself. */
@@ -57,20 +59,73 @@ class Doer(private val c: Context, private val edith: Edith) {
         return open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)), "Қоңырау шалу", name)
     }
 
-    /** What the owner asked for by voice begins without a touch of the phone: in a player that already runs when it takes
-     *  requests, else in the music app, opened on this very song. */
-    private fun music(what: String): String? {
+    /** Edith shows the way herself. Only when she cannot, the phone's map opens, and she says why. */
+    private fun lead(a: Action.Route) {
+        if (!edith.obeys || edith.now.value.link != Link.READY) {   // no screen of hers to show it on
+            open(route(a.to), "Маршрут дайын", a.to) { edith.now.value.turn != null }?.let { edith.tellHer(it) }
+            return
+        }
+        val why = edith.guide.lead(a.to, a.walk) ?: return
+        edith.noWay()
+        if (why == Guide.Why.NO_NET) { edith.tellHer("Интернет жоқ сияқты, жолды таба алмадым."); return }
+        val said = open(route(a.to), "Маршрут дайын", a.to) { edith.now.value.turn != null }
+        edith.tellHer(when (why) {
+            Guide.Why.NO_RIGHT -> NO_PLACE_RIGHT
+            Guide.Why.NO_FIX -> "Қай жерде екеніңді таппадым: телефонда орналасу (GPS) қосулы ма?"
+            Guide.Why.NO_PLACE -> "«${a.to}» деген жер картамда жоқ екен."
+            else -> "Ол жерге жолды өзім таба алмадым."
+        } + (if (said == null) " Телефоннан картаны аштым." else ""))
+    }
+
+    /** A song the owner asked for has to sound. The surest first: what this app can play itself, from Edith's own
+     *  loudspeaker; then the players of the phone; and at the end the truth, not "қостым". */
+    private fun music(a: Action.Music, byEdith: Boolean) {
+        val hers = byEdith && !a.onPhone && edith.sings
+        val mine = songs.incrementAndGet()
+        fun old() = mine != songs.get()   // another song was asked for, or silence
+        edith.jukebox.stop()
+        Songs.own(c, a.what)?.let { if (edith.jukebox.play(it, hers) || old()) return }
+        if (hers) Songs.free(a.what)?.let { if (old() || edith.jukebox.play(it, true) || old()) return }
+        if (old() || byPlayer(a.what) || old()) return
+        if (!hers) Songs.free(a.what)?.let { if (old() || edith.jukebox.play(it, false) || old()) return }
+        val video = edith.lookUp(Songs.askForVideos(a.what))?.let { Songs.video(it, a.what) }
+        if (old()) return
+        val go = web(if (video != null) "https://www.youtube.com/watch?v=$video" else "https://music.youtube.com/search?q=" + Uri.encode(a.what))
+        if (video != null && c.packageManager.getLaunchIntentForPackage(YOUTUBE) != null) go.setPackage(YOUTUBE)
+        val said = open(go, "Музыка дайын", a.what) { edith.music.playing }
+        if (said != null) { edith.tellHer(said); return }
+        if (!sounds(12) && !old()) edith.tellHer("«${a.what}» әні өзі басталмады. Телефондағы хабарламаны бас.")
+    }
+
+    /** The phone's own players: one that runs is asked quietly, else the owner's music app opens with the song. */
+    private fun byPlayer(what: String): Boolean {
+        val before = edith.music.playingNow
         val wait = CompletableFuture<Boolean>()
         edith.main.post { wait.complete(edith.music.playFromSearch(what)) }
-        if (runCatching { wait.get(2, TimeUnit.SECONDS) }.getOrDefault(false)) return null
+        if (runCatching { wait.get(2, TimeUnit.SECONDS) }.getOrDefault(false))
+            repeat(12) { Thread.sleep(500); if (edith.music.playing && edith.music.playingNow.let { it.isNotEmpty() && it != before }) return true }
         val i = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(SearchManager.QUERY, what)
-        val apps = c.packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }
-        // one app by name: Android would ask which one otherwise, and nothing plays until the owner answers
-        val app = choose(apps, edith.music.lastApp)
-        val go = if (app != null) i.setPackage(app) else web("https://music.youtube.com/search?q=" + Uri.encode(what))
-        return open(go, "Музыка дайын", what) { edith.music.playing }.also {
-            edith.main.postDelayed({ if (!edith.music.playing) edith.music.command("play") }, 6000)
-        }
+        // one app by name: Android would ask which one otherwise. YouTube itself only shows what it found and plays nothing
+        val app = choose(c.packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }.filter { it != YOUTUBE }, edith.music.lastApp) ?: return false
+        val was = edith.music.playing
+        if (open(i.setPackage(app), "Музыка дайын", what) { edith.music.playing } != null) return false
+        if (was) return true   // something played before, so its sound proves nothing; the player has been asked
+        if (sounds(6)) return true
+        edith.main.post { edith.music.command("play") }
+        return sounds(4)
+    }
+
+    private val songs = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun sounds(seconds: Int): Boolean { repeat(seconds * 2) { if (edith.music.playing) return true; Thread.sleep(500) }; return edith.music.playing }
+
+    /** "Музыка қос" without a name: what was played last, else any song of the owner's own. */
+    private fun player(command: String, byEdith: Boolean) {
+        val mine = songs.incrementAndGet()
+        edith.main.post { edith.music.command(command) }
+        if (command != "play" || edith.jukebox.song != null || sounds(4) || mine != songs.get()) return
+        Songs.own(c, "")?.let { if (edith.jukebox.play(it, byEdith && edith.sings)) return }
+        edith.tellHer("Қандай ән қояйын? Атын айтшы.")
     }
 
     /** Is there a leave to open things while the app is hidden? A paired Edith gives one, "over other apps" the other. */
@@ -116,7 +171,9 @@ class Doer(private val c: Context, private val edith: Edith) {
     }
 
     companion object {
-        private val PLAYERS = listOf("com.google.android.apps.youtube.music", "com.spotify.music", "ru.yandex.music", "com.apple.android.music", "deezer.android.app", "com.vk.", "com.google.android.youtube")
+        private const val YOUTUBE = "com.google.android.youtube"
+        private const val NO_PLACE_RIGHT = "Жолды өзім көрсетуім үшін қосымшадан «Орналасу» рұқсатын бер."
+        private val PLAYERS = listOf("com.google.android.apps.youtube.music", "com.spotify.music", "ru.yandex.music", "com.apple.android.music", "deezer.android.app", "com.vk.")
 
         /** The app the owner listens with, else a well known one, else any that takes the request. */
         fun choose(apps: List<String>, last: String?): String? =

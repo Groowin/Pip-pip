@@ -70,6 +70,8 @@ class LinkTest {
             ToEdith.answer(false, "sad", "Интернет жоқ.", "", ""),
             ToEdith.hello(true, "Алмас"), ToEdith.notify(3, "Telegram", "Ана", long + long + long, max = 1900),
             ToEdith.answer(true, "happy", long, "", "", 1100, asks = true, more = true, voice = true), ToEdith.say(true), ToEdith.say(false),
+            ToEdith.path("Арбат", "4,6 км", "13 мин", java.util.Base64.getEncoder().encodeToString(ByteArray(144) { (it * 3).toByte() })),
+            ToEdith.nav("Абай даңғылы", "650 м", "11:55", "left", null, 420), ToEdith.say(true, music = true), ToEdith.nav("А", "1 м", "", "right", null),
         ).joinToString("") { it.removePrefix("\u0010") })
     }
 

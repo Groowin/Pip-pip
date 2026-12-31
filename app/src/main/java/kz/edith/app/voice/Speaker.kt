@@ -41,22 +41,29 @@ class Speaker(private val app: Context, private val edith: Edith) {
     /** Will Edith say it, once an answer is there? */
     fun reachesEdith() = able && edith.modern && edith.now.value.link == Link.READY
 
+    @Volatile private var saying = 0
+    /** Is a line for Edith still being made? */
+    val busy: Boolean get() = saying != 0 && saying == turn
+
     /** Speaks through Edith's loudspeaker. She decides herself whether it is quiet time. */
     fun onEdith(line: String) {
-        if (!reachesEdith()) return
+        if (!reachesEdith() || edith.jukebox.on) return   // both would come out of one loudspeaker
         val mine = ++turn
+        saying = mine
         work.execute {
-            val parts = Words.sentences(Words.forSpeech(line))
-            edith.link.hurry(true)
-            var first = true
-            for (s in parts) {
-                if (mine != turn) return@execute
-                val pcm = make(s) ?: break
-                edith.link.say(pcm, first, false)
-                first = false
-            }
-            if (!first && mine == turn) edith.link.say(null, first = false, end = true)
-            edith.io.schedule({ if (mine == turn) edith.link.hurry(false) }, 6, java.util.concurrent.TimeUnit.SECONDS)
+            try {
+                val parts = Words.sentences(Words.forSpeech(line))
+                edith.link.hurry(true)
+                var first = true
+                for (s in parts) {
+                    if (mine != turn) return@execute
+                    val pcm = make(s) ?: break
+                    edith.link.say(pcm, first, false)
+                    first = false
+                }
+                if (!first && mine == turn) edith.link.say(null, first = false, end = true)
+                edith.io.schedule({ if (mine == turn && !edith.jukebox.on) edith.link.hurry(false) }, 6, java.util.concurrent.TimeUnit.SECONDS)
+            } finally { if (saying == mine) saying = 0 }
         }
     }
 

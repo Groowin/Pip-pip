@@ -966,6 +966,73 @@ static void route_from_the_phone(void)
     sim_run(400);
 }
 
+/* The Edith app works out the way itself: its shape first, then the turns. */
+static void way_from_the_app(void)
+{
+#define WAY_MEGA "GB({\"t\":\"path\",\"icon\":\"AP8A3EDcQJaAloBA/0D/AA==\",\"instr\":\"Mega\",\"distance\":\"4,6 km\",\"eta\":\"13 min\"})"
+    ui_go_home();
+    sim_run(300);
+    CHECK(sim_phone_push(WAY_MEGA));
+    sim_run(500);
+    CHECK(ui_nav_open() && app()->phone.path_n == 8 && sub_has("Mega") && sub_has("13 min"));
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"Main St\",\"distance\":\"650 m\",\"action\":\"left\",\"eta\":\"08:39\",\"along\":10})");
+    sim_run(500);
+    CHECK(sub_has("Mega") && !sub_has("Main St"));              /* a look at the whole way first */
+    sim_run(9500);
+    CHECK(sub_has("Main St") && sub_has("650"));                /* then the turn */
+    sim_touch(233, 200, 60);
+    sim_run(300);
+    CHECK(sub_has("Mega"));                                     /* a touch brings the way back, and it stays */
+    sim_run(12000);
+    CHECK(sub_has("Mega") && app()->phone.path_along == 10);
+    sim_touch(233, 200, 60);
+    sim_run(300);
+    CHECK(sub_has("Main St"));
+    ui_close_sub_screen();
+    sim_run(400);
+    helper_open_nav();                                          /* opened again on the way: the turn */
+    sim_run(400);
+    CHECK(sub_has("Main St"));
+    sim_phone_push("GB({\"t\":\"nav\"})");
+    sim_run(400);
+    CHECK(!app()->phone.nav_on && !app()->phone.path_n);
+    sim_touch(233, 200, 60);
+    sim_run(300);
+    CHECK(ui_nav_open());
+    sim_phone_push("GB({\"t\":\"path\",\"icon\":\"AAAAAA==\",\"instr\":\"Here\"})");   /* both ends in one place */
+    sim_run(500);
+    CHECK(app()->phone.path_n == 2);
+    sim_phone_push("GB({\"t\":\"nav\"})");
+    ui_go_home();
+    sim_run(400);
+}
+
+/* A song from the app: it plays at night as well, and gives way to a call. */
+static void song_here(void)
+{
+    const uint8_t vol = app()->set.volume;
+    const bool sound = app()->set.sound;
+    app()->set.sound = true;
+    app()->set.volume = 60;
+    ui_go_home();
+    sim_run(300);
+    CHECK(sim_music_allowed());
+    sim_phone_push("GB({\"t\":\"say\",\"n\":true,\"music\":true})");
+    sim_run(100);
+    CHECK(app()->phone.singing);
+    const int stops = sim_voice_stops();
+    sim_phone_push("GB({\"t\":\"call\",\"cmd\":\"incoming\",\"name\":\"A\",\"number\":\"1\"})");
+    sim_run(200);
+    CHECK(!app()->phone.singing && sim_voice_stops() == stops + 1);
+    sim_phone_push("GB({\"t\":\"call\",\"cmd\":\"end\"})");
+    sim_run(400);
+    sim_phone_push("GB({\"t\":\"say\",\"n\":true,\"music\":true})");
+    sim_run(4000);                                              /* no sound ever came */
+    CHECK(!app()->phone.singing);
+    app()->set.sound = sound;
+    app()->set.volume = vol;
+}
+
 static void focus_keeps_messages_quiet(void)
 {
     ui_go_home();
@@ -1279,6 +1346,8 @@ late:
     dial_chooses_and_opens();
     timer_set_on_the_rim();
     route_from_the_phone();
+    way_from_the_app();
+    song_here();
     focus_keeps_messages_quiet();
     repetitions_and_angle();
     phone_answers();

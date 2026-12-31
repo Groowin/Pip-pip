@@ -33,6 +33,7 @@ object Notes {
     const val ID_UPDATE = 2
     const val ID_FIND = 3
     const val ID_ACTION = 4
+    const val ID_WAY = 5
     const val ID_REMINDER = 1000
 
     fun channels(c: Context) = manager(c).createNotificationChannels(listOf(
@@ -50,6 +51,9 @@ object Notes {
         Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_eyes).setColor(0xFFFFB454.toInt())
             .setContentTitle(title).setContentText(text).setContentIntent(open).setAutoCancel(true)
             .apply { if (text != null && text.length > 40) style = Notification.BigTextStyle().bigText(text) }
+
+    fun action(c: Context, title: String, i: Intent): Notification.Action = Notification.Action.Builder(null, title,
+        PendingIntent.getBroadcast(c, i.filterHashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
 
     fun show(c: Context, id: Int, n: Notification) = runCatching { manager(c).notify(id, n) }
 }

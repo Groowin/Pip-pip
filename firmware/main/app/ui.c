@@ -799,7 +799,7 @@ void ui_refresh(void)
 void ui_tick_1s(void)
 {
     uint8_t off = app()->set.screen_off_s;
-    bool busy = app()->alarm_ringing || app()->listening || app()->thinking || hal_audio_busy() ||
+    bool busy = app()->alarm_ringing || app()->listening || app()->thinking || (hal_audio_busy() && !app()->phone.singing) ||
                 app()->phone.call_active || app()->phone.finding || (app()->phone.nav_on && ui_nav_open());
     if (off && s_screen_on && !busy && hal_millis() - s_last_activity > (uint32_t)off * 1000u) ui_idle();
     if (s_screen_on) {

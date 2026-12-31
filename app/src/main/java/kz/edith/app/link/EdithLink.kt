@@ -104,11 +104,25 @@ class EdithLink(private val ctx: Context, private val listener: Listener) {
     }
 
     /** 16 kHz speech for her loudspeaker. Pieces of one text follow each other; end closes it. */
-    fun say(pcm: ShortArray?, first: Boolean, end: Boolean) = h.post {
-        if (!ready || mtu < 100) return@post
+    fun say(pcm: ShortArray?, first: Boolean, end: Boolean, music: Boolean = false) {
+        val ms = (pcm?.size ?: 0) / 16
+        waiting.addAndGet(ms)
+        h.post { waiting.addAndGet(-ms); sayNow(pcm, first, end, music) }
+    }
+
+    /** Milliseconds of sound that have not gone out yet: whoever has a whole song waits for it. */
+    val soundWaiting: Int get() = waiting.get() + queued
+    /** Has her loudspeaker still something of ours to play? */
+    val soundPlaying: Boolean get() = soundWaiting > 0 || SystemClock.elapsedRealtime() < soundUntil
+    @Volatile private var soundUntil = 0L
+    private val waiting = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var queued = 0
+
+    private fun sayNow(pcm: ShortArray?, first: Boolean, end: Boolean, music: Boolean) {
+        if (!ready || mtu < 100) return
         if (first) {
             sound.clear()
-            sound.addLast(ToEdith.say(true).toByteArray())
+            sound.addLast(ToEdith.say(true, music).toByteArray())
             encoder = Adpcm.Encoder()
         }
         if (pcm != null) {
@@ -116,15 +130,19 @@ class EdithLink(private val ctx: Context, private val listener: Listener) {
             for (at in 0 until pcm.size - 1 step per) sound.addLast(encoder.block(pcm, at, minOf(per, pcm.size - at) and 1.inv(), 1).also { it[0] = ToEdith.SOUND })
         }
         if (end) sound.addLast(ToEdith.say(false).toByteArray())
+        count()
         pump()
     }
     private var encoder = Adpcm.Encoder()
+    private fun count() { queued = sound.size * (mtu - 3 - 1 - Adpcm.HEAD) * 2 / 16 }
 
     /** The owner speaks: she falls silent. */
     fun hush() = h.post {
-        if (sound.isEmpty()) return@post
+        if (sound.isEmpty() && SystemClock.elapsedRealtime() - soundFrom > soundMs + 500) return@post
         sound.clear()
         sound.addLast(ToEdith.say(false).toByteArray())
+        soundUntil = 0
+        count()
         pump()
     }
 
@@ -163,6 +181,7 @@ class EdithLink(private val ctx: Context, private val listener: Listener) {
         h.removeCallbacks(retry)
         h.removeCallbacks(later)
         sound.clear()
+        count()
         val was = ready
         ready = false
         busy = false
@@ -301,8 +320,9 @@ class EdithLink(private val ctx: Context, private val listener: Listener) {
                 return null
             }
             soundMs += (s.size - 1 - Adpcm.HEAD) * 2 / 16
+            soundUntil = soundFrom + soundMs + 400
         } else soundMs = 0
-        return sound.removeFirst()
+        return sound.removeFirst().also { count() }
     }
 
     private companion object {

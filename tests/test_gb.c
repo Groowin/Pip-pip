@@ -157,6 +157,28 @@ static void test_types(void)
     CHECK(ev.on && ev.nav == GB_NAV_CONTINUE && !strcmp(ev.sender, "80 m"));
     CHECK(parse("GB({\"t\":\"nav\"})") && ev.type == GB_NAV && !ev.on);
     CHECK(parse("GB({\"t\":\"nav\",\"distance\":\"\"})") && !ev.on);
+    CHECK(ev.along == -1);
+    CHECK(parse("GB({\"t\":\"nav\",\"instr\":\"X\",\"along\":420})") && ev.along == 420);
+    CHECK(parse("GB({\"t\":\"nav\",\"instr\":\"X\",\"along\":-7})") && ev.along == 0);
+    CHECK(parse("GB({\"t\":\"nav\",\"instr\":\"X\",\"along\":1e9})") && ev.along == 1000);
+    /* the whole way: at least two points, never more than there is room for */
+    CHECK(parse("GB({\"t\":\"path\",\"icon\":\"AAD/gP//\",\"instr\":\"Mega\",\"distance\":\"4,6 km\",\"eta\":\"13 min\"})"));
+    CHECK(ev.type == GB_PATH && ev.icon_len == 6 && (uint8_t)ev.body[2] == 255 && (uint8_t)ev.body[3] == 128);
+    CHECK(!strcmp(ev.title, "Mega") && !strcmp(ev.sender, "4,6 km") && !strcmp(ev.src, "13 min"));
+    CHECK(!parse("GB({\"t\":\"path\",\"icon\":\"AAA=\"})"));
+    CHECK(!parse("GB({\"t\":\"path\",\"icon\":\"AAD/\"})"));
+    CHECK(!parse("GB({\"t\":\"path\"})"));
+    {
+        char big[600] = "GB({\"t\":\"path\",\"icon\":\"";
+        size_t n = strlen(big);
+        memset(big + n, 'A', 196);                              /* 147 bytes */
+        strcpy(big + n + 196, "\"})");
+        CHECK(!parse(big));
+        strcpy(big + n + 192, "\"})");                           /* 144: 72 points */
+        CHECK(parse(big) && ev.icon_len == GB_PATH_MAX * 2);
+    }
+    CHECK(parse("GB({\"t\":\"say\",\"n\":true,\"music\":true})") && ev.type == GB_SAY && ev.on && ev.music);
+    CHECK(parse("GB({\"t\":\"say\",\"n\":true})") && !ev.music);
     CHECK(!parse("GB({\"t\":\"vibrate\",\"n\":2})"));
     CHECK(!parse("GB({\"t\":"));
     CHECK(!parse("GB({\"t\":\"notify\",\"body\":\"unterminated"));

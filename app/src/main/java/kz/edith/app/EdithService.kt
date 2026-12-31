@@ -14,6 +14,7 @@ import android.os.IBinder
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kz.edith.app.phone.Guide
 import kz.edith.app.phone.Reminders
 import kz.edith.app.phone.Speech
 import kz.edith.app.phone.Weather
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit
 class EdithService : Service() {
     private val scope = MainScope()
     private var hears = false
+    private var sees = false
     private var hourly: ScheduledFuture<*>? = null
     private var curious: ScheduledFuture<*>? = null
     private val clock = object : BroadcastReceiver() {
@@ -35,6 +37,7 @@ class EdithService : Service() {
     override fun onCreate() {
         super.onCreate()
         val e = Edith.of(this)
+        sees = Guide.always(this)
         front(e.now.value)
         registerReceiver(clock, IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) })
         scope.launch {
@@ -51,7 +54,10 @@ class EdithService : Service() {
         if (Edith.of(this).store.device == null) { stopSelf(); return START_NOT_STICKY }
         // Android lets the phone's speech recognition work for a hidden app only with the microphone type, and that type
         // may be taken only while the app is open. Nothing here ever listens to the phone's microphone.
-        if (!hears && MainActivity.visible && Speech.hearsEdith(this)) { hears = true; front(Edith.of(this).now.value) }
+        val hear = hears || (MainActivity.visible && Speech.hearsEdith(this))
+        // the same with where the phone is, unless the owner allowed it always
+        val see = sees || Guide.always(this) || (MainActivity.visible && Guide.allowed(this))
+        if (hear != hears || see != sees) { hears = hear; sees = see; front(Edith.of(this).now.value) }
         return START_STICKY
     }
 
@@ -63,8 +69,10 @@ class EdithService : Service() {
         }
         val n = Notes.build(this, Notes.LINK, "Эдит", text, Notes.tap(this, Edith.openApp(this))).setOngoing(true).build()
         try {
-            startForeground(Notes.ID_LINK, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or if (hears) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+            startForeground(Notes.ID_LINK, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                (if (hears) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or (if (sees) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0))
         } catch (_: Exception) {
+            if (sees) { sees = false; return front(s) }
             if (hears) { hears = false; return front(s) }   // the link matters more than the microphone type
             stopSelf()   // not allowed right now: the next opening of the app starts it again
         }

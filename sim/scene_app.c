@@ -379,6 +379,17 @@ void scene_app(void)
                    "\\u043b\\u044b\",\"distance\":\"150 m\",\"action\":\"continue\",\"eta\":\"08:39\",\"icon\":\"" MAP_ARROW "\"})");
     sim_run(500);
     sim_shot("app_67_nav_map");
+    /* the whole way, worked out by the phone app: "Мега, 4,6 км, 13 мин" */
+    sim_phone_push("GB({\"t\":\"path\",\"icon\":\"AP8M4SjaMbRClmaMcXGMZ7Bgx0TgOfYi/wA=\",\"instr\":\"\\u041c\\u0435\\u0433\\u0430\",\"distance\":\"4,6 "
+                   "\\u043a\\u043c\",\"eta\":\"13 \\u043c\\u0438\\u043d\"})");
+    sim_run(500);
+    sim_shot("app_68_nav_way");
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"\\u0410\\u0431\\u0430\\u0439\",\"distance\":\"150 \\u043c\",\"action\":\"left\",\"eta\":\"08:39\",\"along\":430})");
+    sim_touch(233, 200, 60);
+    sim_run(200);
+    sim_touch(233, 200, 60);
+    sim_run(400);
+    sim_shot("app_69_nav_way_half");
     ui_go_home();
     sim_run(1200);
     sim_shot("app_65_home_nav");

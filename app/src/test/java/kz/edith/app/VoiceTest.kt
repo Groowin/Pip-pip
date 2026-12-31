@@ -95,4 +95,21 @@ class VoiceTest {
         assertTrue(Trips.isPlace("Абай 10, Алматы")); assertFalse(Trips.isPlace("https://zoom.us/j/1")); assertFalse(Trips.isPlace("Google Meet: meet.google.com")); assertFalse(Trips.isPlace(""))
         assertTrue(Edith.atLeast("2.3.0", 2, 3)); assertTrue(Edith.atLeast("3.0", 2, 3)); assertFalse(Edith.atLeast("2.2.1", 2, 3)); assertFalse(Edith.atLeast("", 2, 3))
     }
+
+    /** A song of 44.1 kHz stereo becomes 16 kHz mono: the same tone, the same length, and nothing of what is too high. */
+    @Test fun aSongBecomesWhatEdithCanPlay() {
+        fun run(hz: Double, rate: Int, channels: Int): ShortArray {
+            val s = kz.edith.app.voice.Slim(rate, channels)
+            val all = ShortArray(rate * channels) { (Math.sin(2 * Math.PI * hz * (it / channels) / rate) * 10000).toInt().toShort() }
+            all.toList().chunked(1152 * channels).forEach { s.feed(it.toShortArray()) }
+            return s.take(s.ready)
+        }
+        fun loud(x: ShortArray) = Math.sqrt(x.drop(200).sumOf { it.toDouble() * it } / (x.size - 200))
+        for ((rate, ch) in listOf(44100 to 2, 48000 to 2, 22050 to 1, 16000 to 1, 8000 to 1)) {
+            val x = run(440.0, rate, ch)
+            assertEquals("$rate", 16000.0, x.size.toDouble(), 8.0); assertEquals("$rate", 7071.0, loud(x), 250.0)
+            assertEquals("$rate", 440.0, (1 until x.size).count { x[it - 1] < 0 && x[it] >= 0 }.toDouble(), 2.0)
+        }
+        assertTrue(loud(run(11000.0, 44100, 2)) < 200)
+    }
 }

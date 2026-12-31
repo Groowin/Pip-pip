@@ -19,10 +19,11 @@ object Rules {
             if (alone != null && !alone.more) return alone
             if (asked && before!!.line.endsWith("Атың кім?")) withoutName(words(t)).singleOrNull()?.let { w -> one("менің атым ${w.raw}", now, owner, weather)?.let { return it.copy(heard = t) } }
             // "Қай кезде?" - "Тоғызда": together with the question before it is a whole one
-            if (asked && before!!.heard.isNotEmpty()) one(before.heard + " " + t, now, owner, weather)?.takeIf { !it.more }?.let { return it.copy(heard = t) }
+            if (asked && before!!.heard.isNotEmpty() && !isQuestion(t)) one(before.heard + " " + t, now, owner, weather)?.takeIf { !it.more }?.let { return it.copy(heard = t) }
             if (alone != null) return alone
         }
-        if (asked && before!!.heard.isEmpty() && said.isNotEmpty()) return Answer(said[0], "happy", "Түсіндім. Керек болсам, айта сал.", null, "")
+        // she spoke first and this answers her; a question of the owner's own does not
+        if (asked && before!!.heard.isEmpty() && said.isNotEmpty() && !isQuestion(said[0])) return Answer(said[0], "happy", "Түсіндім. Керек болсам, айта сал.", null, "")
         val t = said.firstOrNull() ?: return Answer("", "surprised", "Естімей қалдым. Қайта айтшы.", null, "")
         val q = withoutName(words(t)).joinToString(" ") { it.raw }
         if (q.isEmpty()) return Answer(t, "happy", "Тыңдап тұрмын. Не істейін?", null, "", true)
@@ -65,8 +66,13 @@ object Rules {
             return say("$who: қоңырау терезесін аштым.", Action.Call(who))
         }
         if (any("маршрут", "навигатор", "апар", "доехать", "поехали", "проложи") || Regex("жол(ды)? (көрсет|сал|тап|тауып|аш)|қалай (бар|жет)|барар жол").containsMatchIn(low)) {
-            val to = named(w, ROUTE) ?: return say("Қайда барамыз?", face = "surprised")
-            return say("$to: маршрут аштым.", Action.Route(to))
+            if (w.any { x -> x.low.startsWith("тоқтат") || x.low.startsWith("өшір") || x.low == "керек" && "керек емес" in low || x.low == "стоп" }) return say("Маршрутты тоқтаттым.", Action.RouteOff)
+            val walk = if (any("жаяу", "пешком")) true else if (any("көлік", "машина")) false else null
+            val to = named(w.filter { x -> WAY_HOW.none { x.low.startsWith(it) } }, ROUTE) ?: return say("Қайда барамыз?", face = "surprised")
+            return say("Кеттік: $to.", Action.Route(to, walk))
+        }
+        Regex("(?:осы жер|мына жер|бұл жер|бұл)(?:ді|ні)? (?:менің )?(үй|жұмыс)(?:(?:ім|ым|імнің|ымның)(?: деп.*)?| деп.*)$").find(low)?.let { m ->
+            return say("Есімде: осы жер ${if (m.groupValues[1] == "үй") "үйің" else "жұмысың"}.", Action.Here(m.groupValues[1]))
         }
         media(w, low)?.let { return say(it.first, it.second) }
         self(w, low)?.let { (line, does) -> return say(line, Action.OnEdith(does)) }
@@ -288,8 +294,9 @@ object Rules {
         if ((music || short) && w.any { x -> x.low.startsWith("келесі") || x.low.startsWith("следующ") }) return "Келесі ән." to Action.Player("next")
         if (music && w.any { x -> x.low.startsWith("алдыңғы") || x.low.startsWith("предыдущ") }) return "Алдыңғы ән." to Action.Player("previous")
         if (!play || !(music || "включи" in low || "ойнат" in low)) return null
-        val what = w.filter { x -> x.low !in FILL && !x.isOf(MUSIC) && !x.isOf(PLAY) }.joinToString(" ")
-        return if (what.isEmpty()) "Музыка қостым." to Action.Player("play") else "Қостым: $what." to Action.Music(what)
+        val phone = w.any { it.low.startsWith("телефон") }
+        val what = w.filter { x -> x.low !in FILL && !x.isOf(MUSIC) && !x.isOf(PLAY) && !x.low.startsWith("телефон") }.joinToString(" ")
+        return if (what.isEmpty()) "Музыка қосамын." to Action.Player("play") else "Қосамын: $what." to Action.Music(what, phone)
     }
 
     private val NAME = setOf("эдит", "едіт", "эдід", "едит", "әдит", "edith", "эй")
@@ -299,6 +306,7 @@ object Rules {
     private val CALL = setOf("қоңырау", "звонда", "звонок", "позвони", "набери", "шал", "соқ", "жаса", "телефон")
     private val ROUTE = setOf("маршрут", "навигатор", "апар", "доехать", "поехали", "проложи", "жол", "көрсет", "сал", "тап", "тауып", "аш", "қалай", "жетем", "жетуге",
         "құр", "картадан", "картаны", "барам", "барар", "барсам", "баруға", "барайық")
+    private val WAY_HOW = listOf("жаяу", "пешком", "көлікпен", "машинамен", "на машине")
     private val SEARCH = setOf("ізде", "найди", "гугл", "google", "интернет", "гуглдан", "google-дан")
     private val MUSIC = setOf("ән", "музыка", "музыку", "песню", "песни")
     private val PLAY = setOf("қой", "қос", "ойнат", "включи", "поставь", "тыңда")

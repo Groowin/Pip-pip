@@ -100,7 +100,9 @@ static void phone(void)
                  rnd(4) ? "true" : "false", a, b, ACT[rnd(6)]); break;
     default:
         if (!rnd(3)) snprintf(l, sizeof(l), "GB({\"t\":\"nav\",\"instr\":\"%s\",\"distance\":\"%u m\",\"action\":\"continue\",\"icon\":\"%s\"})", a, rnd(900), MAP_ARROW);
-        else if (rnd(4)) snprintf(l, sizeof(l), "GB({\"t\":\"nav\",\"instr\":\"%s\",\"distance\":\"%u m\",\"action\":\"%s\",\"eta\":\"08:39\"})", a, rnd(900), NAV[rnd(7)]);
+        else if (!rnd(4)) snprintf(l, sizeof(l), "GB({\"t\":\"path\",\"icon\":\"%s\",\"instr\":\"%s\",\"distance\":\"4 km\",\"eta\":\"9 min\"})", rnd(2) ? "AP8A3EDcQJaAloBA/0D/AA==" : "AAAAAA==", a);
+        else if (!rnd(5)) snprintf(l, sizeof(l), "GB({\"t\":\"say\",\"n\":%s,\"music\":true})", rnd(3) ? "true" : "false");
+        else if (rnd(4)) snprintf(l, sizeof(l), "GB({\"t\":\"nav\",\"instr\":\"%s\",\"distance\":\"%u m\",\"action\":\"%s\",\"eta\":\"08:39\",\"along\":%u})", a, rnd(900), NAV[rnd(7)], rnd(1100));
         else snprintf(l, sizeof(l), "GB({\"t\":\"nav\"})");
     }
     NOTE("phone %.140s", l);

@@ -35,6 +35,7 @@ class Listener : NotificationListenerService() {
     private val endTurn = Runnable {
         navKey = null
         turn = null
+        if (edith.guide.on) return@Runnable
         edith.now.update { it.copy(turn = null) }
         edith.send(ToEdith.navEnd())
     }
@@ -60,6 +61,7 @@ class Listener : NotificationListenerService() {
         val text = whole(n)
         val ongoing = s.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
         if (Nav.isMap(s.packageName) && ongoing) {
+            if (edith.guide.on) return   // Edith leads the way herself
             val sub = x.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
             val short = x.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
             lastMap = "$title | $short | $sub"
@@ -116,6 +118,7 @@ class Listener : NotificationListenerService() {
 
     private fun sendTurnNow() {
         val t = turn ?: return
+        if (edith.guide.on) return
         sentAt = Edith.uptime()
         edith.send(ToEdith.nav(t.street, t.distance, t.eta, t.action, icon))
     }

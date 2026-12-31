@@ -40,6 +40,7 @@ class Calls : BroadcastReceiver() {
         val e = Edith.of(c)
         val number = i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER).orEmpty()
         h.removeCallbacksAndMessages(null)
+        if (i.getStringExtra(TelephonyManager.EXTRA_STATE) != TelephonyManager.EXTRA_STATE_IDLE) e.jukebox.hold()
         when (i.getStringExtra(TelephonyManager.EXTRA_STATE)) {
             // it comes twice, first without the number: the second replaces the first
             TelephonyManager.EXTRA_STATE_RINGING -> h.postDelayed({
@@ -115,9 +116,15 @@ class Music(private val c: Context, private val edith: Edith) {
 
     /** Asks a player that is already there to find the song and play it. false: none of them can. */
     fun playFromSearch(what: String): Boolean {
-        val p = all.firstOrNull { (it.playbackState?.actions ?: 0) and PlaybackState.ACTION_PLAY_FROM_SEARCH != 0L } ?: return false
+        // many players can and do not say so; the well known ones are asked in any case
+        val p = all.firstOrNull { (it.playbackState?.actions ?: 0) and PlaybackState.ACTION_PLAY_FROM_SEARCH != 0L }
+            ?: all.firstOrNull { x -> SEARCHERS.any { x.packageName.startsWith(it) } } ?: return false
         return runCatching { p.transportControls.playFromSearch(what, android.os.Bundle.EMPTY) }.isSuccess
     }
+
+    /** What plays now, as the player calls it; "" when nothing does. */
+    val playingNow: String get() = all.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }?.metadata
+        ?.let { "${it.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()} ${it.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()}" }.orEmpty().trim()
 
     private val changes = object : MediaController.Callback() {
         override fun onMetadataChanged(m: MediaMetadata?) = tell()
@@ -145,6 +152,7 @@ class Music(private val c: Context, private val edith: Edith) {
     }
 
     private fun tell() {
+        if (edith.jukebox.song != null) return   // Edith's own song is on her page now
         val p = player
         val m = p?.metadata
         val playing = p?.playbackState?.state == PlaybackState.STATE_PLAYING
@@ -158,10 +166,27 @@ class Music(private val c: Context, private val edith: Edith) {
         edith.send(ToEdith.musicState(playing))
     }
 
-    fun resend() { said = ""; if (player != null) tell() }
+    /** The phone's player gives way to a song from Edith's loudspeaker. */
+    fun quiet() { player?.takeIf { it.playbackState?.state == PlaybackState.STATE_PLAYING }?.transportControls?.pause() }
+
+    /** ended: Edith's own song is over, its name must go from her page. */
+    fun resend(ended: Boolean = false) {
+        said = ""
+        if (edith.jukebox.song != null) edith.jukebox.tell()
+        else if (player != null) tell()
+        else if (ended) edith.send(ToEdith.musicState(false))
+    }
 
     fun command(cmd: String) {
         val a = c.getSystemService(AudioManager::class.java)
+        val own = edith.jukebox
+        if (own.song != null) when (cmd) {
+            "play" -> { own.go(); return }
+            "pause" -> { own.hold(); return }
+            "playpause" -> { if (own.held) own.go() else own.hold(); return }
+            "next", "previous" -> { own.stop(); return }
+            "volumeup", "volumedown" -> { edith.onHerself(cmd.replace("volume", "volume:")); return }
+        }
         when (cmd) {
             "volumeup" -> { a.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0); return }
             "volumedown" -> { a.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0); return }
@@ -178,6 +203,10 @@ class Music(private val c: Context, private val edith: Edith) {
             val k = android.view.KeyEvent(act, key)
             player?.dispatchMediaButtonEvent(k) ?: a.dispatchMediaKeyEvent(k)
         }
+    }
+
+    private companion object {
+        val SEARCHERS = listOf("com.google.android.apps.youtube.music", "com.spotify.music", "ru.yandex.music", "deezer.android.app", "com.apple.android.music")
     }
 }
 

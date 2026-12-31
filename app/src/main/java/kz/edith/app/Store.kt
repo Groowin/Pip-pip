@@ -5,6 +5,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import kz.edith.app.phone.Place
+import kz.edith.app.phone.Same
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
@@ -30,6 +32,17 @@ class Store(ctx: Context) {
     var place: String?
         get() = p.getString("place", null)
         set(v) = p.edit().putString("place", v).apply()
+    /** Places the owner gave a name: "үй", "жұмыс". They never leave the phone but as the end of a way. */
+    val places: List<Place>
+        get() = JSONObject(p.getString("places", "{}")!!).let { o -> o.keys().asSequence().map { n -> o.getJSONArray(n).let { Place(n, it.getDouble(0), it.getDouble(1)) } }.toList() }
+    fun placeOf(name: String): Place? {
+        val w = Same.words(name).singleOrNull() ?: return null
+        return places.firstOrNull { x -> Same.fold(x.name).let { it == w || (w.startsWith(it) && w.length - it.length <= 3) } }
+    }
+    fun keepPlace(x: Place) {
+        val o = JSONObject(p.getString("places", "{}")!!).put(x.name, JSONArray().put(x.lat).put(x.lon))
+        p.edit().putString("places", o.toString()).apply()
+    }
     /** The owner's own name, as they typed it. */
     var owner: String
         get() = p.getString("owner", "") ?: ""
@@ -86,7 +99,7 @@ class Store(ctx: Context) {
         p.edit().putString("facts", JSONArray((facts + fact).takeLast(24)).toString()).apply()
     }
 
-    fun forgetAll() = p.edit().remove("facts").remove("talk").apply()
+    fun forgetAll() = p.edit().remove("facts").remove("talk").remove("places").apply()
 
     val talk: List<Turned>
         get() = JSONArray(p.getString("talk", "[]")!!).let { a ->

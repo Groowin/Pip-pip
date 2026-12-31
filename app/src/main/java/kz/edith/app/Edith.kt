@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 import kz.edith.app.ai.*
 import kz.edith.app.link.*
 import kz.edith.app.phone.*
+import kz.edith.app.voice.Jukebox
 import kz.edith.app.voice.Speaker
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -19,6 +20,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class Link { NONE, SEARCHING, READY, UNPAIRED }
 
@@ -44,11 +46,13 @@ class Edith(private val app: Context) : EdithLink.Listener {
     val now = MutableStateFlow(Now())
     val store = Store(app)
     val main = Handler(Looper.getMainLooper())
-    val io = Executors.newScheduledThreadPool(3)
+    val io = Executors.newScheduledThreadPool(6)   // a song or a way is looked for while she answers
     val link by lazy { EdithLink(app, this) }
     val music by lazy { Music(app, this) }
     val finder by lazy { FindPhone(app, this) }
     val speaker by lazy { Speaker(app, this) }
+    val guide by lazy { Guide(app, this) }
+    val jukebox by lazy { Jukebox(app, this) }
     private val doer by lazy { Doer(app, this) }
     private val wiki = Wiki()
 
@@ -56,6 +60,9 @@ class Edith(private val app: Context) : EdithLink.Listener {
     val modern: Boolean get() = atLeast(now.value.firmware, 2, 3)
     /** Firmware 2.4.0 and later: every command of core/devcmd.h, several at once. */
     val obeys: Boolean get() = atLeast(now.value.firmware, 2, 4)
+    /** Firmware 2.5.0 and later: the whole way on the screen, songs from her loudspeaker. */
+    val shows: Boolean get() = atLeast(now.value.firmware, 2, 5)
+    val sings: Boolean get() = shows && now.value.link == Link.READY
     val textMax: Int get() = if (modern) 1900 else 500
     /** The last recording that came from her, to be listened to. Only in memory. */
     @Volatile var lastClip: ByteArray? = null
@@ -87,7 +94,7 @@ class Edith(private val app: Context) : EdithLink.Listener {
         sendTime()
         sendAi()
         send(ToEdith.calendarSync())
-        main.post { music.resend(); Listener.live?.resendTurn() }
+        main.post { music.resend(); Listener.live?.resendTurn(); guide.resend() }
         io.execute { Weather.send(this) }
     }
 
@@ -122,8 +129,8 @@ class Edith(private val app: Context) : EdithLink.Listener {
             is FromEdith.Dismiss -> main.post { Listener.live?.dismiss(m.id) }
             is FromEdith.FindPhone -> main.post { if (m.on) finder.start() else finder.stop() }
             is FromEdith.CalendarIds -> io.execute { CalendarSync.run(app, this, m.ids) }
-            is FromEdith.VoiceStart -> { speaker.hush(); synchronized(this) { clip = VoiceClip() }; link.hurry(true); now.update { it.copy(listening = true) } }
-            is FromEdith.VoiceCancel -> { synchronized(this) { clip = null }; link.hurry(false); now.update { it.copy(listening = false) } }
+            is FromEdith.VoiceStart -> { asked.incrementAndGet(); goOn = jukebox.on || (goOn && jukebox.held); jukebox.hold(); speaker.hush(); synchronized(this) { clip = VoiceClip() }; link.hurry(true); now.update { it.copy(listening = true) } }
+            is FromEdith.VoiceCancel -> { synchronized(this) { clip = null }; link.hurry(false); now.update { it.copy(listening = false, thinking = false) }; songGoesOn(500) }
             is FromEdith.VoiceEnd -> voiceEnd(m)
             is FromEdith.Steps, null -> {}
         }
@@ -132,13 +139,22 @@ class Edith(private val app: Context) : EdithLink.Listener {
     // --- questions ---
 
     private var clip: VoiceClip? = null
+    /** Counts the questions: an answer that comes when a newer one was asked is thrown away. */
+    private val asked = AtomicInteger()
+    /** A song fell silent for the question; it goes on after the answer. */
+    @Volatile private var goOn = false
+
+    private fun songGoesOn(afterMs: Long) {
+        if (!goOn) return
+        io.schedule({ if (goOn && !now.value.listening && !now.value.thinking) { goOn = false; jukebox.go() } }, afterMs, TimeUnit.MILLISECONDS)
+    }
 
     override fun onVoice(block: ByteArray) { synchronized(this) { clip?.add(block) } }
 
     private fun voiceEnd(m: FromEdith.VoiceEnd) {
         val c = synchronized(this) { clip.also { clip = null } }
         link.hurry(false)
-        now.update { it.copy(listening = false) }
+        now.update { it.copy(listening = false, thinking = false) }
         // a third of a second is a click, not a question
         if (c != null) lastClip = c.wav()
         if (c == null || c.samples < VoiceClip.RATE / 3) { send(ToEdith.answer(false, "surprised", "Естімей қалдым. Қайта айтшы.", "", "")); return }
@@ -153,17 +169,41 @@ class Edith(private val app: Context) : EdithLink.Listener {
         send(ToEdith.answer(true, a.face, a.line, a.heard, act, if (modern) 1100 else 400, asks, a.more && modern, voice, if (obeys) 159 else 23))
         if (voice) speaker.onEdith(a.line)
         (a.action as? Action.Route)?.let { io.schedule({ leading(it.to) }, 2500, TimeUnit.MILLISECONDS) }
+        if (a.action is Action.Player || a.action is Action.Music) goOn = false
+        else if (!a.more) songGoesOn(if (voice) 2500L + a.line.length * 75 else 1500)
     }
 
-    /** The way screen opens on Edith at once; the map's first turn takes its place, or it goes when none comes. */
+    /** The way screen opens on Edith at once; the way itself takes its place, or the map's first turn, or it goes when none comes. */
     private fun leading(to: String) {
-        if (!obeys || now.value.turn != null) return
+        if (!obeys || now.value.turn != null || noWayAt > uptime() - 12_000) return
         send(ToEdith.nav("$to: жол ізделіп жатыр", "", "", "continue", null))
         io.schedule({ if (now.value.turn == null) send(ToEdith.navEnd()) }, 90, TimeUnit.SECONDS)
     }
+    @Volatile private var noWayAt = -100_000L
+
+    /** Edith could not find the way: her screen does not wait for it. */
+    fun noWay() { noWayAt = uptime(); if (obeys && now.value.turn == null) send(ToEdith.navEnd()) }
+
+    /** What came of it later: she says it, and it stands in the talk. */
+    fun tellHer(line: String, tries: Int = 8) {
+        // not into the middle of a new question: it would be taken for its answer
+        if (tries > 0 && (now.value.listening || now.value.thinking)) { io.schedule({ tellHer(line, tries - 1) }, 3, TimeUnit.SECONDS); return }
+        store.addTalk(Turned("", line, System.currentTimeMillis()))
+        changed()
+        reply(Answer("", "surprised", line, null, "", line.endsWith("?")), asks = true)
+    }
+
+    /** A command for Edith alone, without a word. */
+    fun onHerself(command: String) { if (obeys) send(ToEdith.answer(true, "idle", "", "", command, asks = true, actionMax = 159)) }
+
+    /** The web, read by the owner's AI; null without one. Blocking. */
+    fun lookUp(prompt: String): String? {
+        val end = System.currentTimeMillis() + 15_000
+        return store.aiKeys.takeIf { store.aiOn }.orEmpty().firstNotNullOfOrNull { Brain.of(it).lookUp(prompt, end, plain = false) }
+    }
 
     /** From the phone's own microphone or keyboard. texts: what was typed, or what the phone may have heard. */
-    fun askHere(wav: ByteArray?, texts: List<String>?, aloud: Boolean = false) = ask(wav, texts, "{}") { a, why ->
+    fun askHere(wav: ByteArray?, texts: List<String>?, aloud: Boolean = false) = ask(wav, texts, "{}", byEdith = false) { a, why ->
         if (aloud) speaker.here(a?.line ?: why)
         if (a == null) tell(texts?.firstOrNull() ?: "", why)
         else if (a.onEdith.isNotEmpty() && obeys && now.value.link == Link.READY) send(ToEdith.answer(true, a.face, a.line, a.heard, a.onEdith, 1100, asks = true, actionMax = 159))
@@ -174,7 +214,8 @@ class Edith(private val app: Context) : EdithLink.Listener {
     fun tell(heard: String, line: String) { store.addTalk(Turned(heard, line, System.currentTimeMillis())); changed() }
 
     /** The AI when there is a key; without it, or when it cannot answer now, the phone's speech recognition and Rules. */
-    private fun ask(wav: ByteArray?, texts: List<String>?, state: String, done: (Answer?, String) -> Unit) {
+    private fun ask(wav: ByteArray?, texts: List<String>?, state: String, byEdith: Boolean = true, done: (Answer?, String) -> Unit) {
+        val mine = asked.incrementAndGet()
         now.update { it.copy(thinking = true) }
         val end = System.currentTimeMillis() + 21000   // Edith herself waits 25 s
         io.execute {
@@ -195,7 +236,8 @@ class Edith(private val app: Context) : EdithLink.Listener {
             } catch (_: Exception) {
                 why = "Бірдеңе дұрыс болмады. Қайта сұра."
             }
-            val told = a?.let { it.copy(heard = it.heard.ifEmpty { texts?.first() ?: "" }, line = doer.run(it.action) ?: done(it)) }
+            if (mine != asked.get()) return@execute   // a newer question: this answer would be taken for its own
+            val told = a?.let { it.copy(heard = it.heard.ifEmpty { texts?.first() ?: "" }, line = doer.run(it.action, byEdith) ?: done(it)) }
                 ?.let { it.copy(line = Mind.clean(it.line)) }
             now.update { it.copy(thinking = false, face = told?.face ?: "sad") }
             if (told != null) {
@@ -210,7 +252,7 @@ class Edith(private val app: Context) : EdithLink.Listener {
 
     /** What was only promised is done by now. */
     private fun done(a: Answer): String = if (!Mind.isPromise(a.line)) a.line else when (val x = a.action) {
-        is Action.Music -> "Қостым: ${x.what}."
+        is Action.Music -> "Қосамын: ${x.what}."
         is Action.Route -> "Кеттік: ${x.to}."
         null, is Action.Search -> a.line
         else -> "Дайын."
@@ -267,7 +309,8 @@ class Edith(private val app: Context) : EdithLink.Listener {
     fun wonder() {
         val t = System.currentTimeMillis()
         val n = now.value
-        if (n.link != Link.READY || !modern || n.thinking || n.listening || n.turn != null || (n.battery in 0..14 && !n.charging)) return
+        val since = asked.get()
+        if (n.link != Link.READY || !modern || jukebox.on || n.thinking || n.listening || n.turn != null || (n.battery in 0..14 && !n.charging)) return
         Trips.next(app, t)?.takeIf { it.id != store.tripFor }?.let { trip ->
             store.tripFor = trip.id
             doer.prepare(trip.place)
@@ -281,6 +324,7 @@ class Edith(private val app: Context) : EdithLink.Listener {
         val a = (if (store.aiOn) think(Mind.system("{}", store.facts, nowText(), store.owner) + "\n\n" + Curious.prompt(store.owner), store.talk, null, listOf(SHE_ASKS), t + 20000).first else null)
             ?.takeIf { it.action == null && it.line.isNotBlank() }?.copy(heard = "", more = true)
             ?: Answer("", "happy", Curious.plain(hour, store.talk.map { it.line }, (t / 60000).toInt()), null, "", true)
+        if (since != asked.get()) return   // the owner was quicker
         store.addTalk(Turned("", a.line, t))
         changed()
         reply(a, asks = true)
@@ -290,7 +334,7 @@ class Edith(private val app: Context) : EdithLink.Listener {
     private fun withoutAi(wav: ByteArray?, texts: List<String>?, aiWhy: String, end: Long): Pair<Answer?, String> {
         val heard = if (texts != null) Speech.Heard(texts, "") else Speech.hear(app, wav!!.copyOfRange(44, wav.size), end - System.currentTimeMillis())
         if (heard.texts.isEmpty()) return null to aiWhy.ifEmpty { heard.why }
-        val a = Rules.answer(heard.texts, LocalDateTime.now(), store.owner, store.talk.lastOrNull()?.takeIf { System.currentTimeMillis() - it.at < 90_000 }) { Weather.spoken(this) }
+        val a = Rules.answer(heard.texts, LocalDateTime.now(), store.owner, store.talk.lastOrNull()?.takeIf { System.currentTimeMillis() - it.at < 60_000 }) { Weather.spoken(this) }
         if (a.action is Action.Search && Rules.isQuestion(a.heard)) wiki.find(a.heard, end).firstOrNull()?.let { return a.copy(face = "happy", line = Wiki.brief(it), action = null) to "" }
         if (a.action !is Action.Search || aiWhy.isEmpty()) return a to ""
         // the search is only the second best: say why, and without internet do not pretend

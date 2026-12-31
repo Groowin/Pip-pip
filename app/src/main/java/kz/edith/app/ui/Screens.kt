@@ -211,7 +211,7 @@ data class Settings(
     val hasKey: Boolean, val keys: List<KeyShown>, val otherFirst: Boolean, val useAi: Boolean, val keyState: String?, val speech: Boolean, val notifications: Boolean, val listening: Boolean,
     /** package, name, passed on */
     val apps: List<Triple<String, String, Boolean>>,
-    val calls: Boolean, val calendar: Boolean, val overlay: Boolean, val city: String, val facts: List<String>, val lastMap: String,
+    val calls: Boolean, val calendar: Boolean, val way: Boolean, val songs: Boolean, val home: Boolean, val overlay: Boolean, val city: String, val facts: List<String>, val lastMap: String,
     val owner: String, val aloud: Boolean, val asks: Int, val hasClip: Boolean,
 )
 
@@ -236,6 +236,9 @@ interface SettingsActions {
     fun allowCalls()
     fun allowCalendar()
     fun allowOverlay()
+    fun allowWay()
+    fun allowSongs()
+    fun iAmHome()
     fun city(name: String)
     fun forgetFacts()
     fun unpair()
@@ -252,6 +255,10 @@ fun SettingsScreen(now: Now, s: Settings, update: Updater.State, voice: Speaker.
         Saved(s.owner, "Сенің атың", a::owner)
         Saved(s.city, "Қалаң", a::city)
         Text("Эдит сені атыңмен атайды. Қала ауа райы үшін керек.", style = T.small)
+        if (s.way) {
+            Text(if (s.home) "Үйің есімде: «Эдит, үйге апар» де." else "Үйде тұрсаң, төмендегіні бас. Сосын «Эдит, үйге апар» десең болады.", style = T.small)
+            Do(if (s.home) "Үйім енді осы жерде" else "Қазір үйдемін", strong = false, onClick = a::iAmHome)
+        }
     }
 
     Card {
@@ -304,7 +311,7 @@ fun SettingsScreen(now: Now, s: Settings, update: Updater.State, voice: Speaker.
             if (s.keyState != null) Text(s.keyState, style = T.small, color = C.accent)
             KeyField(a)
         }
-        Text("Сұрағың кілті бар ЖИ қызметіне барады. Тегін кілтпен жіберілгенді Google өз қызметін жақсартуға қолдана алады. Groq не Grok бірінші тұрса, даусыңды Google мәтінге айналдырады. Жауабын интернеттен іздегенде сұрақ Уикипедияға да барады. Хабарлама, күнтізбе және көше аты ешқайда жіберілмейді.", style = T.small)
+        Text("Сұрағың кілті бар ЖИ қызметіне барады. Тегін кілтпен жіберілгенді Google өз қызметін жақсартуға қолдана алады. Groq не Grok бірінші тұрса, даусыңды Google мәтінге айналдырады. Жауабын интернеттен іздегенде сұрақ Уикипедияға да барады. Маршрут сұрағанда тұрған жерің мен баратын жерің карта қызметтеріне барады (photon.komoot.io, routing.openstreetmap.de, телефонның өз мекенжай іздеуі), ал әннің аты archive.org пен YouTube-ке. Хабарлама, күнтізбе және көше аты ешқайда жіберілмейді.", style = T.small)
     }
 
     Card {
@@ -323,7 +330,9 @@ fun SettingsScreen(now: Now, s: Settings, update: Updater.State, voice: Speaker.
         Permit("Дауысты тану", "Кілтсіз сұрау үшін. Даусыңды мәтінге Google айналдырады", s.speech, a::allowSpeech)
         Permit("Қоңырау", "Кім соғып жатқаны, жауап беру", s.calls, a::allowCalls)
         Permit("Күнтізбе", "Алдағы 14 күн", s.calendar, a::allowCalendar)
-        Permit("Өзі ашсын", "Музыка мен маршрут телефонға тимей-ақ басталады", s.overlay, a::allowOverlay)
+        Permit("Орналасу", "Эдит жолды өзі тауып, экранында көрсетеді", s.way, a::allowWay)
+        Permit("Телефондағы әндер", "Эдит оларды өз динамигінен ойнатады", s.songs, a::allowSongs)
+        Permit("Өзі ашсын", "Музыка қосымшасы мен карта телефонға тимей-ақ ашылады", s.overlay, a::allowOverlay)
     }
 
     if (s.facts.isNotEmpty()) Card {

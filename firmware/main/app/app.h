@@ -72,6 +72,7 @@ typedef struct {
     /* music */
     char     track[96], artist[64];
     bool     playing;
+    bool     singing;         /* a song from the Edith app sounds here */
     /* the route the phone is following (street names: shown only, like notifications) */
     bool     nav_on;
     gb_nav_t nav_action;
@@ -79,6 +80,12 @@ typedef struct {
     uint8_t  nav_icon[GB_ICON_BYTES];   /* the map's own arrow, when it sent one */
     bool     nav_pic;
     int64_t  nav_at;          /* last word from the map */
+    /* the whole way, when the Edith app worked it out itself */
+    uint8_t  path[GB_PATH_MAX][2];
+    uint8_t  path_n;          /* 0 = none */
+    uint16_t path_ver;        /* grows with each new path */
+    int16_t  path_along;      /* 0..1000 of it is behind */
+    char     path_to[96], path_len[32], path_time[32];
     /* call */
     bool     call_active;
     char     caller[96], number[64];

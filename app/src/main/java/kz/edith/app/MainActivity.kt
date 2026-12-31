@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
     private val recording = mutableStateOf(false)
     private var wanted: Release? = null
 
-    private val grant = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+    private val grant: androidx.activity.result.ActivityResultLauncher<Array<String>> = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
         visits.intValue++
         if (got[Manifest.permission.READ_CALENDAR] == true) CalendarSync.poke(edith)
         if (got[Manifest.permission.BLUETOOTH_CONNECT] == true || (Build.VERSION.SDK_INT < 31 && pairing)) pair()
@@ -66,12 +66,17 @@ class MainActivity : ComponentActivity() {
             if (talking) record()
         }
         talking = false
+        if (got[Manifest.permission.ACCESS_FINE_LOCATION] == true || got[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            EdithService.start(this)
+            if (moreWay) { moreWay = false; actions.allowWay() }
+        }
         // refused for good: Android does not ask any more, so show where it is switched on
-        if (got.isNotEmpty() && got.values.none { it } && got.keys.none { shouldShowRequestPermissionRationale(it) } && got.keys != setOf(Manifest.permission.POST_NOTIFICATIONS))
+        if (got.isNotEmpty() && got.values.none { it } && got.keys.none { shouldShowRequestPermissionRationale(it) } && Manifest.permission.ACCESS_BACKGROUND_LOCATION !in got && got.keys != setOf(Manifest.permission.POST_NOTIFICATIONS))
             appPage("Рұқсатты осы жерден аш: Рұқсаттар.")
     }
     private var pairing = false
     private var talking = false
+    private var moreWay = false
     private val chosen = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         val a = if (r.resultCode == Activity.RESULT_OK) r.data?.let(::address) else null
         if (a != null) use(a) else if (r.resultCode != Activity.RESULT_OK) goBack(null)
@@ -142,7 +147,9 @@ class MainActivity : ComponentActivity() {
         if (!Listener.allowed(this@MainActivity)) add(Step("Хабарламаны көрсету", "Хабарлама, карта бағыты және музыка Эдит экранына шығады. Тізімнен «Эдит» дегенді қос.",
             "Рұқсат беру", if (Build.VERSION.SDK_INT >= 33) "«Шектеулі параметр» деп шықса: төмендегі бетті аш, оң жақ жоғарғы ⋮ белгісінен «Шектеулі параметрлерге рұқсат беру» дегенді бас, сосын қайта кел." else null,
             if (Build.VERSION.SDK_INT >= 33) "Қосымша беті" else null, { appPage(null) }) { actions.allowListening() })
-        if (!Settings.canDrawOverlays(this@MainActivity)) add(Step("Өзі ашсын", "Музыка мен маршрут телефонға тимей-ақ басталады: «Эдит, музыка қос», «Эдит, үйге апар». Тізімнен «Эдит» дегенді қос.", "Рұқсат беру") { actions.allowOverlay() })
+        if (!Guide.allowed(this@MainActivity)) add(Step("Жолды Эдит көрсетсін", "«Эдит, Арбатқа апар» десең, жолды өзі тауып, сызбасы мен бұрылыстарын экранында көрсетеді. Орналасуға «Әрқашан» рұқсат бер.", "Рұқсат беру") { actions.allowWay() })
+        if (!has(Songs.PERMISSION)) add(Step("Телефондағы әндер", "Эдит телефоныңдағы әндерді өз динамигінен ойнатады.", "Рұқсат беру") { actions.allowSongs() })
+        if (!Settings.canDrawOverlays(this@MainActivity)) add(Step("Өзі ашсын", "Музыка қосымшасы телефонға тимей-ақ ашылады. Тізімнен «Эдит» дегенді қос.", "Рұқсат беру") { actions.allowOverlay() })
         if (!has(Manifest.permission.RECORD_AUDIO) && Speech.available(this@MainActivity)) add(Step("Дауысты тану", "Кілтсіз де сұрай аласың: маршрут, қоңырау, таймер, музыка, еске салу. Дауысты Google таниды.", "Рұқсат беру") { actions.allowSpeech() })
         if (!edith.store.hasKey) add(Step("ЖИ кілтін қою", "Кез келген сұраққа толық жауап алу үшін. Кілт тегін, міндетті емес.", "Кілт қою") { tab.value = Tab.SETTINGS })
         if (!has(Manifest.permission.READ_CALL_LOG)) add(Step("Қоңырауды көрсету", "Кім соғып жатқаны Эдитте шығады, сол жерден жауап бересің.", "Рұқсат беру") { actions.allowCalls() })
@@ -156,7 +163,7 @@ class MainActivity : ComponentActivity() {
         val keys = listOfNotNull(if (s.hasMain) KeyShown("Gemini", true) else null, s.otherKey?.let { KeyShown(Brain.name(it), false) })
         return Settings(keys.isNotEmpty(), keys, s.otherFirst, s.useAi, keyState.value, has(Manifest.permission.RECORD_AUDIO), s.notifications, Listener.allowed(this),
             s.apps().map { (p, on) -> Triple(p, Listener.appName(this, p), on) }.sortedBy { it.second.lowercase() },
-            has(Manifest.permission.READ_CALL_LOG), has(Manifest.permission.READ_CALENDAR), Settings.canDrawOverlays(this), s.city, s.facts, Listener.lastMap,
+            has(Manifest.permission.READ_CALL_LOG), has(Manifest.permission.READ_CALENDAR), Guide.always(this), has(Songs.PERMISSION), s.placeOf("үй") != null, Settings.canDrawOverlays(this), s.city, s.facts, Listener.lastMap,
             s.owner, s.aloud, s.asks, edith.lastClip != null)
     }
 
@@ -206,6 +213,16 @@ class MainActivity : ComponentActivity() {
         override fun allowCalls() = grant.launch(Calls.PERMISSIONS)
         override fun allowCalendar() = grant.launch(arrayOf(Manifest.permission.READ_CALENDAR))
         override fun allowOverlay() = go(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        override fun allowWay() {
+            // Android takes "always" only as a second question, on a page of its own
+            if (!Guide.allowed(this@MainActivity)) { moreWay = true; grant.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
+            else { say("«Әрқашан рұқсат ету» дегенді таңда: сонда жол телефон қалтада жатқанда да шығады."); grant.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) }
+        }
+        override fun allowSongs() = grant.launch(arrayOf(Songs.PERMISSION))
+        override fun iAmHome() {
+            say("Қай жерде екеніңді анықтап жатырмын")
+            edith.io.execute { val ok = edith.guide.keepHere("үй"); runOnUiThread { say(if (ok) "Үйің есімде." else "Орныңды таппадым. GPS қосулы ма?"); edith.changed() } }
+        }
         override fun city(name: String) {
             edith.store.city = name.trim()
             edith.changed()

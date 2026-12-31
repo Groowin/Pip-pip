@@ -116,9 +116,13 @@ object ToEdith {
     fun calendarGone(id: Long) = gb("t" to "calendar-", "id" to id)
 
     /** icon: GB_ICON x GB_ICON pixels, 2 bits each (see Nav.icon). */
-    fun nav(street: String, distance: String, eta: String, action: String, iconBase64: String?) =
+    fun nav(street: String, distance: String, eta: String, action: String, iconBase64: String?, along: Int? = null) =
         gb("t" to "nav", "instr" to street.fit(95), "distance" to distance.fit(31), "action" to action,
-            "eta" to eta.fit(15), "icon" to iconBase64)
+            "eta" to eta.fit(15), "icon" to iconBase64, "along" to along)
+
+    /** The whole way before it begins, firmware 2.5.0 and later: shapeBase64 = x, y of each point (Way.shape). */
+    fun path(to: String, distance: String, time: String, shapeBase64: String) =
+        gb("t" to "path", "instr" to to.fit(95), "distance" to distance.fit(31), "eta" to time.fit(31), "icon" to shapeBase64)
 
     fun navEnd() = gb("t" to "nav")
 
@@ -129,7 +133,8 @@ object ToEdith {
 
     private fun Boolean.orNull() = if (this) true else null
 
-    fun say(on: Boolean) = gb("t" to "say", "n" to on)
+    /** music: a song the owner asked for; it plays at night, too (firmware 2.5.0). */
+    fun say(on: Boolean, music: Boolean = false) = gb("t" to "say", "n" to on, "music" to music.orNull())
     /** The first byte of a write that holds a block of sound: GB_SOUND in firmware/main/core/gb_proto.h. */
     const val SOUND: Byte = 1
 }

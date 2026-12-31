@@ -18,7 +18,7 @@ extern "C" {
 
 typedef enum { GB_NONE = 0, GB_NOTIFY, GB_NOTIFY_DEL, GB_CALL, GB_MUSIC_INFO, GB_MUSIC_STATE,
                GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME, GB_CAL_SYNC, GB_NAV,
-               GB_APP, GB_AI, GB_SAY } gb_type_t;
+               GB_APP, GB_AI, GB_SAY, GB_PATH } gb_type_t;
 typedef enum { GB_CALL_INCOMING, GB_CALL_OUTGOING, GB_CALL_START, GB_CALL_END, GB_CALL_OTHER } gb_call_t;
 /* The next turn, in the words Gadgetbridge uses for it (gb_proto.c, NAV_WORDS). */
 typedef enum { GB_NAV_CONTINUE = 0, GB_NAV_LEFT, GB_NAV_LEFT_SLIGHT, GB_NAV_LEFT_SHARP, GB_NAV_RIGHT,
@@ -39,21 +39,26 @@ typedef struct {
      * app: on = it can answer questions (AI), title = the owner's name ("" when not told);
      * ai: src = face, title = what the owner said, body = the answer, sender = action, on = it worked,
      *     asks = Edith speaks first (nobody asked), more = she waits for an answer, spoken = her voice follows;
-     * say: her voice begins (on) or ends; the sound itself comes beside these lines, see GB_SOUND */
+     * say: her voice begins (on) or ends; the sound itself comes beside these lines, see GB_SOUND; music = a song;
+     * path: the whole way before it begins: title = where to, sender = how far, src = how long,
+     *       body = its shape, icon_len bytes: x, y of each point, 0..255, north is up */
     gb_call_t call;
     gb_nav_t  nav;
     bool      asks, more, spoken;          /* ai */
+    bool      music;                       /* say */
+    int16_t   along;                       /* nav: how much of the path is behind, 0..1000; -1 = not told */
     bool      playing, on;                 /* musicstate play / find n / nav: a route is being followed */
     int32_t   temp_c, hi_c, lo_c, hum, rain, code, dur_s;   /* weather (Kelvin - 273), music / event length */
     int64_t   ts;                          /* calendar timestamp, time: unix s */
     int32_t   tz_min;                      /* time: zone offset minutes */
     bool      all_day;
-    uint16_t  icon_len;                    /* nav: 0 or GB_ICON_BYTES */
+    uint16_t  icon_len;                    /* nav: 0 or GB_ICON_BYTES; path: bytes of its shape */
 } gb_event_t;
 
 /* The map's arrow: GB_ICON x GB_ICON pixels, 2 bits of cover each, first pixel in the high bits. */
 #define GB_ICON       44
 #define GB_ICON_BYTES (GB_ICON * GB_ICON / 4)
+#define GB_PATH_MAX   72       /* points of a path */
 
 /* 2000 bytes of Kazakh text are 1000 letters of six characters each (\uXXXX), and the title comes on top. */
 typedef struct { char buf[8192]; size_t n; bool overflow; } gb_rx_t;

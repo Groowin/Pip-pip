@@ -43,6 +43,10 @@ static void on_line(const char *l, void *u)
     case 21: WANT(ev.type == GB_AI && ev.on && ev.asks && ev.more && ev.spoken && strlen(ev.body) > 1090); break;
     case 22: WANT(ev.type == GB_SAY && ev.on); break;
     case 23: WANT(ev.type == GB_SAY && !ev.on); break;
+    case 24: WANT(ev.type == GB_PATH && ev.icon_len == 144 && (unsigned char)ev.body[143] == (143 * 3 & 255)); break;
+    case 25: WANT(ev.type == GB_NAV && ev.on && ev.along == 420); break;
+    case 26: WANT(ev.type == GB_SAY && ev.on && ev.music); break;
+    case 27: WANT(ev.type == GB_NAV && ev.on && ev.along == -1); break;
     default: break;
     }
 }
@@ -57,7 +61,7 @@ int main(int argc, char **argv)
     size_t k;
     while ((k = fread(buf, 1, sizeof(buf), f)) > 0) gb_rx_feed(&rx, buf, k, on_line, NULL);
     fclose(f);
-    WANT(n == 23);
+    WANT(n == 27);
     printf("app lines: %d read, %d failures\n", n, failures);
     return failures != 0;
 }

@@ -83,14 +83,17 @@ class LooksTest {
         override fun allowCalls() {}
         override fun allowCalendar() {}
         override fun allowOverlay() {}
+        override fun allowWay() {}
+        override fun allowSongs() {}
+        override fun iAmHome() {}
         override fun city(name: String) {}
         override fun forgetFacts() {}
         override fun unpair() {}
         override fun checkUpdate() {}
         override fun install(r: Release) {}
     }
-    @Test fun settings() = look("9-settings", Tab.SETTINGS) { SettingsScreen(ready, Settings(false, emptyList(), false, true, null, false, true, false, emptyList(), false, true, false, "Алматы", emptyList(), "", "", true, 1, false), Updater.State.Idle, Speaker.State.None, "1.0.0", nothing) }
+    @Test fun settings() = look("9-settings", Tab.SETTINGS) { SettingsScreen(ready, Settings(false, emptyList(), false, true, null, false, true, false, emptyList(), false, true, false, false, false, false, "Алматы", emptyList(), "", "", true, 1, false), Updater.State.Idle, Speaker.State.None, "1.0.0", nothing) }
     @Test @Config(qualifiers = "w393dp-h2500dp-xhdpi") fun settingsAll() = look("10-settings-all", Tab.SETTINGS) {
-        SettingsScreen(ready, Settings(true, listOf(KeyShown("Gemini", true), KeyShown("Groq", false)), false, true, "Кілт жұмыс істейді.", true, true, true, listOf(Triple("a", "Telegram", true), Triple("b", "WhatsApp", false)), true, true, false, "Алматы", listOf("Аты Арман"), "150 м | Абай даңғылы | 13 мин · 11:55", "Алмас", true, 1, true), Updater.State.Latest, Speaker.State.Ready, "1.0.0", nothing)
+        SettingsScreen(ready, Settings(true, listOf(KeyShown("Gemini", true), KeyShown("Groq", false)), false, true, "Кілт жұмыс істейді.", true, true, true, listOf(Triple("a", "Telegram", true), Triple("b", "WhatsApp", false)), true, true, true, true, false, false, "Алматы", listOf("Аты Арман"), "150 м | Абай даңғылы | 13 мин · 11:55", "Алмас", true, 1, true), Updater.State.Latest, Speaker.State.Ready, "1.0.0", nothing)
     }
 }

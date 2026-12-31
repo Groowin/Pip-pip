@@ -124,7 +124,9 @@ bool hal_phone_poll(gb_event_t *out);         /* next parsed event from the phon
 bool hal_phone_voice_start(bool pre);         /* pre: see hal_ai_listen_start() */
 void hal_phone_voice_stop(const char *state_json);
 void hal_phone_voice_cancel(void);
-void hal_phone_voice_allow(bool on);          /* may the Edith app's voice sound here now? */
+/* May the Edith app's voice sound here now, and the music the owner asked for (at night, too)? */
+void hal_phone_voice_allow(bool voice, bool music);
+void hal_voice_stop(void);                    /* silence at once: an alarm, a call */
 void hal_phone_forget(void);                  /* delete bonds (and drop the connection) */
 void hal_set_time(int64_t epoch);             /* time from the phone: clock + RTC; reported as a jump */
 

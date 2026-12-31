@@ -270,7 +270,12 @@ bool hal_phone_poll(gb_event_t *out)
 
 static bool s_phone_voice;
 static bool s_voice_allowed;
-void hal_phone_voice_allow(bool on) { s_voice_allowed = on; }
+static bool s_music_allowed;
+static int s_voice_stops;
+void hal_phone_voice_allow(bool voice, bool music) { s_voice_allowed = voice; s_music_allowed = music; }
+void hal_voice_stop(void) { s_voice_stops++; }
+int sim_voice_stops(void) { return s_voice_stops; }
+bool sim_music_allowed(void) { return s_music_allowed; }
 bool sim_voice_allowed(void) { return s_voice_allowed; }
 
 bool hal_phone_voice_start(bool pre)

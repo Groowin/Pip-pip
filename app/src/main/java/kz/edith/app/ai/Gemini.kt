@@ -47,14 +47,14 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
         return try { send("low") } catch (e: HttpError) { if (e.code == 400 && refused(e) == null) { plain += model; send(null) } else throw e }
     }
 
-    override fun lookUp(prompt: String, deadline: Long): String? {
+    override fun lookUp(prompt: String, deadline: Long, plain: Boolean): String? {
         val b = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
             .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject()))).toString().toByteArray()
         for (model in models()) {
             val left = deadline - System.currentTimeMillis()
             if (left < 2000) return null
             try {
-                Mind.clean(textOf(http("$API/models/$model:generateContent", b, left.toInt()))).takeIf { it.isNotEmpty() }?.let { return it }
+                textOf(http("$API/models/$model:generateContent", b, left.toInt())).let { if (plain) Mind.clean(it) else it.trim() }.takeIf { it.isNotEmpty() }?.let { return it }
             } catch (e: HttpError) {
                 if (refused(e) != null) return null   // no free searches with this model: another may have some
             } catch (_: JSONException) {
@@ -130,8 +130,8 @@ class Gemini(private val key: String, private val http: (url: String, body: Byte
                 contents.put(part("model", JSONObject().put("text", JSONObject().put("line", t.line).toString())))
             }
             contents.put(if (wav != null) part("user", JSONObject().put("inline_data",
-                JSONObject().put("mime_type", "audio/wav").put("data", Base64.getEncoder().encodeToString(wav))))
-            else part("user", JSONObject().put("text", text ?: "")))
+                JSONObject().put("mime_type", "audio/wav").put("data", Base64.getEncoder().encodeToString(wav))), *(if (recent(talk).isEmpty()) emptyArray() else arrayOf(JSONObject().put("text", ANSWER_THIS))))
+            else part("user", JSONObject().put("text", if (recent(talk).isEmpty()) text ?: "" else "$text\n$ANSWER_THIS")))
             val props = JSONObject()
             for (k in listOf("heard", "face", "line", "action", "remember")) props.put(k, JSONObject().put("type", "STRING"))
             props.put("more", JSONObject().put("type", "BOOLEAN"))

@@ -56,6 +56,7 @@ static volatile uint16_t s_conn = CONN_NONE;
 static volatile bool s_trusted;
 static volatile bool s_pairing;
 static volatile bool s_voice_ok = true;    /* the owner lets Edith speak now */
+static volatile bool s_music_ok = true;
 static volatile int s_bonds;
 static int64_t s_conn_at_ms;
 static uint16_t s_tx_handle, s_voice_handle;
@@ -127,7 +128,8 @@ static void on_line(const char *line, void *u)
     if (!gb_parse_line(line, &s_ev)) return;
     if (s_ev.type == GB_SAY) {   /* right here, in step with the sound that follows */
         if (!s_ev.on) audio_voice_end();
-        else if (s_voice_ok) audio_voice_begin();
+        else if (s_ev.music ? s_music_ok : s_voice_ok) audio_voice_begin();
+        else audio_voice_abort();   /* and what came before does not go on with the new sound */
     }
     if (xQueueSend(s_events, &s_ev, 0) != pdTRUE) ESP_LOGW(TAG, "event queue full");
 }
@@ -324,7 +326,12 @@ bool hal_phone_send(const char *line)
     return xQueueSend(s_tx, &s_tx_new, 0) == pdTRUE;
 }
 
-void hal_phone_voice_allow(bool on) { s_voice_ok = on; }
+void hal_phone_voice_allow(bool voice, bool music)
+{
+    s_voice_ok = voice;
+    s_music_ok = music;
+}
+void hal_voice_stop(void) { audio_voice_abort(); }
 
 bool hal_phone_voice_start(bool pre)
 {

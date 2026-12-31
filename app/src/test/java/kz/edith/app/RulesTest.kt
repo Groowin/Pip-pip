@@ -49,12 +49,25 @@ class RulesTest {
         g("Арбат", "Арбатқа апар", "Эдит, Арбатқа апаршы", "Арбатқа маршрут аш", "Арбатқа жол көрсет", "Арбатқа қалай барамын"); g("Абай көшесі", "Абай көшесіне маршрут"); g("Астана", "маршрут Астана", "Астанаға апар")
         g("Алматы Мега", "Алматы Мегаға апар"); g("Жолдасбеков көшесі", "Жолдасбеков көшесіне апар"); g("Тараз", "Таразға жол тауып бер"); g("Арбата", "как доехать до Арбата")
         assertNull(act("қоңырау шал")); assertNull(act("маршрут аш"))
+        assertEquals(Action.RouteOff, act("маршрутты тоқтат")); assertEquals(Action.Route("Арбат", true), act("Арбатқа жаяу апар")); assertEquals(Action.Route("Арбат", false), act("Арбатқа көлікпен апар"))
+        assertEquals(Action.Here("үй"), act("осы жер менің үйім")); assertEquals(Action.Here("жұмыс"), act("бұл жер жұмысым")); g("Үй", "үйге апар")
+    }
+
+    /** A question of its own is never taken for an answer to what was talked about before. */
+    @Test fun aNewQuestionHasNothingToDoWithTheLast() {
+        val last = Turned("дәрі ішуді еске сал", "Қай кезде еске салайын?", 0)
+        fun after(t: String, b: Turned = last) = Rules.answer(listOf(t), now, before = b) { "Алматы: −5°." }
+        assertEquals(Action.Reminder("2027-01-01T09:00", "Дәрі ішу"), after("ертең тоғызда").action)
+        for (q in listOf("Телескопты кім ойлап тапты?", "ауа райы қандай", "сағат неше болды")) assertEquals(q, Rules.answer(listOf(q), now) { "Алматы: −5°." }, after(q))
+        val hers = Turned("", "Бүгін көңілің қалай?", 0)
+        for (q in listOf("Телескопты кім ойлап тапты?", "сағат неше болды")) assertEquals(q, Rules.answer(listOf(q), now) { "Алматы: −5°." }, after(q, hers))
     }
 
     @Test fun music() {
         assertEquals(Action.Music("Димаш"), act("Димаш әнін қой")); assertEquals(Action.Music("Қайрат Нұртас"), act("Қайрат Нұртас әнін қосшы"))
         assertEquals(Action.Player("play"), act("музыка қой")); assertEquals(Action.Player("pause"), act("музыканы тоқтат")); assertEquals(Action.Player("next"), act("келесі ән"))
         assertEquals(Action.Music("Imagine Dragons"), act("включи Imagine Dragons"))
+        assertEquals(Action.Music("Димаш", true), act("телефоннан Димаш әнін қой"))
     }
 
     @Test fun plainQuestions() {

@@ -349,7 +349,8 @@ typedef struct {
     char body[GB_TEXT_MAX];
     char icon[GB_ICON_BYTES * 4 / 3 + 8];
     double id, temp, hi, lo, hum, rain, code, dur, ts, cal_dur;
-    bool has_temp, has_hi, has_lo, n_bool, all_day, ai, failed, asks, more, spoken;
+    bool has_temp, has_hi, has_lo, n_bool, all_day, ai, failed, asks, more, spoken, music, has_along;
+    double along;
 } fields_t;
 
 typedef struct { const char *key; size_t off, cap; } str_field_t;
@@ -468,6 +469,8 @@ static bool parse_gb(const char *json, gb_event_t *out)
             else if (!strcmp(key, "asks")) f.asks = bl;
             else if (!strcmp(key, "more")) f.more = bl;
             else if (!strcmp(key, "voice")) f.spoken = bl;
+            else if (!strcmp(key, "music")) f.music = bl;
+            else if (!strcmp(key, "along")) { f.along = num; f.has_along = true; }
         }
         ws(&r);
         if (*r.s == ',') { r.s++; ws(&r); }
@@ -537,6 +540,15 @@ static bool parse_gb(const char *json, gb_event_t *out)
         copy_text(out->src, sizeof(out->src), f.eta);
         if (b64_bytes(f.icon, (uint8_t *)out->body, GB_ICON_BYTES) == GB_ICON_BYTES) out->icon_len = GB_ICON_BYTES;
         else out->body[0] = 0;
+        out->along = !f.has_along ? -1 : f.along >= 1000 ? 1000 : f.along > 0 ? (int16_t)f.along : 0;
+    } else if (!strcmp(f.t, "path")) {
+        const size_t n = b64_bytes(f.icon, (uint8_t *)out->body, GB_PATH_MAX * 2);
+        if (n < 4 || n > GB_PATH_MAX * 2 || n % 2) return false;
+        out->type = GB_PATH;
+        out->icon_len = (uint16_t)n;
+        copy_text(out->title, sizeof(out->title), f.title);
+        copy_text(out->sender, sizeof(out->sender), f.number);
+        copy_text(out->src, sizeof(out->src), f.eta);
     } else if (!strcmp(f.t, "edith")) {
         out->type = GB_APP;
         out->on = f.ai;
@@ -544,6 +556,7 @@ static bool parse_gb(const char *json, gb_event_t *out)
     } else if (!strcmp(f.t, "say")) {
         out->type = GB_SAY;
         out->on = f.n_bool;
+        out->music = f.music;
     } else if (!strcmp(f.t, "ai")) {
         out->type = GB_AI;
         out->on = !f.failed;

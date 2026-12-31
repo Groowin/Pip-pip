@@ -23,6 +23,7 @@ static app_t s_app;
 static int64_t  s_last_ai_event;
 static int64_t  s_last_steps_at;
 static bool     s_ai_talking;
+static uint32_t s_song_ms;             /* the song was last heard */
 
 app_t *app(void) { return &s_app; }
 
@@ -325,7 +326,8 @@ static void wake_tick(bool audio_busy)
         s_app.wake_level = s_app.set.name_level;
         hal_wake_enable(on, (kws_level_t)s_app.set.name_level);
     }
-    hal_phone_voice_allow(s_app.set.sound && !quiet_now() && !s_app.alarm_ringing && !s_app.phone.call_active);
+    const bool aloud = s_app.set.sound && !s_app.alarm_ringing && !s_app.phone.call_active;
+    hal_phone_voice_allow(aloud && !quiet_now(), aloud);
     if (s_app.listening && s_app.hands_free) {
         const vad_state_t v = hal_rec_speech();
         if (v == VAD_DONE) app_listen_stop();
@@ -685,6 +687,18 @@ static void check_helpers(int64_t now)
     }
 }
 
+static bool phone_send(const char *line) { return hal_phone_send(line); }
+
+/* An alarm or a call: a song that plays here gives way at once, and the phone stops sending it. */
+static void song_stop(void)
+{
+    if (!s_app.phone.singing) return;
+    s_app.phone.singing = false;
+    hal_voice_stop();
+    char l[64];
+    if (gb_fmt_music(l, sizeof(l), "pause")) phone_send(l);
+}
+
 static void check_clock_events(int64_t now)
 {
     struct tm tm;
@@ -700,6 +714,7 @@ static void check_clock_events(int64_t now)
         if (s_app.set.alarm_days & (1u << wd)) {
             s_app.alarm_fired_minute = epoch_min;
             s_app.alarm_ringing = true;
+            song_stop();
             s_app.alarm_started = now;
             hal_set_volume(alarm_volume(s_app.set.volume));   /* audible even with sounds off */
             ui_wake_screen();
@@ -761,7 +776,6 @@ static void check_clock_events(int64_t now)
 }
 
 /* ---- phone ------------------------------------------------------------------------------------- */
-static bool phone_send(const char *line) { return hal_phone_send(line); }
 
 /* Copies src into dst, cut on a UTF-8 character boundary when it does not fit. */
 static void copy_text(char *dst, size_t cap, const char *src)
@@ -870,6 +884,7 @@ void app_phone_event(const gb_event_t *e)
     case GB_CALL:
         if (e->call == GB_CALL_INCOMING) {
             ph->call_active = true;
+            song_stop();
             copy_text(ph->caller, sizeof(ph->caller), e->title);
             copy_text(ph->number, sizeof(ph->number), e->sender);
             ui_wake_screen();
@@ -896,6 +911,8 @@ void app_phone_event(const gb_event_t *e)
         copy_text(ph->nav_eta, sizeof(ph->nav_eta), e->src);
         ph->nav_pic = e->icon_len == GB_ICON_BYTES;
         if (ph->nav_pic) memcpy(ph->nav_icon, e->body, GB_ICON_BYTES);
+        if (!e->on) ph->path_n = 0;
+        else if (e->along >= 0) ph->path_along = e->along;
         if (turn) ui_wake_screen();
         if (began && !ph->call_active && !s_app.alarm_ringing) helper_open_nav();
         ui_nav_changed();
@@ -928,7 +945,33 @@ void app_phone_event(const gb_event_t *e)
         ph->ai = e->on;
         if (e->title[0]) owner_named(e->title);
         break;
-    case GB_SAY: s_ai_talking = e->on; break;
+    case GB_SAY:
+        if (e->music || !e->on) {
+            ph->singing = e->on && s_app.set.sound && s_app.set.volume;
+            s_song_ms = hal_millis();
+        }
+        s_ai_talking = e->on;
+        break;
+    case GB_PATH:
+        ph->path_n = (uint8_t)(e->icon_len / 2);
+        memcpy(ph->path, e->body, e->icon_len);
+        ph->path_ver++;
+        ph->path_along = 0;
+        copy_text(ph->path_to, sizeof(ph->path_to), e->title);
+        copy_text(ph->path_len, sizeof(ph->path_len), e->sender);
+        copy_text(ph->path_time, sizeof(ph->path_time), e->src);
+        ph->nav_on = true;
+        ph->nav_pic = false;
+        ph->nav_at = hal_clock();
+        ph->nav_action = GB_NAV_CONTINUE;
+        copy_text(ph->nav_street, sizeof(ph->nav_street), e->title);
+        copy_text(ph->nav_dist, sizeof(ph->nav_dist), e->sender);
+        ph->nav_eta[0] = 0;
+        ui_wake_screen();
+        if (!ph->call_active && !s_app.alarm_ringing && !ui_nav_open()) helper_open_nav();
+        ui_nav_changed();
+        ui_refresh();
+        break;
     case GB_AI: {
         if (s_app.listening) break;
         if (e->asks) {   /* she speaks first: not into a call, an alarm or work */
@@ -1026,6 +1069,7 @@ static void phone_hello(void)
 static void nav_end(void)
 {
     s_app.phone.nav_on = false;
+    s_app.phone.path_n = 0;
     ui_nav_changed();
     ui_refresh();
 }
@@ -1190,6 +1234,15 @@ static void tick_fast(lv_timer_t *t)
     while (hal_ai_poll(&m)) handle_ai(&m);
     bool busy = hal_audio_busy();
     if (s_ai_talking && !busy) s_ai_talking = false;
+    if (s_app.phone.singing) {
+        static uint32_t note_ms;
+        if (busy) s_song_ms = hal_millis();
+        else if (hal_millis() - s_song_ms > 3000) s_app.phone.singing = false;
+        if (busy && ui_screen_on() && hal_millis() - note_ms > 2600) {
+            note_ms = hal_millis();
+            ui_burst(FX_NOTE, 2);
+        }
+    }
     ui_set_talking(s_ai_talking && busy);
     if (s_app.listening) face_set_mic_level(ui_face(), hal_mic_level());
     wake_tick(busy);

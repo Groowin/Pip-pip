@@ -23,7 +23,7 @@ interface Brain {
     fun ask(system: String, talk: List<Turned>, wav: ByteArray?, text: String?, deadline: Long): Answer
 
     /** Reads the web for the answer; null when it cannot. */
-    fun lookUp(prompt: String, deadline: Long): String?
+    fun lookUp(prompt: String, deadline: Long, plain: Boolean = true): String?
 
     /** Asks a real question: null when that works, else what is wrong. */
     fun check(): String?
@@ -41,11 +41,15 @@ interface Brain {
     }
 }
 
-/** What the talk was a while ago does not help with this question. */
+/** Only what was said just now, for a question that goes on from it. With more of it the models begin to answer old
+ *  questions again. */
 internal fun recent(talk: List<Turned>): List<Turned> {
-    val since = System.currentTimeMillis() - 6 * 3600_000L
-    return talk.takeLast(8).filter { it.at == 0L || it.at > since }
+    val since = System.currentTimeMillis() - 3 * 60_000L
+    return talk.takeLast(3).filter { it.at == 0L || it.at > since }
 }
+
+/** Beside the newest message: the models are told once more which one it is. */
+internal const val ANSWER_THIS = "(This is the owner's new message. Answer only this one; everything above is already answered.)"
 
 /** Stands for the owner's words where Edith spoke first. */
 internal const val SHE_ASKS = "(You speak first.)"
@@ -109,7 +113,7 @@ class Compat(private val key: String, private val base: String, private val kind
             say("user", t.heard.ifEmpty { SHE_ASKS })
             say("assistant", JSONObject().put("line", t.line).toString())
         }
-        say("user", said)
+        say("user", if (recent(talk).isEmpty()) said else "$said\n$ANSWER_THIS")
     }
 
     private fun one(model: String, messages: JSONArray, ms: Int, json: Boolean = true): String {
@@ -147,19 +151,23 @@ class Compat(private val key: String, private val base: String, private val kind
         part("model", model)
         part("language", "kk")
         part("temperature", "0")
-        part("prompt", "Эдит, еске салшы. Эдит, ауа райы қандай? Телескопты кім ойлап тапты? Арбатқа апар, музыка қос, қоңырау шал, таймер қой.")
+        // no example questions here: when the recording is unclear, Whisper gives them back as if the owner had said them
+        part("prompt", "Эдит.")
         b.write("--$line\r\nContent-Disposition: form-data; name=\"file\"; filename=\"q.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
         b.write(wav)
         b.write("\r\n--$line--\r\n".toByteArray())
-        return JSONObject(call("audio/transcriptions", b.toByteArray(), ms, "multipart/form-data; boundary=$line")).optString("text").trim()
+        return JSONObject(call("audio/transcriptions", b.toByteArray(), ms, "multipart/form-data; boundary=$line")).optString("text").trim().let { if (invented(it)) "" else it }
     }
 
-    override fun lookUp(prompt: String, deadline: Long): String? = try {
+    /** What Whisper writes when nobody spoke. */
+    private fun invented(t: String) = Regex("^(эдит|субтитр.*|редактор субтитров.*|продолжение следует|thank you|thanks for watching|рақмет назар.*|назарларыңызға рақмет|көргендеріңізге рақмет)[.!… ]*$", RegexOption.IGNORE_CASE).matches(t)
+
+    override fun lookUp(prompt: String, deadline: Long, plain: Boolean): String? = try {
         // Groq's "compound" models read the web themselves
         all().filter { "compound" in it }.sortedDescending().firstNotNullOfOrNull { m ->
             val left = deadline - System.currentTimeMillis()
             if (left < 2000) null
-            else Mind.clean(one(m, JSONArray().put(JSONObject().put("role", "user").put("content", prompt)), left.toInt(), false)).takeIf { it.isNotEmpty() }
+            else one(m, JSONArray().put(JSONObject().put("role", "user").put("content", prompt)), left.toInt(), false).let { if (plain) Mind.clean(it) else it.trim() }.takeIf { it.isNotEmpty() }
         }
     } catch (_: IOException) {
         null

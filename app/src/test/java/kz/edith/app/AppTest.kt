@@ -77,11 +77,13 @@ class AppTest {
     @Test fun aRouteOpensOrWaitsInANotification() {
         ShadowSettings.setCanDrawOverlays(true)
         assertNull(Doer(app, app.edith).run(Action.Route("Арбат, Алматы")))
+        until { shadowOf(app).peekNextStartedActivity() != null }
         val i = shadowOf(app).nextStartedActivity
         assertTrue(i.dataString!!.contains("%D0%90%D1%80%D0%B1%D0%B0%D1%82"))
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
         ShadowSettings.setCanDrawOverlays(false)
-        assertTrue(Doer(app, app.edith).run(Action.Route("Арбат"))!!.contains("Өзі ашсын"))
+        assertNull(Doer(app, app.edith).run(Action.Route("Арбат")))
+        until { app.edith.store.talk.lastOrNull()?.line?.contains("Өзі ашсын") == true }
         assertNotNull(shadowOf(Notes.manager(app)).getNotification(Notes.ID_ACTION))
     }
 
@@ -105,6 +107,30 @@ class AppTest {
         val t = app.edith.store.talk.last()
         if (android.os.Build.VERSION.SDK_INT >= 33) { assertEquals("5 минутқа таймер қой", t.heard); assertTrue(t.line.contains("5 минут")) }
         else assertTrue(t.line, t.line.contains("Android 13"))
+    }
+
+    /** The answer to a question that was overtaken by another one is thrown away. */
+    @Test @Config(sdk = [34]) fun aLateAnswerIsNotGivenToTheNextQuestion() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val google = android.content.ComponentName("com.google.android.googlequicksearchbox", "Recogniser")
+        shadowOf(app.packageManager).addServiceIfNotPresent(google)
+        shadowOf(app.packageManager).addIntentFilterForService(google, android.content.IntentFilter(android.speech.RecognitionService.SERVICE_INTERFACE))
+        app.edith.askHere(ByteArray(44 + 32000), null)
+        until { org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer()?.let { shadowOf(it).lastRecognizerIntent } != null }
+        app.edith.askHere(null, listOf("10 минутқа таймер қой"))
+        until { app.edith.store.talk.isNotEmpty() }
+        shadowOf(org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+            .triggerOnResults(android.os.Bundle().apply { putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("5 минутқа таймер қой")) })
+        val end = System.currentTimeMillis() + 700
+        until { System.currentTimeMillis() > end }
+        assertEquals(listOf("10 минутқа таймер қой"), app.edith.store.talk.map { it.heard })
+    }
+
+    /** "Үй" is kept on the phone and found again however it is said. */
+    @Test fun namedPlacesAreKept() {
+        val s = app.edith.store
+        s.keepPlace(Place("үй", 43.24, 76.94)); s.keepPlace(Place("үй", 43.25, 76.95)); s.keepPlace(Place("жұмыс", 43.2, 76.9))
+        assertEquals(43.25, s.placeOf("Үйім")!!.lat, 0.0); assertEquals("жұмыс", s.placeOf("жұмысқа")!!.name); assertNull(s.placeOf("Арбат")); assertNull(s.placeOf("үйдің жанындағы дүкен"))
     }
 
     private fun until(ok: () -> Boolean) {
@@ -142,6 +168,7 @@ class AppTest {
         shadowOf(app.packageManager).addIntentFilterForActivity(yt, android.content.IntentFilter(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply { addCategory(Intent.CATEGORY_DEFAULT) })
         ShadowSettings.setCanDrawOverlays(true)
         assertNull(offMain { Doer(app, app.edith).run(Action.Music("Jingle Bells")) })
+        until { shadowOf(app).peekNextStartedActivity() != null }
         val i = shadowOf(app).nextStartedActivity
         assertEquals("com.google.android.apps.youtube.music", i.`package`); assertEquals("Jingle Bells", i.getStringExtra(android.app.SearchManager.QUERY))
     }
@@ -158,6 +185,7 @@ class AppTest {
         shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
         ShadowSettings.setCanDrawOverlays(true)
         assertNull(Doer(app, app.edith).run(Action.Route("Арбат")))
+        until { shadowOf(app).peekNextStartedActivity() != null && shadowOf(Notes.manager(app)).getNotification(Notes.ID_ACTION) != null }
         val i = shadowOf(app).nextStartedActivity
         assertEquals("kz.edith.app.phone.UnlockActivity", i.component!!.className)
         assertNotNull(shadowOf(Notes.manager(app)).getNotification(Notes.ID_ACTION))

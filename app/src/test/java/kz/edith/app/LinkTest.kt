@@ -1,6 +1,10 @@
 package kz.edith.app
 
 import kz.edith.app.link.*
+import kz.edith.app.phone.Flat
+import kz.edith.app.phone.Road
+import kz.edith.app.phone.Streets
+import kz.edith.app.phone.Way
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +60,9 @@ class LinkTest {
     @Test fun writesLinesForTheFirmware() {
         val icon = java.util.Base64.getEncoder().encodeToString(ByteArray(484) { it.toByte() })
         val long = "Қазақстан ".repeat(100)
+        val town = Streets(Way(doubleArrayOf(43.24, 43.25), doubleArrayOf(76.94, 76.94), listOf(Way.Step(1112.0, "finish", "x")), 1112.0, 90.0), Flat(43.24, 76.94), false)
+        town.add(List(900) { i -> Road(2, floatArrayOf(i % 30 * 20f, i % 30 * 20f + 15), floatArrayOf(i / 30 * 20f, i / 30 * 20f + 9), 0, 0, true) })
+        val tile = java.util.Base64.getEncoder().encodeToString(town.tile(0.0, 0.0, 0.0, 0.0))
         File("build").mkdirs()
         File("build/app_lines.txt").writeText(listOf(
             ToEdith.time(1798700000, 300), ToEdith.hello(true), ToEdith.calendarSync(),
@@ -72,6 +79,7 @@ class LinkTest {
             ToEdith.answer(true, "happy", long, "", "", 1100, asks = true, more = true, voice = true), ToEdith.say(true), ToEdith.say(false),
             ToEdith.path("Арбат", "4,6 км", "13 мин", java.util.Base64.getEncoder().encodeToString(ByteArray(144) { (it * 3).toByte() })),
             ToEdith.nav("Абай даңғылы", "650 м", "11:55", "left", null, 420), ToEdith.say(true, music = true), ToEdith.nav("А", "1 м", "", "right", null),
+            ToEdith.map(3, tile), ToEdith.pos(3, 1234.56, -40.04, 87.4, 54, 50, true, 9), ToEdith.pos(4, 1.0, 2.0, null, -1, 0, false, 0),
         ).joinToString("") { it.removePrefix("\u0010") })
     }
 

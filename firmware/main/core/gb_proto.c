@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "bigvar.h"
+#include "navmap.h"
 #include "rules.h"
 
 #define MAX_DEPTH 4
@@ -347,10 +348,10 @@ typedef struct {
     char src[32], title[96], subject[96], sender[64], tel[64], name[96], number[64], track[96], artist[64];
     char txt[64], loc[96], loc2[64];
     char body[GB_TEXT_MAX];
-    char icon[GB_ICON_BYTES * 4 / 3 + 8];
+    char icon[NM_BYTES * 4 / 3 + 8];
     double id, temp, hi, lo, hum, rain, code, dur, ts, cal_dur;
-    bool has_temp, has_hi, has_lo, n_bool, all_day, ai, failed, asks, more, spoken, music, has_along;
-    double along;
+    bool has_temp, has_hi, has_lo, n_bool, all_day, ai, failed, asks, more, spoken, music, has_along, has_x, has_y, over;
+    double along, x, y, dir, kmh, limit, low;
 } fields_t;
 
 typedef struct { const char *key; size_t off, cap; } str_field_t;
@@ -362,6 +363,8 @@ static const str_field_t STR_FIELDS[] = {
     SF("description", body), SF("instr", title), SF("distance", number), SF("action", cmd), SF("eta", eta),
     SF("icon", icon), SF("face", src), SF("line", body), SF("heard", title), SF("owner", title),
 };
+
+static double within(double v, double lo, double hi) { return v > hi ? hi : v > lo ? v : lo; }
 
 static int32_t kelvin_to_c(double k) { return (int32_t)lround(k - 273.15); }
 
@@ -415,6 +418,7 @@ static bool parse_gb(const char *json, gb_event_t *out)
 {
     static BIGVAR fields_t f;   /* ~3 KB: off the stack (the BLE host task is small) */
     memset(&f, 0, sizeof(f));
+    f.dir = f.kmh = -1;
     rd_t r = { json, false };
     ws(&r);
     if (*r.s != '{') return false;
@@ -471,6 +475,13 @@ static bool parse_gb(const char *json, gb_event_t *out)
             else if (!strcmp(key, "voice")) f.spoken = bl;
             else if (!strcmp(key, "music")) f.music = bl;
             else if (!strcmp(key, "along")) { f.along = num; f.has_along = true; }
+            else if (!strcmp(key, "x")) { f.x = num; f.has_x = true; }
+            else if (!strcmp(key, "y")) { f.y = num; f.has_y = true; }
+            else if (!strcmp(key, "dir")) f.dir = num;
+            else if (!strcmp(key, "kmh")) f.kmh = num;
+            else if (!strcmp(key, "limit")) f.limit = num;
+            else if (!strcmp(key, "low")) f.low = num;
+            else if (!strcmp(key, "over")) f.over = bl;
         }
         ws(&r);
         if (*r.s == ',') { r.s++; ws(&r); }
@@ -549,6 +560,21 @@ static bool parse_gb(const char *json, gb_event_t *out)
         copy_text(out->title, sizeof(out->title), f.title);
         copy_text(out->sender, sizeof(out->sender), f.number);
         copy_text(out->src, sizeof(out->src), f.eta);
+    } else if (!strcmp(f.t, "map")) {
+        const size_t n = b64_bytes(f.icon, (uint8_t *)out->body, NM_BYTES);
+        if (!nm_tile_ok((const uint8_t *)out->body, n)) return false;
+        out->type = GB_MAP;
+        out->icon_len = (uint16_t)n;
+    } else if (!strcmp(f.t, "pos")) {
+        if (!f.has_x || !f.has_y || !(fabs(f.x) < 1e7) || !(fabs(f.y) < 1e7)) return false;
+        out->type = GB_POS;
+        out->x = (float)f.x;
+        out->y = (float)f.y;
+        out->dir = f.dir >= 0 && f.dir <= 360 ? (int16_t)f.dir : -1;
+        out->kmh = (int16_t)within(f.kmh, -1, 999);
+        out->limit = (int16_t)within(f.limit, 0, 200);
+        out->low = (int16_t)within(f.low, 0, 100);
+        out->over = f.over;
     } else if (!strcmp(f.t, "edith")) {
         out->type = GB_APP;
         out->on = f.ai;

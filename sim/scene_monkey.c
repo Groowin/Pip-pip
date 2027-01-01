@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "map_arrow.h"
+#include "tile.h"
 #include "app.h"
 #include "hal_sim.h"
 #include "ui.h"
@@ -101,6 +102,15 @@ static void phone(void)
     default:
         if (!rnd(3)) snprintf(l, sizeof(l), "GB({\"t\":\"nav\",\"instr\":\"%s\",\"distance\":\"%u m\",\"action\":\"continue\",\"icon\":\"%s\"})", a, rnd(900), MAP_ARROW);
         else if (!rnd(4)) snprintf(l, sizeof(l), "GB({\"t\":\"path\",\"icon\":\"%s\",\"instr\":\"%s\",\"distance\":\"4 km\",\"eta\":\"9 min\"})", rnd(2) ? "AP8A3EDcQJaAloBA/0D/AA==" : "AAAAAA==", a);
+        else if (!rnd(4)) {                                     /* on the way, with its streets */
+            NOTE("town%s", "");
+            sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"A\",\"distance\":\"90 m\",\"action\":\"left\",\"along\":9})");
+            sim_phone_push(tile_town(1 + (int)rnd(2)));
+            sim_phone_push("GB({\"t\":\"pos\",\"id\":1,\"x\":9,\"y\":-9,\"dir\":9,\"kmh\":60})");
+            return;
+        }
+        else if (!rnd(2)) snprintf(l, sizeof(l), "GB({\"t\":\"pos\",\"id\":%u,\"x\":%d,\"y\":%d,\"dir\":%d,\"kmh\":%d,\"limit\":%u,\"low\":%u,\"over\":%s})",
+                                   1 + rnd(2), (int)rnd(900) - 450, (int)rnd(900) - 450, (int)rnd(400) - 20, (int)rnd(180) - 5, rnd(3) * 30, rnd(3) * 9, rnd(3) ? "false" : "true");
         else if (!rnd(5)) snprintf(l, sizeof(l), "GB({\"t\":\"say\",\"n\":%s,\"music\":true})", rnd(3) ? "true" : "false");
         else if (rnd(4)) snprintf(l, sizeof(l), "GB({\"t\":\"nav\",\"instr\":\"%s\",\"distance\":\"%u m\",\"action\":\"%s\",\"eta\":\"08:39\",\"along\":%u})", a, rnd(900), NAV[rnd(7)], rnd(1100));
         else snprintf(l, sizeof(l), "GB({\"t\":\"nav\"})");

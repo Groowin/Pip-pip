@@ -31,7 +31,7 @@ SCREENS = {  # docs name -> app shot, in overview order
     "music": "app_33_music",
     "voice": "app_47_voice",
     "focus": "app_13_pomodoro",
-    "nav": "app_68_nav_way",
+    "nav": "app_70_nav_live",
     "angle": "app_53_angle_exact",
     "reps": "app_54_reps",
     "level": "app_45_level",

@@ -62,6 +62,8 @@ class Edith(private val app: Context) : EdithLink.Listener {
     val obeys: Boolean get() = atLeast(now.value.firmware, 2, 4)
     /** Firmware 2.5.0 and later: the whole way on the screen, songs from her loudspeaker. */
     val shows: Boolean get() = atLeast(now.value.firmware, 2, 5)
+    /** Firmware 2.6.0 and later: the live map with the speed. */
+    val maps: Boolean get() = atLeast(now.value.firmware, 2, 6)
     val sings: Boolean get() = shows && now.value.link == Link.READY
     val textMax: Int get() = if (modern) 1900 else 500
     /** The last recording that came from her, to be listened to. Only in memory. */

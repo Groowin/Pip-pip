@@ -44,6 +44,23 @@ class Way(val lat: DoubleArray, val lon: DoubleArray, val steps: List<Step>, val
         return if (near != null && near.off < LOST) near else search(0.0, Double.MAX_VALUE)!!
     }
 
+    /** The spot so many metres from the start, and which way the road goes there, degrees from north. */
+    fun place(along: Double): Triple<Double, Double, Double> {
+        val raw = (along / stretch).coerceIn(0.0, upTo.last())
+        var i = 1
+        while (i < lat.size - 1 && (upTo[i] <= raw || upTo[i] == upTo[i - 1])) i++
+        val l = upTo[i] - upTo[i - 1]
+        val t = if (l > 0) (raw - upTo[i - 1]) / l else 0.0
+        val dir = Math.toDegrees(atan2((lon[i] - lon[i - 1]) * cos(Math.toRadians(lat[i])), lat[i] - lat[i - 1]))
+        return Triple(lat[i - 1] + (lat[i] - lat[i - 1]) * t, lon[i - 1] + (lon[i] - lon[i - 1]) * t, (dir + 360) % 360)
+    }
+
+    /** The points from one distance to another, both ends included. */
+    fun between(from: Double, to: Double): List<Pair<Double, Double>> {
+        val a = place(from); val b = place(to)
+        return listOf(a.first to a.second) + lat.indices.filter { upTo[it] * stretch > from && upTo[it] * stretch < to }.map { lat[it] to lon[it] } + (b.first to b.second)
+    }
+
     /** The shape for Edith's screen: x, y of at most MAX points, 0..255, north up, in its true proportions. */
     fun shape(): ByteArray {
         val k = cos(Math.toRadians(lat.average()))
@@ -68,7 +85,7 @@ class Way(val lat: DoubleArray, val lon: DoubleArray, val steps: List<Step>, val
             hypot((lo2 - lo1) * cos(Math.toRadians((la1 + la2) / 2)), la2 - la1) * DEGREE
 
         /** Douglas and Peucker: the points without which the line would be off by more than slack. */
-        private fun simple(x: DoubleArray, y: DoubleArray, slack: Double): List<Int> {
+        fun simple(x: DoubleArray, y: DoubleArray, slack: Double): List<Int> {
             val keep = BooleanArray(x.size)
             keep[0] = true
             keep[x.size - 1] = true
@@ -163,8 +180,10 @@ class Way(val lat: DoubleArray, val lon: DoubleArray, val steps: List<Step>, val
 
 /** Follows the owner along a way: what to show for each fix. No Android in it. */
 class Trip(val way: Way, val walk: Boolean) {
-    /** turn: for the screen; along: 0..1000 of the way is behind; say: a sentence for now, or null. */
-    class Sight(val turn: Turn, val along: Int, val say: String?, val lost: Boolean = false, val there: Boolean = false)
+    /** turn: for the screen; along: 0..1000 of the way is behind; say: a sentence for now, or null.
+     *  lat, lon: where to draw the owner, on the way when they are on it; dir: which way it goes there; at: metres behind. */
+    class Sight(val turn: Turn, val along: Int, val say: String?, val lost: Boolean = false, val there: Boolean = false,
+                val lat: Double = 0.0, val lon: Double = 0.0, val dir: Double? = null, val at: Double = 0.0)
 
     private var behind = 0.0
     private var strayed = 0
@@ -183,8 +202,10 @@ class Trip(val way: Way, val walk: Boolean) {
         val there = strayed == 0 && left < if (walk) 20 else 35
         val say = if (there && !arrived) { arrived = true; told = i; words(step, off, true) } else if (told != i && strayed == 0 && off <= if (walk) 35 else 220) { told = i; words(step, off, there) } else null
         val eta = java.time.Instant.ofEpochMilli(nowMs + (way.seconds * left / way.metres.coerceAtLeast(1.0) * 1000).toLong()).atZone(java.time.ZoneId.systemDefault())
+        val on = if (strayed == 0 && s.off < Way.LOST) way.place(behind) else null
         return Sight(Turn(distance(off), step.street.ifEmpty { WORDS[step.action].orEmpty() }, String.format(Locale.ROOT, "%02d:%02d", eta.hour, eta.minute), step.action),
-            (behind * 1000 / way.metres.coerceAtLeast(1.0)).toInt().coerceIn(0, 1000), say, strayed >= 4, there)
+            (behind * 1000 / way.metres.coerceAtLeast(1.0)).toInt().coerceIn(0, 1000), say, strayed >= 4, there,
+            on?.first ?: lat, on?.second ?: lon, on?.third, behind)
     }
 
     private fun words(s: Way.Step, off: Double, there: Boolean): String = when {

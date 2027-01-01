@@ -135,6 +135,7 @@ bool ui_reps_open(void);                         /* the movement is an exercise,
 void helper_open_nav(void);
 bool ui_nav_open(void);
 void ui_nav_changed(void);
+void ui_nav_moved(void);                         /* the phone told where the owner is */
 
 /* ui_extra.c: torch, coin and dice, what to say, first-run hints. */
 void helper_open_torch(void);

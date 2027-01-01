@@ -9,6 +9,7 @@
 #include "devcmd.h"
 #include "hal.h"
 #include "lines.h"
+#include "navmap.h"
 #include "rules.h"
 #include "ui.h"
 
@@ -862,6 +863,13 @@ static void owner_named(const char *name)
     s_app.dirty = true;
 }
 
+static void way_forget(void)
+{
+    s_app.phone.path_n = 0;
+    s_app.phone.map_len = 0;
+    s_app.phone.pos_on = false;
+}
+
 void app_phone_event(const gb_event_t *e)
 {
     phone_t *ph = &s_app.phone;
@@ -911,7 +919,7 @@ void app_phone_event(const gb_event_t *e)
         copy_text(ph->nav_eta, sizeof(ph->nav_eta), e->src);
         ph->nav_pic = e->icon_len == GB_ICON_BYTES;
         if (ph->nav_pic) memcpy(ph->nav_icon, e->body, GB_ICON_BYTES);
-        if (!e->on) ph->path_n = 0;
+        if (!e->on) way_forget();
         else if (e->along >= 0) ph->path_along = e->along;
         if (turn) ui_wake_screen();
         if (began && !ph->call_active && !s_app.alarm_ringing) helper_open_nav();
@@ -972,6 +980,35 @@ void app_phone_event(const gb_event_t *e)
         ui_nav_changed();
         ui_refresh();
         break;
+    case GB_MAP: {
+        if (!ph->nav_on) break;
+        static BIGVAR uint8_t tile[NM_BYTES];
+        memcpy(tile, e->body, e->icon_len);
+        ph->map = tile;
+        ph->map_len = e->icon_len;
+        ph->map_trip = e->id;
+        ph->map_ver++;
+        ui_nav_changed();
+        break;
+    }
+    case GB_POS: {
+        if (!ph->nav_on) break;
+        const bool faster = e->over && !(ph->pos_on && ph->over);
+        ph->nav_at = hal_clock();
+        ph->pos_on = true;
+        ph->pos_ms = hal_millis();
+        ph->pos_trip = e->id;
+        ph->pos_x = e->x;
+        ph->pos_y = e->y;
+        ph->pos_dir = e->dir;
+        ph->kmh = e->kmh;
+        ph->limit = e->limit;
+        ph->low = e->low;
+        ph->over = e->over;
+        if (faster) ui_wake_screen();
+        ui_nav_moved();
+        break;
+    }
     case GB_AI: {
         if (s_app.listening) break;
         if (e->asks) {   /* she speaks first: not into a call, an alarm or work */
@@ -1069,7 +1106,7 @@ static void phone_hello(void)
 static void nav_end(void)
 {
     s_app.phone.nav_on = false;
-    s_app.phone.path_n = 0;
+    way_forget();
     ui_nav_changed();
     ui_refresh();
 }

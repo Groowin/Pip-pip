@@ -11,6 +11,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.ConnectivityManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -25,8 +26,12 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /** Finds the way itself and leads there on Edith's screen; the phone may stay in the pocket. Where the owner is goes
- *  only to the map service that works out the way, and is never kept. */
-class Guide(private val c: Context, private val edith: Edith) {
+ *  only to the map services that work out the way and name the streets along it, and is never kept. */
+class Guide(
+    private val c: Context, private val edith: Edith, private val out: (String) -> Unit = edith::send,
+    private val around: (Way, Flat, Boolean) -> Streets = { w, f, walk -> Streets(w, f, walk) },
+    private val anew: ((Double, Double, Place, Boolean) -> Way?)? = null,
+) {
     enum class Why { NO_RIGHT, NO_FIX, NO_PLACE, NO_WAY, NO_NET }
 
     private val places = Places(phone = { what, lat, lon ->
@@ -42,6 +47,11 @@ class Guide(private val c: Context, private val edith: Edith) {
     @Volatile private var to: Place? = null
     @Volatile private var run = 0
     private var last: Trip.Sight? = null
+    private var number = 0
+    private var flat = Flat(0.0, 0.0)
+    private var streets: Streets? = null
+    private var pace = Pace()
+    @Volatile private var asking = false
     private var sentAt = 0L
     private var againAt = 0L
     private var awake: PowerManager.WakeLock? = null
@@ -73,18 +83,21 @@ class Guide(private val c: Context, private val edith: Edith) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun begin(place: Place, t: Trip, here: Location) {
+    internal fun begin(place: Place, t: Trip, here: Location) {
         val fresh = trip == null
         to = place
         trip = t
         last = null
+        number++
+        flat = Flat(here.latitude, here.longitude)
+        streets = around(t.way, flat, t.walk)
         show()
         if (fresh) {
             runCatching {
                 awake = c.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "edith:way").apply { acquire(6 * 3600_000L) }
             }
             val m = c.getSystemService(LocationManager::class.java)
-            for (p in sources(m)) runCatching { m.requestLocationUpdates(p, 1000, 2f, fixes, edith.main.looper) }
+            for (p in sources(m)) runCatching { m.requestLocationUpdates(p, 1000, 0f, fixes, edith.main.looper) }
             EdithService.start(c)
         }
         Notes.show(c, Notes.ID_WAY, Notes.build(c, Notes.LINK, "${place.name}: ${Trip.distance(t.way.metres)}, ${Trip.time(t.way.seconds)}", "Жол Эдит экранында. Карта: © OpenStreetMap",
@@ -97,7 +110,7 @@ class Guide(private val c: Context, private val edith: Edith) {
     /** The whole way for Edith's screen. */
     private fun show() {
         val t = trip ?: return
-        if (edith.shows) edith.send(ToEdith.path(to!!.name, Trip.distance(t.way.metres), Trip.time(t.way.seconds) + if (t.walk) " жаяу" else "", Base64.encodeToString(t.way.shape(), Base64.NO_WRAP)))
+        if (edith.shows) out(ToEdith.path(to!!.name, Trip.distance(t.way.metres), Trip.time(t.way.seconds) + if (t.walk) " жаяу" else "", Base64.encodeToString(t.way.shape(), Base64.NO_WRAP)))
     }
 
     private var good = 0L
@@ -113,22 +126,51 @@ class Guide(private val c: Context, private val edith: Edith) {
         @Deprecated("for Android 10") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
     }
 
-    private fun moved(l: Location) {
+    internal fun moved(l: Location) {
         val t = trip ?: return
         val s = t.at(l.latitude, l.longitude, l.accuracy.toDouble(), System.currentTimeMillis())
-        if (s.lost) { again(l, t); return }
+        if (s.lost) { again(l, t); live(l, s, t); return }
         val was = last
         last = s
         if (s.say != null && !edith.jukebox.on && !edith.now.value.listening && !edith.now.value.thinking) edith.speaker.onEdith(s.say)
         if (was == null || was.turn != s.turn || kotlin.math.abs(was.along - s.along) >= 5) tell()
+        live(l, s, t)
         if (s.there) { run++; end(12_000) }
+    }
+
+    /** The live map: where the owner is, how fast, and now and then another piece of the streets. */
+    private fun live(l: Location, s: Trip.Sight, t: Trip) {
+        val town = streets ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!asking && edith.maps && town.hungry(s.at, now)) {
+            asking = true
+            edith.io.execute { try { town.fetch(s.at, now) } finally { asking = false } }
+        }
+        if (!edith.maps) return
+        val (x, y) = flat.of(s.lat, s.lon)
+        val kmh = if (l.hasSpeed()) Math.round(l.speed * 3.6f).let { if (it < 2) 0 else it } else -1
+        val dir = s.dir ?: l.bearing.toDouble().takeIf { l.hasBearing() && kmh > 4 }
+        dir?.let { heading = it }
+        if (town.stale(x, y)) out(ToEdith.map(number, Base64.encodeToString(town.tile(x, y, heading, s.at), Base64.NO_WRAP)))
+        val limit = town.limit(x, y, heading)
+        val v = pace.at(kmh, limit, now)
+        out(ToEdith.pos(number, x, y, dir, kmh, limit, v.over, battery()))
+        if (v.say != null && s.say == null && !edith.jukebox.on && !edith.now.value.listening && !edith.now.value.thinking) edith.speaker.onEdith(v.say)
+    }
+    private var heading = 0.0
+
+    /** The phone's battery when it will not last, else 0. */
+    private fun battery(): Int {
+        val b = c.getSystemService(BatteryManager::class.java) ?: return 0
+        val p = b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return if (p in 1..15 && !b.isCharging) p else 0
     }
 
     private fun tell() {
         val s = last ?: return
         sentAt = SystemClock.elapsedRealtime()
         edith.now.update { it.copy(turn = s.turn) }
-        edith.send(ToEdith.nav(s.turn.street, s.turn.distance, s.turn.eta, s.turn.action, null, s.along))
+        out(ToEdith.nav(s.turn.street, s.turn.distance, s.turn.eta, s.turn.action, null, s.along))
     }
 
     /** She drops a way that nobody speaks of for ten minutes: a long straight road, a stop at a café. */
@@ -146,17 +188,22 @@ class Guide(private val c: Context, private val edith: Edith) {
         if (now < againAt) return
         againAt = now + 15_000
         last = null
-        edith.send(ToEdith.nav("Жаңа жол іздеп жатырмын", "", "", "offroute", null))
+        out(ToEdith.nav("Жаңа жол іздеп жатырмын", "", "", "offroute", null))
         val mine = run
         val place = to ?: return
         edith.io.execute {
-            val w = runCatching { places.way(l.latitude, l.longitude, place, old.walk) }.getOrNull()
+            val w = runCatching { (anew ?: places::way)(l.latitude, l.longitude, place, old.walk) }.getOrNull()
             edith.main.post { if (mine == run && trip === old && w != null) begin(place, Trip(w, old.walk), l) }
         }
     }
 
     /** Edith came back: she forgot everything. */
-    fun resend() { if (trip != null) { show(); tell() } }
+    fun resend() {
+        if (trip == null) return
+        show()
+        tell()
+        streets?.again()
+    }
 
     fun stop() { run++; edith.main.post { end(0) } }
 
@@ -164,6 +211,8 @@ class Guide(private val c: Context, private val edith: Edith) {
         if (trip == null) return
         trip = null
         last = null
+        streets = null
+        pace = Pace()
         runCatching { c.getSystemService(LocationManager::class.java).removeUpdates(fixes) }
         runCatching { awake?.release() }
         awake = null
@@ -171,7 +220,7 @@ class Guide(private val c: Context, private val edith: Edith) {
         edith.main.postDelayed({
             if (trip == null) {
                 edith.now.update { it.copy(turn = null) }
-                edith.send(ToEdith.navEnd())
+                out(ToEdith.navEnd())
             }
         }, later)
     }

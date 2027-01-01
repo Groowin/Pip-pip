@@ -7,6 +7,7 @@
 #include "app.h"
 #include "hal_sim.h"
 #include "map_arrow.h"
+#include "tile.h"
 #include "ui.h"
 
 void sim_run(uint32_t ms);
@@ -390,6 +391,27 @@ void scene_app(void)
     sim_touch(233, 200, 60);
     sim_run(400);
     sim_shot("app_69_nav_way_half");
+    /* the live map: streets around, the way ahead is up */
+    sim_phone_push(tile_town(1));
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"\\u0410\\u0431\\u0430\\u0439 \\u0434\\u0430\\u04a3\\u0493\\u044b\\u043b\\u044b\",\"distance\":\"150 \\u043c\",\"action\":\"right\",\"eta\":\"08:39\",\"along\":430})");
+    sim_phone_push("GB({\"t\":\"pos\",\"id\":1,\"x\":11,\"y\":-10,\"dir\":2,\"kmh\":54,\"limit\":60})");
+    sim_touch(233, 200, 60);
+    sim_run(900);
+    sim_shot("app_70_nav_live");
+    sim_phone_push("GB({\"t\":\"pos\",\"id\":1,\"x\":16,\"y\":110,\"dir\":30,\"kmh\":78,\"limit\":60,\"over\":true,\"low\":9})");
+    sim_run(900);
+    sim_shot("app_71_nav_fast");
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"\\u0410\\u0431\\u0430\\u0439 \\u0434\\u0430\\u04a3\\u0493\\u044b\\u043b\\u044b\",\"distance\":\"1,2 \\u043a\\u043c\",\"action\":\"left_slight\",\"eta\":\"08:39\",\"along\":600})");
+    sim_phone_push("GB({\"t\":\"pos\",\"id\":1,\"x\":151,\"y\":300,\"dir\":6,\"kmh\":112})");
+    for (int i = 0; i < 40; i++) {
+        if (i % 10 == 0) sim_phone_push("GB({\"t\":\"pos\",\"id\":1,\"x\":151,\"y\":300,\"dir\":6,\"kmh\":112})");
+        sim_run(100);
+    }
+    sim_shot("app_72_nav_motorway");
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"\\u041c\\u0435\\u0433\\u0430\",\"distance\":\"40 \\u043c\",\"action\":\"finish\",\"along\":970})");
+    sim_phone_push("GB({\"t\":\"pos\",\"id\":1,\"x\":290,\"y\":397,\"dir\":92,\"kmh\":4})");
+    sim_run(8000);
+    sim_shot("app_73_nav_there");
     ui_go_home();
     sim_run(1200);
     sim_shot("app_65_home_nav");

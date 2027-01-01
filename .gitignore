@@ -32,3 +32,4 @@ tests/test_reps
 tests/test_adpcm
 tests/app_lines
 tests/test_kws
+tests/test_navmap

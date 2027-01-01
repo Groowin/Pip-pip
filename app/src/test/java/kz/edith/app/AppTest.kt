@@ -49,6 +49,44 @@ class AppTest {
         app.edith.onLost(); assertEquals(Link.SEARCHING, app.edith.now.value.link)
     }
 
+    /** A drive with a slow street, a wrong turn and a phone that runs empty: what reaches Edith. */
+    @Test fun theLiveMapGoesAlong() {
+        val e = app.edith
+        val out = ArrayList<org.json.JSONObject>()
+        val way = Way(doubleArrayOf(43.24, 43.26), doubleArrayOf(76.94, 76.94), listOf(Way.Step(2224.0, "finish", "Арбат")), 2224.0, 200.0)
+        val asked = ArrayList<String>()
+        var net = false
+        val g = Guide(app, e, { l -> out += org.json.JSONObject(l.substringAfter("GB(").substringBeforeLast(")")) }, { w, f, walk ->
+            Streets(w, f, walk) { _, q -> asked += q; """{"elements":[{"type":"way","tags":{"highway":"primary","maxspeed":"40"},"geometry":[{"lat":43.24,"lon":76.94},{"lat":43.26,"lon":76.94}]}]}""" }
+        }) { _, _, _, _ -> if (net) way else throw java.io.IOException("no net") }
+        fun fix(metres: Int, east: Double = 0.0, kmh: Float = 54f) = android.location.Location("gps").apply {
+            latitude = 43.24 + metres / 111_195.0; longitude = 76.94 + east; accuracy = 5f; speed = kmh / 3.6f; bearing = 90f
+        }
+        fun kinds() = out.map { it.getString("t") }.filter { it != "nav" }
+        fun go(l: android.location.Location) { out.clear(); g.moved(l); Thread.sleep(60); shadowOf(Looper.getMainLooper()).idle() }
+        e.now.value = e.now.value.copy(firmware = "2.5.0")
+        g.begin(Place("Арбат", 43.26, 76.94), Trip(way, false), fix(0)); go(fix(15))
+        assertTrue(out.none { it.getString("t") in setOf("map", "pos") } && asked.isEmpty())       // her firmware knows no map
+        e.now.value = e.now.value.copy(firmware = "2.6.0")
+        go(fix(30)); assertEquals(listOf("map", "pos"), kinds())
+        go(fix(45)); assertEquals(listOf("map", "pos"), kinds())    // the streets came
+        val p = out.last()
+        assertEquals(1, asked.size); assertEquals(54, p.getInt("kmh")); assertEquals(40, p.getInt("limit")); assertTrue(p.getBoolean("over")); assertEquals(0, p.getInt("dir"))
+        assertFalse(p.has("low"))
+        shadowOf(app.getSystemService(android.os.BatteryManager::class.java)).setIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY, 9)
+        go(fix(60, kmh = 30f)); assertEquals(listOf("pos"), kinds())
+        assertEquals(9, out.last().getInt("low")); assertFalse(out.last().has("over"))
+        repeat(5) { go(fix(60, .003)) }                       // the wrong street: she still knows where and how fast
+        assertEquals(90, out.last().getInt("dir")); assertTrue(out.last().getDouble("x") > 200)
+        assertTrue(kinds() == listOf("pos"))
+        net = true; shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(16))
+        go(fix(60, .003)); go(fix(75))                        // another way: another number, with its own streets
+        assertEquals(2, out.last().getInt("id")); assertEquals(listOf("map", "pos"), kinds())
+        g.resend(); go(fix(75)); assertTrue(out.any { it.getString("t") == "map" })
+        g.stop(); shadowOf(Looper.getMainLooper()).idle(); assertFalse(g.on)
+        out.clear(); g.moved(fix(90)); assertTrue(out.isEmpty())
+    }
+
     private fun posted(pkg: String, id: Int, ongoing: Boolean, title: String, text: String, sub: String) = StatusBarNotification(pkg, pkg, id, null, 1, 1, 0,
         Notification.Builder(app, "x").setSmallIcon(R.drawable.ic_eyes).setContentTitle(title).setContentText(text).setSubText(sub).setOngoing(ongoing).build(), Process.myUserHandle(), 0)
 

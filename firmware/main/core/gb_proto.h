@@ -18,7 +18,7 @@ extern "C" {
 
 typedef enum { GB_NONE = 0, GB_NOTIFY, GB_NOTIFY_DEL, GB_CALL, GB_MUSIC_INFO, GB_MUSIC_STATE,
                GB_WEATHER, GB_FIND, GB_CALENDAR, GB_CALENDAR_DEL, GB_TIME, GB_CAL_SYNC, GB_NAV,
-               GB_APP, GB_AI, GB_SAY, GB_PATH } gb_type_t;
+               GB_APP, GB_AI, GB_SAY, GB_PATH, GB_MAP, GB_POS } gb_type_t;
 typedef enum { GB_CALL_INCOMING, GB_CALL_OUTGOING, GB_CALL_START, GB_CALL_END, GB_CALL_OTHER } gb_call_t;
 /* The next turn, in the words Gadgetbridge uses for it (gb_proto.c, NAV_WORDS). */
 typedef enum { GB_NAV_CONTINUE = 0, GB_NAV_LEFT, GB_NAV_LEFT_SLIGHT, GB_NAV_LEFT_SHARP, GB_NAV_RIGHT,
@@ -41,18 +41,24 @@ typedef struct {
      *     asks = Edith speaks first (nobody asked), more = she waits for an answer, spoken = her voice follows;
      * say: her voice begins (on) or ends; the sound itself comes beside these lines, see GB_SOUND; music = a song;
      * path: the whole way before it begins: title = where to, sender = how far, src = how long,
-     *       body = its shape, icon_len bytes: x, y of each point, 0..255, north is up */
+     *       body = its shape, icon_len bytes: x, y of each point, 0..255, north is up;
+     * map: the streets around the owner: id = the trip, body = icon_len bytes of a tile (core/navmap.h);
+     * pos: where the owner is, once a second: id = the trip, and the fields below */
     gb_call_t call;
     gb_nav_t  nav;
     bool      asks, more, spoken;          /* ai */
     bool      music;                       /* say */
     int16_t   along;                       /* nav: how much of the path is behind, 0..1000; -1 = not told */
+    float     x, y;                        /* pos: metres from where the trip began, east and north */
+    int16_t   dir, kmh;                    /* pos: degrees from north, speed; -1 = not known */
+    int16_t   limit, low;                  /* pos: the speed limit here, the phone's battery when it is low; 0 = none */
+    bool      over;                        /* pos: too fast */
     bool      playing, on;                 /* musicstate play / find n / nav: a route is being followed */
     int32_t   temp_c, hi_c, lo_c, hum, rain, code, dur_s;   /* weather (Kelvin - 273), music / event length */
     int64_t   ts;                          /* calendar timestamp, time: unix s */
     int32_t   tz_min;                      /* time: zone offset minutes */
     bool      all_day;
-    uint16_t  icon_len;                    /* nav: 0 or GB_ICON_BYTES; path: bytes of its shape */
+    uint16_t  icon_len;                    /* nav: 0 or GB_ICON_BYTES; path, map: bytes of its shape */
 } gb_event_t;
 
 /* The map's arrow: GB_ICON x GB_ICON pixels, 2 bits of cover each, first pixel in the high bits. */

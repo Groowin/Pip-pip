@@ -124,6 +124,14 @@ object ToEdith {
     fun path(to: String, distance: String, time: String, shapeBase64: String) =
         gb("t" to "path", "instr" to to.fit(95), "distance" to distance.fit(31), "eta" to time.fit(31), "icon" to shapeBase64)
 
+    /** Firmware 2.6.0 and later. The streets around: Streets.tile. trip: another number has another origin. */
+    fun map(trip: Int, tileBase64: String) = gb("t" to "map", "id" to trip, "icon" to tileBase64)
+
+    /** Where the owner is on it: metres from the origin, degrees, km/h (-1: not known), the limit there and the phone's low battery (0: none). */
+    fun pos(trip: Int, x: Double, y: Double, dir: Double?, kmh: Int, limit: Int, over: Boolean, low: Int) =
+        gb("t" to "pos", "id" to trip, "x" to Math.round(x * 10) / 10.0, "y" to Math.round(y * 10) / 10.0, "dir" to dir?.toInt(), "kmh" to kmh,
+            "limit" to limit.takeIf { it > 0 }, "over" to over.orNull(), "low" to low.takeIf { it > 0 })
+
     fun navEnd() = gb("t" to "nav")
 
     /** actionMax: bytes her firmware takes, 23 before 2.4.0, 159 since. asks: nobody asked, she speaks first. more: she listens for an answer. voice: say() and sound follow. */

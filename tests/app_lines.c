@@ -47,6 +47,9 @@ static void on_line(const char *l, void *u)
     case 25: WANT(ev.type == GB_NAV && ev.on && ev.along == 420); break;
     case 26: WANT(ev.type == GB_SAY && ev.on && ev.music); break;
     case 27: WANT(ev.type == GB_NAV && ev.on && ev.along == -1); break;
+    case 28: WANT(ev.type == GB_MAP && ev.id == 3 && ev.icon_len > 1700 && ev.body[8] == 0); break;
+    case 29: WANT(ev.type == GB_POS && ev.id == 3 && ev.x > 1234.5f && ev.x < 1234.7f && ev.y == -40 && ev.dir == 87 && ev.kmh == 54 && ev.limit == 50 && ev.over && ev.low == 9); break;
+    case 30: WANT(ev.type == GB_POS && ev.id == 4 && ev.dir == -1 && ev.kmh == -1 && !ev.limit && !ev.over && !ev.low); break;
     default: break;
     }
 }
@@ -61,7 +64,7 @@ int main(int argc, char **argv)
     size_t k;
     while ((k = fread(buf, 1, sizeof(buf), f)) > 0) gb_rx_feed(&rx, buf, k, on_line, NULL);
     fclose(f);
-    WANT(n == 27);
+    WANT(n == 30);
     printf("app lines: %d read, %d failures\n", n, failures);
     return failures != 0;
 }

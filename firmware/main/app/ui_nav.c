@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: MIT
 // The next turn on the way, sent by the phone's map through the Edith app or Gadgetbridge: a big arrow, how far, which
 // street. The ring fills up as the turn comes closer. When the Edith app worked out the way itself, its whole shape
-// comes first, and a touch changes between the two. Nothing of it is stored or sent on.
+// comes first, then a live map: the way ahead is up, the owner an arrow low on the screen, with the speed, the limit
+// and the next turn. A touch changes between the two. Nothing of it is stored or sent on.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "src/misc/cache/instance/lv_image_cache.h"
+
 #include "app.h"
 #include "hal.h"
 #include "icons.h"
+#include "navmap.h"
 #include "ui.h"
 #include "ui_ring.h"
+#include "ui_slide.h"
 
 #define ARROW_W 170
 #define ARROW_H 140
@@ -20,6 +25,15 @@
 #define MAP_H 216
 #define MAP_PAD 16
 #define MAP_MS 9000                /* that long it is shown before the first turn */
+#define LIVE_TOP 126               /* the live map: from here down to the lower rim */
+#define LIVE_H (UI_H - LIVE_TOP)
+#define OWNER_Y 322                /* on the screen */
+#define LIVE_MS 80
+#define SILENT_MS 6000             /* no word from the phone for so long: the speed is not known */
+#define DIAL_Y 452                 /* the plate under the speed rises from the lower rim */
+#define DIAL_R 98
+#define SIGN_X 88
+#define SIGN_Y 346
 #define PIC_SCALE 3                /* the map's own arrow: 44 px, three times as large */
 
 static struct {
@@ -32,6 +46,16 @@ static struct {
     gb_nav_t action;
     float farthest;           /* metres to this turn when it was announced */
     char street_was[96];
+    /* the live map */
+    lv_obj_t *head, *glow;    /* not on it */
+    lv_obj_t *live, *view, *sign, *sign_icon, *live_row, *live_dist, *live_unit, *live_street;
+    lv_obj_t *kmh, *kmh_unit, *limit, *live_eta, *low;
+    lv_timer_t *live_timer;
+    uint16_t *px;
+    lv_image_dsc_t dsc;
+    nm_move_t move;
+    float zoom;
+    bool dirty, red;
 } N;
 
 /* The map's arrow as LVGL draws it: a byte of cover for each pixel. */
@@ -49,6 +73,11 @@ static void deleted_cb(lv_event_t *e)
 {
     if (lv_event_get_target(e) != N.scr) return;
     if (N.timer) lv_timer_delete(N.timer);
+    if (N.live_timer) lv_timer_delete(N.live_timer);
+    if (N.px) {
+        lv_image_cache_drop(&N.dsc);
+        lv_free(N.px);
+    }
     memset(&N, 0, sizeof(N));
 }
 
@@ -70,7 +99,7 @@ static int way(gb_nav_t a)
 
 typedef struct {
     lv_layer_t *layer;
-    float x, y;
+    float x, y, k;                                /* k: its size, 1 = the large arrow */
     lv_color_t color;
 } pen_t;
 
@@ -79,12 +108,12 @@ static void stroke(const pen_t *p, float x1, float y1, float x2, float y2)
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
     d.color = p->color;
-    d.width = STROKE;
+    d.width = (int32_t)(STROKE * p->k);
     d.round_start = d.round_end = 1;
-    d.p1.x = (lv_value_precise_t)(p->x + x1);
-    d.p1.y = (lv_value_precise_t)(p->y + y1);
-    d.p2.x = (lv_value_precise_t)(p->x + x2);
-    d.p2.y = (lv_value_precise_t)(p->y + y2);
+    d.p1.x = (lv_value_precise_t)(p->x + x1 * p->k);
+    d.p1.y = (lv_value_precise_t)(p->y + y1 * p->k);
+    d.p2.x = (lv_value_precise_t)(p->x + x2 * p->k);
+    d.p2.y = (lv_value_precise_t)(p->y + y2 * p->k);
     lv_draw_line(p->layer, &d);
 }
 
@@ -93,10 +122,10 @@ static void bow(const pen_t *p, float x, float y, int r, int a1, int a2)
     lv_draw_arc_dsc_t d;
     lv_draw_arc_dsc_init(&d);
     d.color = p->color;
-    d.width = STROKE;
-    d.center.x = (int32_t)(p->x + x);
-    d.center.y = (int32_t)(p->y + y);
-    d.radius = (uint16_t)(r + STROKE / 2);
+    d.width = (int32_t)(STROKE * p->k);
+    d.center.x = (int32_t)(p->x + x * p->k);
+    d.center.y = (int32_t)(p->y + y * p->k);
+    d.radius = (uint16_t)(((float)r + STROKE / 2) * p->k);
     d.start_angle = a1;
     d.end_angle = a2;
     lv_draw_arc(p->layer, &d);
@@ -117,7 +146,8 @@ static void arrow_cb(lv_event_t *e)
 {
     lv_area_t c;
     lv_obj_get_coords(lv_event_get_target(e), &c);
-    pen_t p = { lv_event_get_layer(e), (float)(c.x1 + ARROW_W / 2), (float)c.y1, COL_TEXT };
+    const float k = (float)lv_area_get_width(&c) / ARROW_W;
+    pen_t p = { lv_event_get_layer(e), (float)c.x1 + ARROW_W * k / 2, (float)c.y1, k, COL_TEXT };
     const int deg = way(N.action);
     switch (N.action) {
     case GB_NAV_FINISH:
@@ -231,6 +261,164 @@ static void map_cb(lv_event_t *e)
     }
 }
 
+/* ---- the live map ---- */
+static bool live_on(void) { return !lv_obj_has_flag(N.live, LV_OBJ_FLAG_HIDDEN); }
+
+/* The streets and the owner belong together: both of one trip. */
+static bool live_fits(void)
+{
+    const phone_t *ph = &app()->phone;
+    return ph->map_len && ph->pos_on && ph->map_trip == ph->pos_trip;
+}
+
+/* It stays while another way is worked out: the picture waits for the new streets. */
+static bool live_ready(void) { return app()->phone.nav_on && (live_fits() || (live_on() && app()->phone.pos_on)); }
+
+static uint16_t c16(uint32_t hex) { return lv_color_to_u16(lv_color_hex(hex)); }
+
+static void live_draw(void)
+{
+    const phone_t *ph = &app()->phone;
+    const bool sky = ui_space();
+    const nm_colors_t col = {
+        .back = c16(N.red ? 0x4A0A14 : ui_pal->bg),
+        .way = c16(0x5EB0FF), .way_edge = c16(0x1B4B80),
+        .main = c16(N.red ? 0x9A4653 : sky ? 0x66719C : 0x5A6678),
+        .street = c16(N.red ? 0x74303B : sky ? 0x454E78 : 0x3A4350),
+        .path = c16(N.red ? 0x5E222C : sky ? 0x3A4268 : 0x262C34),
+        .goal = c16(0xF6F8FB),
+    };
+    const nm_canvas_t cv = { N.px, UI_W, LIVE_H, UI_W / 2, OWNER_Y - LIVE_TOP, 44 };
+    const nm_eye_t eye = { N.move.x, N.move.y, N.move.dir, N.zoom };
+    const uint16_t *behind = N.red ? NULL : ui_sky();
+    nm_draw(&cv, ph->map, ph->map_len, &eye, &col, behind ? behind + LIVE_TOP * UI_W : NULL);
+    nm_dot(&cv, UI_W / 2, DIAL_Y - LIVE_TOP, DIAL_R, c16(N.red ? 0xFFC2C8 : sky ? 0x3A4268 : 0x303741));
+    nm_dot(&cv, UI_W / 2, DIAL_Y - LIVE_TOP, DIAL_R - 3, c16(N.red ? 0xD92B3C : sky ? UI_CORE : ui_pal->bg));
+    if (ph->limit) {
+        nm_dot(&cv, SIGN_X, SIGN_Y - LIVE_TOP, 38, c16(0xE5202E));
+        nm_dot(&cv, SIGN_X, SIGN_Y - LIVE_TOP, 29, c16(0xFFFFFF));
+    }
+    nm_arrow(&cv, UI_W / 2, OWNER_Y - LIVE_TOP, 21, c16(0xF6F8FB), c16(0x0C1420));
+    lv_obj_invalidate(N.view);
+}
+
+static void live_timer_cb(lv_timer_t *t)
+{
+    if (!ui_screen_on() || slide_busy() || lv_screen_active() != N.scr) return;
+    const phone_t *ph = &app()->phone;
+    const uint32_t now = hal_millis();
+    bool moved = nm_move_step(&N.move, now);
+    const bool known = ph->kmh >= 0 && now - ph->pos_ms < SILENT_MS;
+    const float zoom = nm_zoom(known ? ph->kmh : 0);
+    if (fabsf(zoom - N.zoom) > 0.01f) {
+        N.zoom += (zoom - N.zoom) * 0.06f;
+        moved = true;
+    }
+    if (!known) ui_set_text(N.kmh, "-");
+    if ((!moved && !N.dirty) || !live_fits()) return;
+    N.dirty = false;
+    live_draw();
+    /* never more than a third of the time, whatever there is to draw */
+    lv_timer_set_period(t, LV_CLAMP(LIVE_MS, (hal_millis() - now) * 3, 400));
+}
+
+/* The colours of too fast, on the whole screen. */
+static void live_red(bool red)
+{
+    if (red == N.red) return;
+    N.red = red;
+    lv_obj_set_style_bg_color(N.scr, red ? lv_color_hex(0x4A0A14) : COL_BG, 0);
+    lv_obj_set_style_bg_image_opa(N.scr, red ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+}
+
+void ui_nav_moved(void)
+{
+    if (!N.scr) return;
+    const phone_t *ph = &app()->phone;
+    nm_move_fix(&N.move, ph->pos_trip, ph->pos_x, ph->pos_y, ph->pos_dir, ph->kmh, hal_millis());
+    if (!live_on()) {
+        if (!N.map_on && live_ready()) ui_nav_changed();
+        return;
+    }
+    live_red(ph->over);
+    char t[40] = "-";
+    if (ph->kmh >= 0) snprintf(t, sizeof(t), "%d", ph->kmh);
+    ui_set_text(N.kmh, t);
+    t[0] = 0;
+    if (ph->limit) snprintf(t, sizeof(t), "%d", ph->limit);
+    if (strcmp(t, lv_label_get_text(N.limit)) != 0) N.dirty = true;
+    ui_set_text(N.limit, t);
+    lv_obj_set_flag(N.low, LV_OBJ_FLAG_HIDDEN, !ph->low);
+    if (ph->low) {
+        snprintf(t, sizeof(t), "Телефон заряды %d%%", ph->low);
+        ui_set_text(N.low, t);
+    }
+}
+
+/* "1,2 km": the number large, its unit small. */
+static void set_distance(lv_obj_t *number, lv_obj_t *unit, const char *text)
+{
+    const size_t k = strspn(text, "0123456789.,");
+    char num[16];
+    snprintf(num, sizeof(num), "%.*s", (int)LV_MIN(k, sizeof(num) - 1), text);
+    ui_set_text(number, num);
+    const char *u = text + k;
+    while (*u == ' ') u++;
+    ui_set_text(unit, u);
+}
+
+static bool live_show(bool on)
+{
+    if (on && !N.px) {
+        N.px = lv_malloc((size_t)UI_W * LIVE_H * 2);
+        if (!N.px) return false;                  /* the turn alone, then */
+        N.dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        N.dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+        N.dsc.header.w = UI_W;
+        N.dsc.header.h = LIVE_H;
+        N.dsc.header.stride = UI_W * 2;
+        N.dsc.data_size = UI_W * LIVE_H * 2;
+        N.dsc.data = (const uint8_t *)N.px;
+        N.zoom = nm_zoom(app()->phone.kmh);
+        live_draw();
+        lv_image_set_src(N.view, &N.dsc);
+    }
+    if (on == live_on()) return on;
+    lv_obj_set_flag(N.live, LV_OBJ_FLAG_HIDDEN, !on);
+    lv_obj_t *const REST[] = { N.head, N.glow, N.ring, N.street, N.eta };
+    for (size_t i = 0; i < sizeof(REST) / sizeof(REST[0]); i++) lv_obj_set_flag(REST[i], LV_OBJ_FLAG_HIDDEN, on);
+    if (on) {
+        N.dirty = true;
+        lv_timer_resume(N.live_timer);
+        ui_nav_moved();
+    } else {
+        live_red(false);
+        lv_timer_pause(N.live_timer);
+    }
+    return on;
+}
+
+static void live_turn(void)
+{
+    const phone_t *ph = &app()->phone;
+    const gb_nav_t act = ph->nav_action;
+    const bool pic = act == GB_NAV_FINISH || act == GB_NAV_OFFROUTE;
+    if (act != N.action) {
+        N.action = act;
+        lv_obj_invalidate(N.sign);
+    }
+    lv_obj_set_flag(N.sign, LV_OBJ_FLAG_HIDDEN, pic);
+    lv_obj_set_flag(N.sign_icon, LV_OBJ_FLAG_HIDDEN, !pic);
+    ui_set_text(N.sign_icon, act == GB_NAV_FINISH ? ICON_FLAG : ICON_QUESTION);
+    set_distance(N.live_dist, N.live_unit, ph->nav_dist);
+    ui_set_text(N.live_street, act == GB_NAV_OFFROUTE ? "Жаңа жол іздеудемін" : ph->nav_street[0] ? ph->nav_street : act == GB_NAV_FINISH ? "Жеттің!" : "");
+    lv_obj_set_flag(N.live_eta, LV_OBJ_FLAG_HIDDEN, !ph->nav_eta[0]);
+    ui_set_text(N.live_eta, ph->nav_eta);
+    static uint16_t drawn;
+    if (drawn != ph->map_ver) N.dirty = true;
+    drawn = ph->map_ver;
+}
+
 /* The first turn is there: after a look at the whole way it takes the page. */
 static void map_timer_cb(lv_timer_t *t)
 {
@@ -275,7 +463,7 @@ void ui_nav_changed(void)
     const gb_nav_t act = on ? ph->nav_action : GB_NAV_CONTINUE;
     if (on && ph->path_n >= 2 && ph->path_ver != N.path_ver) {
         N.path_ver = ph->path_ver;
-        N.map_on = true;
+        N.map_on = !live_on();                    /* another way while driving: eyes stay on the road */
         N.map_since = hal_millis() | 1;
         lv_obj_invalidate(N.map);
     }
@@ -283,6 +471,12 @@ void ui_nav_changed(void)
     if (N.map_on && ph->path_along != N.along) lv_obj_invalidate(N.map);
     N.along = ph->path_along;
     lv_obj_set_flag(N.map, LV_OBJ_FLAG_HIDDEN, !N.map_on);
+    if (live_show(!N.map_on && live_ready())) {
+        lv_obj_t *const turn[] = { N.pic, N.arrow, N.icon, N.row };
+        for (size_t i = 0; i < sizeof(turn) / sizeof(turn[0]); i++) lv_obj_add_flag(turn[i], LV_OBJ_FLAG_HIDDEN);
+        live_turn();
+        return;
+    }
     if (N.map_on) {
         lv_obj_t *const turn[] = { N.pic, N.arrow, N.icon, N.row };
         for (size_t i = 0; i < sizeof(turn) / sizeof(turn[0]); i++) lv_obj_add_flag(turn[i], LV_OBJ_FLAG_HIDDEN);
@@ -317,14 +511,7 @@ void ui_nav_changed(void)
         ui_ring_progress(N.ring, 0);
         return;
     }
-    /* the number large, its unit small */
-    const size_t k = strspn(ph->nav_dist, "0123456789.,");
-    char num[16];
-    snprintf(num, sizeof(num), "%.*s", (int)LV_MIN(k, sizeof(num) - 1), ph->nav_dist);
-    ui_set_text(N.dist, num);
-    const char *u = ph->nav_dist + k;
-    while (*u == ' ') u++;
-    ui_set_text(N.unit, u);
+    set_distance(N.dist, N.unit, ph->nav_dist);
     const char *street = ph->nav_street[0] ? ph->nav_street : act == GB_NAV_FINISH ? "Жеттің!" : "";
     ui_set_text(N.street, act == GB_NAV_OFFROUTE ? "Жолдан шықтың" : street);
     char b[48] = "";
@@ -339,13 +526,73 @@ void ui_nav_changed(void)
     ui_ring_progress(N.ring, N.farthest > 0 ? (int)(1000 - m * 1000 / N.farthest) : 0);
 }
 
+static lv_obj_t *pass(lv_obj_t *o)          /* touches go through to the screen */
+{
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    return o;
+}
+
+static void live_build(lv_obj_t *scr)
+{
+    N.live = pass(lv_obj_create(scr));
+    lv_obj_remove_style_all(N.live);
+    lv_obj_set_size(N.live, UI_W, UI_H);
+    lv_obj_add_flag(N.live, LV_OBJ_FLAG_HIDDEN);
+    N.view = pass(lv_image_create(N.live));
+    lv_obj_align(N.view, LV_ALIGN_TOP_LEFT, 0, LIVE_TOP);
+
+    N.live_row = pass(lv_obj_create(N.live));
+    lv_obj_remove_style_all(N.live_row);
+    lv_obj_set_size(N.live_row, LV_SIZE_CONTENT, 76);
+    lv_obj_set_flex_flow(N.live_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(N.live_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(N.live_row, 8, 0);
+    lv_obj_align(N.live_row, LV_ALIGN_TOP_MID, 0, 20);
+    N.sign = pass(lv_obj_create(N.live_row));
+    lv_obj_remove_style_all(N.sign);
+    lv_obj_set_size(N.sign, ARROW_W / 2, ARROW_H / 2);
+    lv_obj_add_event_cb(N.sign, arrow_cb, LV_EVENT_DRAW_MAIN, NULL);
+    N.sign_icon = ui_label(N.live_row, &font_edith_icon, COL_ENERGY, "");
+    N.live_dist = ui_label(N.live_row, &font_edith_xl, COL_TEXT, "");
+    N.live_unit = ui_label(N.live_row, &font_edith_l, COL_ENERGY, "");
+    lv_obj_set_style_pad_bottom(N.live_unit, 10, 0);
+
+    N.live_street = ui_label(N.live, &font_edith_m, COL_TEXT, "");
+    lv_obj_set_size(N.live_street, 350, lv_font_get_line_height(&font_edith_m));
+    lv_label_set_long_mode(N.live_street, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(N.live_street, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(N.live_street, LV_ALIGN_TOP_MID, 0, 100);
+
+    N.kmh = ui_label(N.live, &font_edith_xl, COL_TEXT, "");
+    lv_obj_align(N.kmh, LV_ALIGN_TOP_MID, 0, 366);
+    N.kmh_unit = ui_label(N.live, &font_edith_s, COL_TEXT, "км/сағ");
+    lv_obj_align(N.kmh_unit, LV_ALIGN_TOP_MID, 0, 428);
+    N.limit = ui_label(N.live, &font_edith_l, COL_INK, "");
+    lv_obj_align(N.limit, LV_ALIGN_CENTER, SIGN_X - UI_W / 2, SIGN_Y - UI_H / 2);
+    N.live_eta = ui_label(N.live, &font_edith_m, COL_TEXT, "");
+    N.low = ui_label(N.live, &font_edith_s, COL_INK, "");
+    lv_obj_t *const PLATE[] = { N.live_eta, N.low };
+    for (int i = 0; i < 2; i++) {
+        lv_obj_set_style_bg_opa(PLATE[i], LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(PLATE[i], i ? COL_ACCENT : COL_PANEL2, 0);
+        lv_obj_set_style_radius(PLATE[i], 20, 0);
+        lv_obj_set_style_pad_hor(PLATE[i], 14, 0);
+        lv_obj_set_style_pad_ver(PLATE[i], 5, 0);
+    }
+    lv_obj_align(N.live_eta, LV_ALIGN_CENTER, UI_W / 2 - SIGN_X, SIGN_Y - UI_H / 2);
+    lv_obj_align(N.low, LV_ALIGN_TOP_MID, 0, 146);
+    N.live_timer = lv_timer_create(live_timer_cb, LIVE_MS, NULL);
+    lv_timer_pause(N.live_timer);
+}
+
 void helper_open_nav(void)
 {
     lv_obj_t *scr = ui_sub_screen("Жол", COL_ENERGY);
     memset(&N, 0, sizeof(N));
     N.scr = scr;
     lv_obj_add_event_cb(scr, deleted_cb, LV_EVENT_DELETE, NULL);
-    ui_glow(scr, COL_ENERGY, 50, true);
+    N.head = lv_obj_get_child(scr, 0);
+    N.glow = ui_glow(scr, COL_ENERGY, 50, true);
     N.ring = ui_ring(scr, COL_ENERGY);
 
     N.arrow = lv_obj_create(scr);
@@ -393,6 +640,8 @@ void helper_open_nav(void)
     lv_obj_align(N.street, LV_ALIGN_TOP_MID, 0, 314);
     N.eta = ui_label(scr, &font_edith_s, COL_MUTED, "");
     lv_obj_align(N.eta, LV_ALIGN_BOTTOM_MID, 0, -40);
+    live_build(scr);
+    if (app()->phone.pos_on) ui_nav_moved();
     N.action = GB_NAV_COUNT;
     /* opened again on the way: the turn, not the map */
     if (app()->phone.path_along > 0) N.path_ver = app()->phone.path_ver;

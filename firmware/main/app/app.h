@@ -86,6 +86,16 @@ typedef struct {
     uint16_t path_ver;        /* grows with each new path */
     int16_t  path_along;      /* 0..1000 of it is behind */
     char     path_to[96], path_len[32], path_time[32];
+    /* the streets around the owner, and where the owner is on them (core/navmap.h). Never kept. */
+    uint8_t *map;
+    uint16_t map_len;         /* 0 = none */
+    uint16_t map_ver;
+    int64_t  map_trip, pos_trip;
+    bool     pos_on;
+    uint32_t pos_ms;          /* told at, hal_millis() */
+    float    pos_x, pos_y;
+    int16_t  pos_dir, kmh, limit, low;
+    bool     over;            /* too fast */
     /* call */
     bool     call_active;
     char     caller[96], number[64];

@@ -177,6 +177,28 @@ static void test_types(void)
         strcpy(big + n + 192, "\"})");                           /* 144: 72 points */
         CHECK(parse(big) && ev.icon_len == GB_PATH_MAX * 2);
     }
+    /* the streets around the owner, and where the owner is */
+    CHECK(parse("GB({\"t\":\"map\",\"id\":3,\"icon\":\"AAAAAAAAAAAAAgAAAAAKAAoA\"})"));
+    CHECK(ev.type == GB_MAP && ev.id == 3 && ev.icon_len == 18 && ev.body[9] == 2 && ev.body[14] == 10);
+    CHECK(!parse("GB({\"t\":\"map\",\"id\":3})"));
+    CHECK(!parse("GB({\"t\":\"map\",\"id\":3,\"icon\":\"AAAA\"})"));
+    {
+        static char big[4200];
+        strcpy(big, "GB({\"t\":\"map\",\"icon\":\"");
+        const size_t n = strlen(big);
+        memset(big + n, 'A', 2732);                             /* 2049 bytes: more than there is room for */
+        strcpy(big + n + 2732, "\"})");
+        CHECK(!parse(big));
+        strcpy(big + n + 2728, "\"})");                         /* 2046 */
+        CHECK(!parse(big));                                     /* room enough, but lines of no points */
+    }
+    CHECK(parse("GB({\"t\":\"pos\",\"id\":3,\"x\":12.5,\"y\":-40,\"dir\":87,\"kmh\":54,\"limit\":50,\"over\":true,\"low\":9})"));
+    CHECK(ev.type == GB_POS && ev.id == 3 && ev.x == 12.5f && ev.y == -40 && ev.dir == 87);
+    CHECK(ev.kmh == 54 && ev.limit == 50 && ev.over && ev.low == 9);
+    CHECK(parse("GB({\"t\":\"pos\",\"x\":1,\"y\":2})") && ev.dir == -1 && ev.kmh == -1 && !ev.limit && !ev.over && !ev.low);
+    CHECK(parse("GB({\"t\":\"pos\",\"x\":1,\"y\":2,\"kmh\":1e9,\"dir\":1e9,\"limit\":-4,\"low\":1e9})") && ev.kmh == 999 && ev.dir == -1 && !ev.limit && ev.low == 100);
+    CHECK(!parse("GB({\"t\":\"pos\",\"kmh\":5})"));              /* nowhere */
+    CHECK(!parse("GB({\"t\":\"pos\",\"x\":1e30,\"y\":2})"));
     CHECK(parse("GB({\"t\":\"say\",\"n\":true,\"music\":true})") && ev.type == GB_SAY && ev.on && ev.music);
     CHECK(parse("GB({\"t\":\"say\",\"n\":true})") && !ev.music);
     CHECK(!parse("GB({\"t\":\"vibrate\",\"n\":2})"));

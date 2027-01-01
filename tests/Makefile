@@ -9,7 +9,7 @@ test_pet: test_pet.c $(CORE)/pet.c $(CORE)/pet.h
 test_motion: test_motion.c $(CORE)/motion.c $(CORE)/motion.h
 	$(CC) $(CFLAGS) -o $@ test_motion.c $(CORE)/motion.c -lm
 
-run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_devcmd test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws
+run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_devcmd test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws test_navmap
 	./test_pet
 	./test_motion
 	./test_sfx
@@ -26,9 +26,10 @@ run: test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_d
 	./test_reps
 	./test_adpcm
 	./test_kws
+	./test_navmap
 
 clean:
-	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_devcmd test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws
+	rm -f test_pet test_motion test_sfx test_rules test_eyes test_gb test_wake test_devcmd test_stopwatch test_cal test_profile test_storeq test_now test_reps test_adpcm test_kws test_navmap
 
 .PHONY: all run clean
 
@@ -41,12 +42,15 @@ test_rules: test_rules.c $(CORE)/rules.c $(CORE)/rules.h
 test_eyes: test_eyes.c $(CORE)/eyes.c $(CORE)/eyes.h $(CORE)/pet.h
 	$(CC) $(CFLAGS) -o $@ test_eyes.c $(CORE)/eyes.c -lm
 
-test_gb: test_gb.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/rules.c $(CORE)/notif.c $(CORE)/notif.h
-	$(CC) $(CFLAGS) -o $@ test_gb.c $(CORE)/gb_proto.c $(CORE)/rules.c $(CORE)/notif.c -lm
+test_navmap: test_navmap.c $(CORE)/navmap.c $(CORE)/navmap.h
+	$(CC) $(CFLAGS) -o $@ test_navmap.c $(CORE)/navmap.c -lm
+
+test_gb: test_gb.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/navmap.c $(CORE)/navmap.h $(CORE)/rules.c $(CORE)/notif.c $(CORE)/notif.h
+	$(CC) $(CFLAGS) -o $@ test_gb.c $(CORE)/gb_proto.c $(CORE)/navmap.c $(CORE)/rules.c $(CORE)/notif.c -lm
 
 # not part of run: needs the lines the app's own tests write
 app_lines: app_lines.c $(CORE)/gb_proto.c $(CORE)/gb_proto.h $(CORE)/rules.c $(CORE)/notif.c $(CORE)/notif.h
-	$(CC) $(CFLAGS) -o $@ app_lines.c $(CORE)/gb_proto.c $(CORE)/rules.c $(CORE)/notif.c -lm
+	$(CC) $(CFLAGS) -o $@ app_lines.c $(CORE)/gb_proto.c $(CORE)/navmap.c $(CORE)/rules.c $(CORE)/notif.c -lm
 
 test_wake: test_wake.c $(CORE)/wake_gate.c $(CORE)/wake_gate.h
 	$(CC) $(CFLAGS) -o $@ test_wake.c $(CORE)/wake_gate.c

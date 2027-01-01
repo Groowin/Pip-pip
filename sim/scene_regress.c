@@ -9,6 +9,7 @@
 #include "app.h"
 #include "hal_sim.h"
 #include "ui.h"
+#include "tile.h"
 
 void sim_run(uint32_t ms);
 void sim_touch(int32_t x, int32_t y, uint32_t hold_ms);
@@ -539,6 +540,7 @@ static void pages_have_no_shadows(void)
 
 static bool tree_has_text(lv_obj_t *o, const char *text)
 {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return false;
     if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), text)) return true;
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
         if (tree_has_text(lv_obj_get_child(o, (int32_t)i), text)) return true;
@@ -1007,6 +1009,74 @@ static void way_from_the_app(void)
     sim_run(400);
 }
 
+/* The streets around and where the owner is: the live map takes the place of the turn. */
+static void live_map(void)
+{
+#define HERE(x, y, more) "GB({\"t\":\"pos\",\"id\":1,\"x\":" #x ",\"y\":" #y ",\"dir\":0" more "})"
+    ui_go_home();
+    sim_run(300);
+    CHECK(sim_phone_push(tile_town(1)));                        /* no way: no map */
+    sim_phone_push(HERE(0, 0, ""));
+    sim_run(200);
+    CHECK(!app()->phone.map_len && !app()->phone.pos_on && !ui_nav_open());
+    sim_phone_push(WAY_MEGA);
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"Main St\",\"distance\":\"650 m\",\"action\":\"left\",\"eta\":\"08:39\",\"along\":10})");
+    sim_phone_push(tile_town(1));
+    sim_phone_push(HERE(0, 0, ",\"kmh\":57,\"limit\":60"));
+    sim_run(500);
+    CHECK(sub_has("Mega") && !sub_has("Main St"));              /* the whole way first, as before */
+    for (int i = 0; i < 20; i++) {
+        sim_phone_push(HERE(0, 5, ",\"kmh\":57,\"limit\":60"));
+        sim_run(500);
+    }
+    CHECK(sub_has("57") && sub_has("60") && sub_has("Main St") && sub_has("650") && !sub_has("Mega"));
+    CHECK(!sub_has("Телефон заряды 9%"));
+    sim_phone_push(HERE(0, 20, ",\"kmh\":71,\"limit\":60,\"over\":true,\"low\":9"));
+    sim_run(300);
+    CHECK(sub_has("71") && sub_has("Телефон заряды 9%"));
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(ui_sub_active(), 0), lv_color_hex(0x4A0A14)));
+    sim_phone_push(HERE(0, 30, ",\"kmh\":41"));                  /* slower, and no sign on this street */
+    sim_run(300);
+    CHECK(!sub_has("60") && !sub_has("Телефон заряды 9%"));
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(ui_sub_active(), 0), COL_BG));
+    sim_run(7000);
+    CHECK(sub_has("-") && !sub_has("41"));                      /* silence: the speed is not known */
+    sim_touch(233, 200, 60);
+    sim_run(300);
+    CHECK(sub_has("Mega"));
+    sim_touch(233, 200, 60);
+    sim_run(300);
+    CHECK(sub_has("Main St") && !sub_has("Mega"));
+    /* off the way: another one comes, and the map stays on the screen all the time */
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"x\",\"action\":\"offroute\"})");
+    sim_run(300);
+    CHECK(sub_has("Жаңа жол іздеудемін"));
+    sim_phone_push(WAY_MEGA);
+    sim_run(300);
+    CHECK(sub_has("км/сағ"));
+    /* another trip: the old streets have another origin */
+    sim_phone_push("GB({\"t\":\"pos\",\"id\":2,\"x\":0,\"y\":0,\"kmh\":5})");
+    sim_phone_push("GB({\"t\":\"nav\",\"instr\":\"Other St\",\"distance\":\"80 m\",\"action\":\"right\"})");
+    sim_run(300);
+    CHECK(sub_has("Other St") && !sub_has("Main St") && sub_has("км/сағ"));
+    sim_phone_push(tile_town(2));
+    sim_run(300);
+    CHECK(sub_has("5") && sub_has("Other St"));
+    const size_t held = sim_heap_used();
+    for (int i = 0; i < 6; i++) {                               /* opened and closed on the way: nothing is left behind */
+        ui_close_sub_screen();
+        sim_run(600);
+        helper_open_nav();
+        sim_run(600);
+    }
+    CHECK(sim_heap_used() < held + 40 * 1024);
+    sim_phone_push("GB({\"t\":\"nav\"})");
+    sim_run(400);
+    CHECK(!app()->phone.map_len && !app()->phone.pos_on && ui_nav_open() && !sub_has("Other St"));
+    ui_go_home();
+    sim_run(400);
+}
+
 /* A song from the app: it plays at night as well, and gives way to a call. */
 static void song_here(void)
 {
@@ -1347,6 +1417,7 @@ late:
     timer_set_on_the_rim();
     route_from_the_phone();
     way_from_the_app();
+    live_map();
     song_here();
     focus_keeps_messages_quiet();
     repetitions_and_angle();

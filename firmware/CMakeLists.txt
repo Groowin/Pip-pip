@@ -1,6 +1,6 @@
 # Bota firmware for the Waveshare ESP32-S3-Touch-AMOLED-1.75C (ESP-IDF >= 5.5.5)
 cmake_minimum_required(VERSION 3.16)
-set(PROJECT_VER "2.5.0")
+set(PROJECT_VER "2.6.0")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(bota)
 

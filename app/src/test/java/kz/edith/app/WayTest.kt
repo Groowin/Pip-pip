@@ -49,6 +49,15 @@ class WayTest {
         assertEquals("3-шығу, Достық", r.steps[0].street)
     }
 
+    /** What the service really answers to "Абай" in Oral: two villages first, then the avenue in town. */
+    @Test fun inOralAbaiIsTheAvenueNotTheVillage() {
+        fun f(name: String, city: String, lon: Double, lat: Double) = JSONObject().put("properties", JSONObject().put("name", name).put("city", city).put("state", "Батыс Қазақстан облысы"))
+            .put("geometry", JSONObject().put("coordinates", JSONArray(listOf(lon, lat))))
+        val raw = JSONObject().put("features", JSONArray(listOf(f("Абай", "Ақжайық ауылдық округі", 51.2416888, 50.8549393), f("Абай", "", 51.0271275, 51.3232974),
+            f("Абай даңғылы", "Орал", 51.3701201, 51.2155293), f("Абай даңғылы", "Орал", 51.4075049, 51.2243515)))).toString()
+        for (said in listOf("Абай", "Абай даңғылы", "Абай көшесі")) assertEquals(said, 51.3701201, Places.best(said, Places.read(raw), 51.204, 51.365)!!.lon, 1e-6)
+    }
+
     @Test fun theShapeFitsTheScreen() {
         val s = way.shape().map { it.toInt() and 0xFF }.chunked(2)
         assertEquals(listOf(listOf(159, 255), listOf(159, 0), listOf(0, 0)), s.map { (x, y) -> listOf(if (x in 156..162) 159 else x, y) })   // north is up, 5 : 8
